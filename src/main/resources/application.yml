@@ -46,8 +46,8 @@ spring:
   mail:
     host: ${SMTP_HOST:smtp.gmail.com}
     port: ${SMTP_PORT:587}
-    username: ${SMTP_USER:qdai1209@gmail.com}
-    password: ${SMTP_PASS:zlgzivygukzbqgov}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASS:}
     properties:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true
@@ -61,6 +61,11 @@ spring:
   mvc:
     format:
       date-time: iso
+
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: UTC
 
 # App custom properties
 app:
@@ -77,7 +82,7 @@ app:
   qr:
     secret: ${QR_SECRET:qr-secret-key-for-signing}
   email:
-    from: ${EMAIL_FROM:qdai1209@gmail.com}
+    from: ${EMAIL_FROM:no-reply@localhost}
 
 # Swagger / OpenAPI
 springdoc:

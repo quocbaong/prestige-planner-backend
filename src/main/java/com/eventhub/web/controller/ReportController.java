@@ -29,21 +29,9 @@ public class ReportController {
     private final PasswordEncoder passwordEncoder;
 
     private User getCurrentUser(UserDetails userDetails) {
-        if (userDetails != null) {
-            return userRepository.findByEmail(userDetails.getUsername())
-                    .orElseThrow(() -> new RuntimeException("User not found"));
-        }
-        Optional<User> existing = userRepository.findByEmail("organizer@test.com");
-        if (existing.isPresent()) return existing.get();
-
-        User testUser = User.builder()
-                .email("organizer@test.com")
-                .passwordHash(passwordEncoder.encode("test123"))
-                .role(UserRole.ORGANIZER)
-                .isVerified(true)
-                .isActive(true)
-                .build();
-        return userRepository.save(testUser);
+        if (userDetails == null) throw new org.springframework.security.access.AccessDeniedException("Authentication required");
+        return userRepository.findByEmail(userDetails.getUsername())
+                .orElseThrow(() -> new RuntimeException("User not found"));
     }
 
     @GetMapping("/export")
