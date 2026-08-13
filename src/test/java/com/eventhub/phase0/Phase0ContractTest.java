@@ -12,6 +12,9 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class Phase0ContractTest {
+    private static final Path PHASE_0_INVENTORY = Path.of("docs/phase-0/phase-0-inventory.md");
+    private static final Path MONOLITH_OPEN_API = Path.of("docs/openapi/monolith-as-is.yaml");
+
     @Test
     void errorContractHasStableMinimumFields() {
         ErrorResponse response = new ErrorResponse("VALIDATION_FAILED", "Validation failed",
@@ -24,13 +27,13 @@ class Phase0ContractTest {
 
     @Test
     void inventoryAndOpenApiSnapshotExist() {
-        assertTrue(Files.exists(Path.of("docs/phase-0-inventory.md")));
-        assertTrue(Files.exists(Path.of("docs/openapi/monolith-as-is.yaml")));
+        assertTrue(Files.exists(PHASE_0_INVENTORY));
+        assertTrue(Files.exists(MONOLITH_OPEN_API));
     }
 
     @Test
     void staticOpenApiContainsSeparateFeedbackActionRoute() throws Exception {
-        String openApi = Files.readString(Path.of("docs/openapi/monolith-as-is.yaml"));
+        String openApi = Files.readString(MONOLITH_OPEN_API);
         assertTrue(openApi.contains("/admin/feedback:"));
         assertTrue(openApi.contains("/admin/feedback/action:"));
         assertFalse(openApi.contains("/admin/feedback: {get: {summary: Feedback}, post:"));
@@ -38,7 +41,7 @@ class Phase0ContractTest {
 
     @Test
     void systemSettingsInventoryContainsEveryCurrentKey() throws Exception {
-        String inventory = Files.readString(Path.of("docs/phase-0-inventory.md"));
+        String inventory = Files.readString(PHASE_0_INVENTORY);
         Set<String> keys = Set.of(
                 "finance.currency",
                 "finance.commissionRate",
