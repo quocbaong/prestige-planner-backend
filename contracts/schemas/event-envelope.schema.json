@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://prestigeplanner.com/schemas/event-envelope.schema.json",
+  "title": "Prestige Planner event envelope",
+  "type": "object",
+  "required": ["eventId", "eventType", "occurredAt", "correlationId"],
+  "properties": {
+    "eventId": {"type": "string", "format": "uuid"},
+    "eventType": {"type": "string"},
+    "occurredAt": {"type": "string", "format": "date-time"},
+    "correlationId": {"type": "string"},
+    "aggregateId": {"type": "string"},
+    "payload": {"type": "object"}
+  }
+}

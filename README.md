@@ -1,46 +1,17 @@
-# Event Management Backend (Spring Boot)
+# Prestige Planner backend — Phase 1
 
-## Công nghệ sử dụng
-- Java 21
-- Spring Boot 3.3.0
-- PostgreSQL (Primary Database)
-- Redis (Caching & Rate Limiting)
-- Flyway (Migration)
-- Spring Security + JWT (Authentication)
-- Docker & Docker Compose
+Maven multi-module monorepo for the migration foundation.
 
-## Yêu cầu hệ thống
-- JDK 21
-- Maven 3.9+
-- Docker (Khuyến nghị)
+The original application is preserved at `legacy-monolith` with its original package/resource boundary. Its public API remains unchanged; local port is 8099. The 11 new modules are independent Spring Boot skeletons and do not extract business code in Phase 1.
 
-## Hướng dẫn cài đặt nhanh
+Build the complete Maven reactor with `mvn verify`. Run an individual service locally from its module with `mvn spring-boot:run -Dspring-boot.run.profiles=local`; Docker uses profile `docker` and container port 8080.
 
-### 1. Cấu hình môi trường
-Sao chép tệp `.env.example` thành `.env` và cập nhật các thông số cần thiết:
-```bash
-cp .env.example .env
+Build and start the complete Phase 1 stack with one command:
+
+```powershell
+docker-compose --profile all up -d --build
 ```
 
-### 2. Chạy với Docker (Khuyên dùng)
-```bash
-docker compose up -d
-```
-Sau khi chạy, API sẽ có sẵn tại `http://localhost:8080`.
-Tài liệu API (Swagger UI): `http://localhost:8080/swagger-ui.html`
+Compose profiles are `core`, `commerce`, `communication`, `ai`, and `all`. Every service is built as its own image and runs as an independent container; the `all` profile only orchestrates them together.
 
-### 3. Chạy local không dùng Docker
-- Đảm bảo đã cài đặt và chạy PostgreSQL + Redis.
-- Cập nhật thông số trong `application.yml` hoặc đặt biến môi trường.
-- Chạy lệnh Maven:
-```bash
-mvn spring-boot:run
-```
-
-## Cấu trúc thư mục
-- `src/main/java/com/eventhub/config`: Cấu hình hệ thống.
-- `src/main/java/com/eventhub/domain`: Entity, Enum và Domain logic.
-- `src/main/java/com/eventhub/repository`: Tầng truy cập dữ liệu (JPA).
-- `src/main/java/com/eventhub/service`: Tầng xử lý nghiệp vụ.
-- `src/main/java/com/eventhub/web`: Tầng Presentation (Controller, DTO, Advice).
-- `src/main/resources/db/migration`: Các tệp migration SQL của Flyway.
+Service POMs may not depend on `legacy-monolith`, another service artifact, or shared domain artifacts. `infrastructure/scripts/verify-architecture.ps1` is the architecture gate and is intended to run before Maven in CI/local verification; it avoids adding a network-only Maven plugin to the Phase 1 offline build.

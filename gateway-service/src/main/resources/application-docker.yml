@@ -1,0 +1,8 @@
+spring:
+  config:
+    activate:
+      on-profile: docker
+server:
+  port: 8080
+prestigeplanner:
+  upstreams: auth-service,user-service,event-service,ticket-service,order-service,payment-service,marketplace-service,notification-service,chat-service,ai-service,legacy-monolith

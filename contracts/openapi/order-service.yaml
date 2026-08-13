@@ -1,0 +1,20 @@
+openapi: 3.0.3
+info:
+  title: Order Service Contract
+  version: 1.0.0-phase1
+  description: Phase 1 boundary contract; business extraction is deferred.
+servers:
+  - url: http://localhost:8085
+paths:
+  /actuator/health/liveness:
+    get:
+      operationId: orderserviceLiveness
+      responses:
+        "200":
+          description: Service liveness
+  /actuator/health/readiness:
+    get:
+      operationId: orderserviceReadiness
+      responses:
+        "200":
+          description: Service readiness

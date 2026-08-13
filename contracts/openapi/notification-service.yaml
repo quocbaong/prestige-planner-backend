@@ -1,0 +1,20 @@
+openapi: 3.0.3
+info:
+  title: Notification Service Contract
+  version: 1.0.0-phase1
+  description: Phase 1 boundary contract; business extraction is deferred.
+servers:
+  - url: http://localhost:8088
+paths:
+  /actuator/health/liveness:
+    get:
+      operationId: notificationserviceLiveness
+      responses:
+        "200":
+          description: Service liveness
+  /actuator/health/readiness:
+    get:
+      operationId: notificationserviceReadiness
+      responses:
+        "200":
+          description: Service readiness

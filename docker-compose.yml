@@ -1,104 +1,111 @@
+name: prestige-planner-phase1
+
+x-default-logging: &default-logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 services:
-  # BACKEND API Service (Chạy trực tiếp bằng Docker)
-  api:
-    build: .
-    container_name: eventhub-api
-    ports:
-      - "8080:8080"
+  gateway-service:
+    <<: *default-logging
+    profiles: [core, all]
+    build: { context: ., dockerfile: gateway-service/Dockerfile }
+    ports: ["8080:8080"]
     environment:
-      SPRING_PROFILES_ACTIVE: dev
+      SPRING_PROFILES_ACTIVE: docker
+      PRESTIGEPLANNER_UPSTREAMS: auth-service,user-service,event-service,ticket-service,order-service,payment-service,marketplace-service,notification-service,chat-service,ai-service,legacy-monolith
+    depends_on: [legacy-monolith]
+    networks: [prestige-net]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/readiness"], interval: 10s, timeout: 5s, retries: 10 }
+
+  legacy-monolith:
+    <<: *default-logging
+    profiles: [core, all]
+    build: { context: ., dockerfile: legacy-monolith/Dockerfile }
+    ports: ["8099:8080"]
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
       DATABASE_URL: jdbc:postgresql://postgres:5432/eventdb
       DB_USER: postgres
       DB_PASSWORD: postgres
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
-      JWT_ACCESS_EXPIRY: 900
-      JWT_REFRESH_EXPIRY: 604800
-      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER}
-      SMTP_PASS: ${SMTP_PASS}
-      EMAIL_FROM: ${EMAIL_FROM}
-      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
-      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
-      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
-      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
-      QR_SECRET: ${QR_SECRET:-qr-secret-key-for-signing}
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_started
-    restart: unless-stopped
-    networks:
-      - eventhub-net
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    networks: [prestige-net]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:8080/api-docs"], interval: 10s, timeout: 5s, retries: 15 }
 
-  # Cổng DB Postgres
   postgres:
+    <<: *default-logging
+    profiles: [core, all]
     image: postgres:16-alpine
-    container_name: eventhub-postgres
-    ports:
-      - "5432:5432"
-    environment:
-      POSTGRES_DB: eventdb
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U postgres -d eventdb" ]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    networks:
-      - eventhub-net
+    environment: { POSTGRES_DB: eventdb, POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [prestige-net]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d eventdb"], interval: 5s, timeout: 5s, retries: 15 }
 
-  # Cổng Redis
   redis:
+    <<: *default-logging
+    profiles: [core, all]
     image: redis:7-alpine
-    container_name: eventhub-redis
-    ports:
-      - "6379:6379"
-    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
-    volumes:
-      - redisdata:/data
-    networks:
-      - eventhub-net
+    networks: [prestige-net]
 
-  # Cổng Quản lý DB
-  pgadmin:
-    image: dpage/pgadmin4
-    container_name: eventhub-pgadmin
-    environment:
-      PGADMIN_DEFAULT_EMAIL: admin@admin.com
-      PGADMIN_DEFAULT_PASSWORD: admin
-    ports:
-      - "5050:80"
-    networks:
-      - eventhub-net
-
-  # ngrok trong Docker trỏ trực tiếp về service api của Docker
-  ngrok:
-    image: ngrok/ngrok:latest
-    container_name: eventhub-ngrok
-    ports:
-      - "4040:4040"
-    environment:
-      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
-    command:
-      - "http"
-      - "--domain=lash-capsule-cedar.ngrok-free.dev"
-      - "api:8080" # Trỏ về container api chạy trong Docker
-    depends_on:
-      - api
-    networks:
-      - eventhub-net
+  auth-service: &skeleton
+    <<: *default-logging
+    profiles: [core, all]
+    build: { context: ., dockerfile: auth-service/Dockerfile }
+    environment: { SPRING_PROFILES_ACTIVE: docker }
+    ports: ["8081:8080"]
+    networks: [prestige-net]
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/readiness"], interval: 10s, timeout: 5s, retries: 10 }
+  user-service:
+    <<: *skeleton
+    build: { context: ., dockerfile: user-service/Dockerfile }
+    ports: ["8082:8080"]
+  event-service:
+    <<: *skeleton
+    build: { context: ., dockerfile: event-service/Dockerfile }
+    ports: ["8083:8080"]
+  ticket-service:
+    <<: *skeleton
+    build: { context: ., dockerfile: ticket-service/Dockerfile }
+    ports: ["8084:8080"]
+  order-service:
+    <<: *skeleton
+    profiles: [commerce, all]
+    build: { context: ., dockerfile: order-service/Dockerfile }
+    ports: ["8085:8080"]
+  payment-service:
+    <<: *skeleton
+    profiles: [commerce, all]
+    build: { context: ., dockerfile: payment-service/Dockerfile }
+    ports: ["8086:8080"]
+  marketplace-service:
+    <<: *skeleton
+    profiles: [commerce, all]
+    build: { context: ., dockerfile: marketplace-service/Dockerfile }
+    ports: ["8087:8080"]
+  notification-service:
+    <<: *skeleton
+    profiles: [communication, all]
+    build: { context: ., dockerfile: notification-service/Dockerfile }
+    ports: ["8088:8080"]
+  chat-service:
+    <<: *skeleton
+    profiles: [communication, all]
+    build: { context: ., dockerfile: chat-service/Dockerfile }
+    ports: ["8089:8080"]
+  ai-service:
+    <<: *skeleton
+    profiles: [ai, all]
+    build: { context: ., dockerfile: ai-service/Dockerfile }
+    ports: ["8090:8080"]
 
 volumes:
   pgdata:
-  redisdata:
-
 networks:
-  eventhub-net:
+  prestige-net:
     driver: bridge

@@ -1,0 +1,8 @@
+{
+  "eventId": "00000000-0000-0000-0000-000000000001",
+  "eventType": "Phase1BoundaryPlaceholder",
+  "occurredAt": "2026-08-14T00:00:00Z",
+  "correlationId": "phase1-example",
+  "aggregateId": "not-yet-assigned",
+  "payload": {}
+}

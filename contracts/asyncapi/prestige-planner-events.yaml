@@ -1,0 +1,26 @@
+asyncapi: 2.6.0
+info:
+  title: Prestige Planner event envelope
+  version: 1.0.0-phase1
+  description: Placeholder contract; no async producer/consumer is implemented in Phase 1.
+channels:
+  prestige-planner.events:
+    publish:
+      message:
+        $ref: '#/components/messages/EventEnvelope'
+components:
+  messages:
+    EventEnvelope:
+      payload:
+        $ref: '#/components/schemas/EventEnvelope'
+  schemas:
+    EventEnvelope:
+      type: object
+      required: [eventId, eventType, occurredAt, correlationId]
+      properties:
+        eventId: {type: string, format: uuid}
+        eventType: {type: string}
+        occurredAt: {type: string, format: date-time}
+        correlationId: {type: string}
+        aggregateId: {type: string}
+        payload: {type: object, additionalProperties: true}

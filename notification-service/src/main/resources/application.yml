@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: notification-service
+server:
+  port: 8088
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState
+prestigeplanner:
+  phase: 1
+  service: notification-service
