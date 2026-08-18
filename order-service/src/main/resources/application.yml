@@ -7,7 +7,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       probes:
@@ -17,6 +17,17 @@ management:
           include: livenessState
         readiness:
           include: readinessState
+  tracing:
+    sampling:
+      probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.0}
+  otlp:
+    tracing:
+      endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 1
+  phase: 2
   service: order-service
+  sample-flow:
+    enabled: ${PRESTIGEPLANNER_SAMPLE_FLOW_ENABLED:false}
+  kafka:
+    topic: prestige-planner.order-created.events.v1
+    dlq-topic: prestige-planner.order-created.events.v1.dlq

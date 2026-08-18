@@ -5,6 +5,7 @@ COPY auth-service/pom.xml auth-service/pom.xml
 COPY auth-service/src auth-service/src
 RUN mvn -f auth-service/pom.xml package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache wget
 WORKDIR /app
 RUN addgroup -S spring && adduser -S spring -G spring
 USER spring:spring

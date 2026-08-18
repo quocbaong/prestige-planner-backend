@@ -5,6 +5,7 @@ COPY event-service/pom.xml event-service/pom.xml
 COPY event-service/src event-service/src
 RUN mvn -f event-service/pom.xml package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache wget
 WORKDIR /app
 RUN addgroup -S spring && adduser -S spring -G spring
 USER spring:spring

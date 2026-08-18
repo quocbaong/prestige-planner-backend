@@ -3,13 +3,17 @@
   "$id": "https://prestigeplanner.com/schemas/event-envelope.schema.json",
   "title": "Prestige Planner event envelope",
   "type": "object",
-  "required": ["eventId", "eventType", "occurredAt", "correlationId"],
+  "required": ["eventId", "eventType", "schemaVersion", "occurredAt", "producer", "correlationId", "payload"],
   "properties": {
     "eventId": {"type": "string", "format": "uuid"},
     "eventType": {"type": "string"},
+    "schemaVersion": {"type": "string", "const": "v1"},
     "occurredAt": {"type": "string", "format": "date-time"},
+    "producer": {"type": "string"},
     "correlationId": {"type": "string"},
+    "traceparent": {"type": "string"},
     "aggregateId": {"type": "string"},
-    "payload": {"type": "object"}
+    "payload": {"type": "object", "additionalProperties": true},
+    "metadata": {"type": "object", "additionalProperties": true}
   }
 }

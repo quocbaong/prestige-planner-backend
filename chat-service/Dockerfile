@@ -5,6 +5,7 @@ COPY chat-service/pom.xml chat-service/pom.xml
 COPY chat-service/src chat-service/src
 RUN mvn -f chat-service/pom.xml package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache wget
 WORKDIR /app
 RUN addgroup -S spring && adduser -S spring -G spring
 USER spring:spring

@@ -5,6 +5,7 @@ COPY gateway-service/pom.xml gateway-service/pom.xml
 COPY gateway-service/src gateway-service/src
 RUN mvn -f gateway-service/pom.xml package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache wget
 WORKDIR /app
 RUN addgroup -S spring && adduser -S spring -G spring
 USER spring:spring

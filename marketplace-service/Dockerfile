@@ -5,6 +5,7 @@ COPY marketplace-service/pom.xml marketplace-service/pom.xml
 COPY marketplace-service/src marketplace-service/src
 RUN mvn -f marketplace-service/pom.xml package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache wget
 WORKDIR /app
 RUN addgroup -S spring && adduser -S spring -G spring
 USER spring:spring

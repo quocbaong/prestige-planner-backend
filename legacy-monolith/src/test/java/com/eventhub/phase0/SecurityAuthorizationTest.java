@@ -67,6 +67,13 @@ class SecurityAuthorizationTest {
                 .andExpect(jsonPath("$").value("ok"));
     }
 
+    @Test
+    void actuatorReadinessIsAvailableToContainerHealthcheck() throws Exception {
+        mvc.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").value("ok"));
+    }
+
     @TestConfiguration
     @EnableWebMvc
     @EnableWebSecurity
@@ -87,5 +94,8 @@ class SecurityAuthorizationTest {
     static class ProbeController {
         @GetMapping("/api/v1/organizer/phase0-probe")
         String probe() { return "ok"; }
+
+        @GetMapping("/actuator/health/readiness")
+        String readiness() { return "ok"; }
     }
 }

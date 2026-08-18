@@ -1,8 +1,12 @@
 {
   "eventId": "00000000-0000-0000-0000-000000000001",
-  "eventType": "Phase1BoundaryPlaceholder",
+  "eventType": "order.created",
+  "schemaVersion": "v1",
   "occurredAt": "2026-08-14T00:00:00Z",
-  "correlationId": "phase1-example",
-  "aggregateId": "not-yet-assigned",
-  "payload": {}
+  "producer": "order-service",
+  "correlationId": "phase2-example",
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "aggregateId": "00000000-0000-0000-0000-000000000002",
+  "payload": {"description": "contract-example"},
+  "metadata": {"contentType": "application/json"}
 }

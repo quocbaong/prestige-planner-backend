@@ -5,6 +5,7 @@ COPY order-service/pom.xml order-service/pom.xml
 COPY order-service/src order-service/src
 RUN mvn -f order-service/pom.xml package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache wget
 WORKDIR /app
 RUN addgroup -S spring && adduser -S spring -G spring
 USER spring:spring

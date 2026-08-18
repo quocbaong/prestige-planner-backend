@@ -5,6 +5,7 @@ COPY payment-service/pom.xml payment-service/pom.xml
 COPY payment-service/src payment-service/src
 RUN mvn -f payment-service/pom.xml package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache wget
 WORKDIR /app
 RUN addgroup -S spring && adduser -S spring -G spring
 USER spring:spring

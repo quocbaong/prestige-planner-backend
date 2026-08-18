@@ -51,6 +51,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/events/*/registrations/**").hasRole("ATTENDEE")
                         .requestMatchers("/api/v1/events/**", "/api/v1/invitations/**").permitAll()
                         .requestMatchers(
+                                "/actuator/health/**",
+                                "/actuator/prometheus"
+                        ).permitAll()
+                        .requestMatchers(
                                 "/swagger-ui/**",
                                 "/v3/api-docs/**",
                                 "/swagger-ui.html",

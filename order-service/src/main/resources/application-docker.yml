@@ -2,5 +2,23 @@ spring:
   config:
     activate:
       on-profile: docker
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://core-postgres:5432/orderdb}
+    username: ${SPRING_DATASOURCE_USERNAME:order_owner}
+    password: ${SPRING_DATASOURCE_PASSWORD:local-order-only}
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
+    consumer:
+      group-id: order-sample-inbox
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    producer:
+      acks: all
+      enable-idempotence: true
+      properties:
+        delivery.timeout.ms: 30000
+prestigeplanner:
+  sample-flow:
+    enabled: true
 server:
   port: 8080

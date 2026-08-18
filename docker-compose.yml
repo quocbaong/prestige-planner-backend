@@ -1,4 +1,4 @@
-name: prestige-planner-phase1
+name: prestige-planner-phase2
 
 x-default-logging: &default-logging
   logging:
@@ -7,105 +7,358 @@ x-default-logging: &default-logging
       max-size: "10m"
       max-file: "3"
 
+x-spring-service: &spring-service
+  <<: *default-logging
+  environment:
+    SPRING_PROFILES_ACTIVE: docker
+    MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+    MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+    MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+    MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+  networks: [prestige-net]
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
+    interval: 10s
+    timeout: 5s
+    retries: 15
+    start_period: 30s
+
 services:
-  gateway-service:
+  core-postgres:
     <<: *default-logging
-    profiles: [core, all]
-    build: { context: ., dockerfile: gateway-service/Dockerfile }
-    ports: ["8080:8080"]
-    environment:
-      SPRING_PROFILES_ACTIVE: docker
-      PRESTIGEPLANNER_UPSTREAMS: auth-service,user-service,event-service,ticket-service,order-service,payment-service,marketplace-service,notification-service,chat-service,ai-service,legacy-monolith
-    depends_on: [legacy-monolith]
-    networks: [prestige-net]
-    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/readiness"], interval: 10s, timeout: 5s, retries: 10 }
-
-  legacy-monolith:
-    <<: *default-logging
-    profiles: [core, all]
-    build: { context: ., dockerfile: legacy-monolith/Dockerfile }
-    ports: ["8099:8080"]
-    environment:
-      SPRING_PROFILES_ACTIVE: docker
-      DATABASE_URL: jdbc:postgresql://postgres:5432/eventdb
-      DB_USER: postgres
-      DB_PASSWORD: postgres
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis: { condition: service_started }
-    networks: [prestige-net]
-    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:8080/api-docs"], interval: 10s, timeout: 5s, retries: 15 }
-
-  postgres:
-    <<: *default-logging
-    profiles: [core, all]
+    profiles: [core, commerce, all]
     image: postgres:16-alpine
-    environment: { POSTGRES_DB: eventdb, POSTGRES_USER: postgres, POSTGRES_PASSWORD: postgres }
-    volumes: [pgdata:/var/lib/postgresql/data]
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: core_owner
+      POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:-local-core-only}
+    volumes:
+      - core-pgdata:/var/lib/postgresql/data
     networks: [prestige-net]
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d eventdb"], interval: 5s, timeout: 5s, retries: 15 }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U core_owner -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  core-db-bootstrap:
+    <<: *default-logging
+    profiles: [core, commerce, all]
+    image: postgres:16-alpine
+    environment:
+      PGHOST: core-postgres
+      POSTGRES_DB: postgres
+      POSTGRES_USER: core_owner
+      POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:-local-core-only}
+      LEGACY_DB_PASSWORD: ${LEGACY_DB_PASSWORD:-local-legacy-only}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
+    volumes:
+      - ./infrastructure/phase2/postgres/bootstrap-core-databases.sh:/bootstrap/bootstrap-core-databases.sh:ro
+    command: ["sh", "/bootstrap/bootstrap-core-databases.sh"]
+    depends_on:
+      core-postgres: {condition: service_healthy}
+    networks: [prestige-net]
+    restart: "no"
+
+  payment-postgres:
+    <<: *default-logging
+    profiles: [commerce, all]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: paymentdb
+      POSTGRES_USER: payment_owner
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-only}
+    volumes:
+      - payment-pgdata:/var/lib/postgresql/data
+      - ./infrastructure/phase2/postgres/payment-init:/docker-entrypoint-initdb.d:ro
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payment_owner -d paymentdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  kafka:
+    <<: *default-logging
+    profiles: [core, commerce, communication, ai, observability, all]
+    image: apache/kafka:3.8.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG4J_ROOT_LOGLEVEL: WARN
+    volumes: [kafkadata:/var/lib/kafka/data]
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+
+  kafka-ui:
+    <<: *default-logging
+    profiles: [observability, all]
+    image: provectuslabs/kafka-ui:v0.7.2
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports: ["8088:8080"]
+    depends_on:
+      kafka: {condition: service_healthy}
+    networks: [prestige-net]
 
   redis:
     <<: *default-logging
-    profiles: [core, all]
+    profiles: [core, commerce, communication, ai, all]
     image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-local-redis-only}"]
+    volumes: [redisdata:/data]
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD:-local-redis-only}\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  mailpit:
+    <<: *default-logging
+    profiles: [core, communication, all]
+    image: axllent/mailpit:v1.30.6
+    ports:
+      - "8025:8025"
+      - "1025:1025"
     networks: [prestige-net]
 
-  auth-service: &skeleton
-    <<: *default-logging
+  gateway-service:
+    <<: *spring-service
     profiles: [core, all]
-    build: { context: ., dockerfile: auth-service/Dockerfile }
-    environment: { SPRING_PROFILES_ACTIVE: docker }
-    ports: ["8081:8080"]
-    networks: [prestige-net]
-    healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/readiness"], interval: 10s, timeout: 5s, retries: 10 }
+    build: {context: ., dockerfile: gateway-service/Dockerfile}
+    ports: ["8080:8080"]
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      LEGACY_BASE_URL: http://legacy-monolith:8099
+      LEGACY_WEBSOCKET_URL: ws://legacy-monolith:8099
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+    depends_on:
+      legacy-monolith: {condition: service_healthy}
+
+  legacy-monolith:
+    <<: *spring-service
+    profiles: [core, all]
+    build: {context: ., dockerfile: legacy-monolith/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SERVER_PORT: 8099
+      DATABASE_URL: jdbc:postgresql://core-postgres:5432/legacydb
+      DB_USER: legacy_owner
+      DB_PASSWORD: ${LEGACY_DB_PASSWORD:-local-legacy-only}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-local-redis-only}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_AUTH: "false"
+      SMTP_STARTTLS: "false"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8099/actuator/health/readiness | grep -q 'UP'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    depends_on:
+      core-db-bootstrap: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      mailpit: {condition: service_started}
+
+  auth-service: &service
+    <<: *spring-service
+    profiles: [core, all]
+    build: {context: ., dockerfile: auth-service/Dockerfile}
   user-service:
-    <<: *skeleton
-    build: { context: ., dockerfile: user-service/Dockerfile }
-    ports: ["8082:8080"]
+    <<: *service
+    build: {context: ., dockerfile: user-service/Dockerfile}
   event-service:
-    <<: *skeleton
-    build: { context: ., dockerfile: event-service/Dockerfile }
-    ports: ["8083:8080"]
+    <<: *service
+    build: {context: ., dockerfile: event-service/Dockerfile}
   ticket-service:
-    <<: *skeleton
-    build: { context: ., dockerfile: ticket-service/Dockerfile }
-    ports: ["8084:8080"]
+    <<: *service
+    build: {context: ., dockerfile: ticket-service/Dockerfile}
   order-service:
-    <<: *skeleton
+    <<: *service
     profiles: [commerce, all]
-    build: { context: ., dockerfile: order-service/Dockerfile }
-    ports: ["8085:8080"]
+    build: {context: ., dockerfile: order-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://core-postgres:5432/orderdb
+      SPRING_DATASOURCE_USERNAME: order_owner
+      SPRING_DATASOURCE_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+    depends_on:
+      core-db-bootstrap: {condition: service_completed_successfully}
+      kafka: {condition: service_healthy}
   payment-service:
-    <<: *skeleton
+    <<: *service
     profiles: [commerce, all]
-    build: { context: ., dockerfile: payment-service/Dockerfile }
-    ports: ["8086:8080"]
+    build: {context: ., dockerfile: payment-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://payment-postgres:5432/paymentdb
+      SPRING_DATASOURCE_USERNAME: payment_owner
+      SPRING_DATASOURCE_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-only}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+    depends_on:
+      payment-postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
   marketplace-service:
-    <<: *skeleton
+    <<: *service
     profiles: [commerce, all]
-    build: { context: ., dockerfile: marketplace-service/Dockerfile }
-    ports: ["8087:8080"]
+    build: {context: ., dockerfile: marketplace-service/Dockerfile}
   notification-service:
-    <<: *skeleton
+    <<: *service
     profiles: [communication, all]
-    build: { context: ., dockerfile: notification-service/Dockerfile }
-    ports: ["8088:8080"]
+    build: {context: ., dockerfile: notification-service/Dockerfile}
   chat-service:
-    <<: *skeleton
+    <<: *service
     profiles: [communication, all]
-    build: { context: ., dockerfile: chat-service/Dockerfile }
-    ports: ["8089:8080"]
+    build: {context: ., dockerfile: chat-service/Dockerfile}
   ai-service:
-    <<: *skeleton
+    <<: *service
     profiles: [ai, all]
-    build: { context: ., dockerfile: ai-service/Dockerfile }
-    ports: ["8090:8080"]
+    build: {context: ., dockerfile: ai-service/Dockerfile}
+
+  prometheus:
+    <<: *default-logging
+    profiles: [observability, all]
+    image: prom/prometheus:v2.54.1
+    volumes:
+      - ./infrastructure/phase2/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/phase2/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kafka-exporter:
+    <<: *default-logging
+    profiles: [observability, all]
+    image: danielqsj/kafka-exporter:v1.8.0
+    command: ["--kafka.server=kafka:9092"]
+    depends_on:
+      kafka: {condition: service_healthy}
+    networks: [prestige-net]
+
+  core-postgres-exporter:
+    <<: *default-logging
+    profiles: [observability, all]
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    environment:
+      DATA_SOURCE_NAME: postgresql://core_owner:${CORE_DB_PASSWORD:-local-core-only}@core-postgres:5432/postgres?sslmode=disable
+    depends_on:
+      core-postgres: {condition: service_healthy}
+    networks: [prestige-net]
+
+  payment-postgres-exporter:
+    <<: *default-logging
+    profiles: [observability, all]
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    environment:
+      DATA_SOURCE_NAME: postgresql://payment_owner:${PAYMENT_DB_PASSWORD:-local-payment-only}@payment-postgres:5432/paymentdb?sslmode=disable
+    depends_on:
+      payment-postgres: {condition: service_healthy}
+    networks: [prestige-net]
+
+  loki:
+    <<: *default-logging
+    profiles: [observability, all]
+    image: grafana/loki:3.1.1
+    command: -config.file=/etc/loki/local-config.yaml
+    ports: ["3100:3100"]
+    networks: [prestige-net]
+
+  promtail:
+    <<: *default-logging
+    profiles: [observability, all]
+    image: grafana/promtail:3.1.1
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - ./infrastructure/phase2/observability/promtail.yml:/etc/promtail/config.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      loki: {condition: service_started}
+    networks: [prestige-net]
+
+  tempo:
+    <<: *default-logging
+    profiles: [observability, all]
+    image: grafana/tempo:2.6.1
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./infrastructure/phase2/observability/tempo.yml:/etc/tempo.yml:ro
+      - tempodata:/var/tempo
+    ports: ["3200:3200"]
+    networks: [prestige-net]
+
+  otel-collector:
+    <<: *default-logging
+    profiles: [observability, all]
+    image: otel/opentelemetry-collector-contrib:0.106.1
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes: [./infrastructure/phase2/observability/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro]
+    depends_on:
+      tempo: {condition: service_started}
+    networks: [prestige-net]
+
+  grafana:
+    <<: *default-logging
+    profiles: [observability, all]
+    image: grafana/grafana:11.1.4
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-local-grafana-only}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./infrastructure/phase2/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/phase2/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on:
+      prometheus: {condition: service_healthy}
+      loki: {condition: service_started}
+      tempo: {condition: service_started}
+    networks: [prestige-net]
 
 volumes:
-  pgdata:
+  core-pgdata:
+  payment-pgdata:
+  kafkadata:
+  redisdata:
+  tempodata:
+  grafanadata:
+
 networks:
   prestige-net:
     driver: bridge

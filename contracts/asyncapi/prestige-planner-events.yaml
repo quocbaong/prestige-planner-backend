@@ -1,26 +1,47 @@
 asyncapi: 2.6.0
 info:
-  title: Prestige Planner event envelope
-  version: 1.0.0-phase1
-  description: Placeholder contract; no async producer/consumer is implemented in Phase 1.
+  title: Prestige Planner events
+  version: 1.0.0
+  description: Phase 2 envelope and the one extraction proof flow.
+defaultContentType: application/json
 channels:
-  prestige-planner.events:
+  prestige-planner.order-created.events.v1:
     publish:
+      operationId: consumeOrderCreated
       message:
-        $ref: '#/components/messages/EventEnvelope'
+        $ref: '#/components/messages/OrderCreated'
 components:
   messages:
-    EventEnvelope:
+    OrderCreated:
+      name: order.created
+      title: Order created sample event
+      headers:
+        type: object
+        required: [eventId, eventType, correlationId]
+        properties:
+          eventId: {type: string, format: uuid}
+          eventType: {type: string, const: order.created}
+          correlationId: {type: string}
+          traceparent: {type: string}
       payload:
         $ref: '#/components/schemas/EventEnvelope'
   schemas:
+    RetryPolicy:
+      type: object
+      required: [maxAttempts, backoff]
+      properties:
+        maxAttempts: {type: integer, minimum: 1, default: 3}
+        backoff: {type: string, enum: [exponential]}
     EventEnvelope:
       type: object
-      required: [eventId, eventType, occurredAt, correlationId]
+      required: [eventId, eventType, schemaVersion, occurredAt, producer, correlationId, payload]
       properties:
         eventId: {type: string, format: uuid}
         eventType: {type: string}
+        schemaVersion: {type: string, const: v1}
         occurredAt: {type: string, format: date-time}
+        producer: {type: string}
         correlationId: {type: string}
+        traceparent: {type: string}
         aggregateId: {type: string}
         payload: {type: object, additionalProperties: true}

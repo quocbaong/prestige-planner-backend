@@ -5,6 +5,7 @@ COPY user-service/pom.xml user-service/pom.xml
 COPY user-service/src user-service/src
 RUN mvn -f user-service/pom.xml package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache wget
 WORKDIR /app
 RUN addgroup -S spring && adduser -S spring -G spring
 USER spring:spring

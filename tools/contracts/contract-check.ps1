@@ -1,0 +1,44 @@
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$contracts = Join-Path $root 'contracts'
+$lintErrors = [System.Collections.Generic.List[string]]::new()
+$breakingErrors = [System.Collections.Generic.List[string]]::new()
+
+function Require-Text([string]$file, [string]$text) {
+    if (-not (Select-String -Path $file -Pattern ([regex]::Escape($text)) -Quiet)) {
+        $lintErrors.Add("$file is missing '$text'")
+    }
+}
+
+foreach ($file in Get-ChildItem (Join-Path $contracts 'openapi') -Filter *.yaml) {
+    Require-Text $file.FullName 'openapi:'
+    Require-Text $file.FullName 'info:'
+    Require-Text $file.FullName 'paths:'
+}
+$asyncapi = Join-Path $contracts 'asyncapi\prestige-planner-events.yaml'
+Require-Text $asyncapi 'asyncapi: 2.6.0'
+Require-Text $asyncapi 'prestige-planner.order-created.events.v1:'
+Require-Text $asyncapi 'schemaVersion:'
+
+$schemaPath = Join-Path $contracts 'schemas\event-envelope.schema.json'
+$schema = Get-Content $schemaPath -Raw | ConvertFrom-Json
+foreach ($required in (Get-Content (Join-Path $contracts 'compatibility-baseline\asyncapi-v1.required.txt') | Where-Object { $_ -and -not $_.StartsWith('#') })) {
+    if ($schema.required -notcontains $required) { $breakingErrors.Add("event envelope v1 removed required field '$required'") }
+}
+$example = Get-Content (Join-Path $contracts 'examples\event-envelope.json') -Raw | ConvertFrom-Json
+foreach ($required in $schema.required) {
+    if ($null -eq $example.$required) { $lintErrors.Add("event envelope example is missing '$required'") }
+}
+
+if ($env:CONTRACT_USE_EXTERNAL_CLI -eq '1') {
+    foreach ($file in Get-ChildItem (Join-Path $contracts 'openapi') -Filter *.yaml) {
+        & npx.cmd --yes @redocly/cli lint $file.FullName
+        if ($LASTEXITCODE -ne 0) { $lintErrors.Add("Redocly OpenAPI lint failed: $($file.Name)") }
+    }
+    & npx.cmd --yes @asyncapi/cli validate $asyncapi
+    if ($LASTEXITCODE -ne 0) { $lintErrors.Add('AsyncAPI CLI validation failed') }
+}
+if ($breakingErrors.Count -gt 0) { $breakingErrors | ForEach-Object { [Console]::Error.WriteLine($_) }; exit 11 }
+if ($lintErrors.Count -gt 0) { $lintErrors | ForEach-Object { [Console]::Error.WriteLine($_) }; exit 10 }
+Write-Output 'PASS: OpenAPI structural lint, AsyncAPI lint and v1 compatibility check'
+exit 0

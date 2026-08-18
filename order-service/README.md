@@ -1,6 +1,6 @@
 # Order Service
 
-Phase 1 independent Spring Boot boundary for order-service.
+Phase 2 independent Spring Boot boundary for order-service. The sample Outbox/Kafka/Inbox flow is enabled only by the Docker profile and lives under `/internal/phase2`; no business route is moved.
 
 - Local port: 8085
 - Docker port: 8080 (Docker DNS name: order-service)

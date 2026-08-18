@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+rule_files: [/etc/prometheus/alerts.yml]
+scrape_configs:
+  - job_name: spring-services
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - gateway-service:8080
+          - auth-service:8080
+          - user-service:8080
+          - event-service:8080
+          - ticket-service:8080
+          - order-service:8080
+          - payment-service:8080
+          - marketplace-service:8080
+          - notification-service:8080
+          - chat-service:8080
+          - ai-service:8080
+          - legacy-monolith:8080
+  - job_name: kafka
+    static_configs: [{targets: ['kafka-exporter:9308']}]
+  - job_name: core-postgres
+    static_configs: [{targets: ['core-postgres-exporter:9187']}]
+  - job_name: payment-postgres
+    static_configs: [{targets: ['payment-postgres-exporter:9187']}]
+  - job_name: prometheus
+    static_configs: [{targets: ['localhost:9090']}]

@@ -1,0 +1,7 @@
+eventId
+eventType
+schemaVersion
+occurredAt
+producer
+correlationId
+payload

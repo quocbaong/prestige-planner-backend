@@ -5,6 +5,7 @@ COPY ai-service/pom.xml ai-service/pom.xml
 COPY ai-service/src ai-service/src
 RUN mvn -f ai-service/pom.xml package -DskipTests
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache wget
 WORKDIR /app
 RUN addgroup -S spring && adduser -S spring -G spring
 USER spring:spring
