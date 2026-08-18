@@ -6,6 +6,7 @@ COPY legacy-monolith/src legacy-monolith/src
 RUN mvn -f legacy-monolith/pom.xml package -DskipTests
 
 FROM eclipse-temurin:21-jre-alpine
+RUN apk add --no-cache wget
 WORKDIR /app
 
 # Non-root user
@@ -14,7 +15,7 @@ USER spring:spring
 
 COPY --from=builder /workspace/legacy-monolith/target/*.jar app.jar
 
-EXPOSE 8080
+EXPOSE 8099
 
 ENTRYPOINT ["java", \
     "-Djava.security.egd=file:/dev/./urandom", \

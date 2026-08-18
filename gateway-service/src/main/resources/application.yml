@@ -1,13 +1,17 @@
 spring:
   application:
     name: gateway-service
+  cloud:
+    gateway:
+      metrics:
+        enabled: true
 server:
   port: 8080
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       probes:
@@ -17,6 +21,30 @@ management:
           include: livenessState
         readiness:
           include: readinessState
+  tracing:
+    sampling:
+      probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.0}
+  otlp:
+    tracing:
+      endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 1
+  phase: 3
   service: gateway-service
+  gateway:
+    legacy-uri: ${LEGACY_BASE_URL:http://localhost:8099}
+    legacy-websocket-uri: ${LEGACY_WEBSOCKET_URL:ws://localhost:8099}
+    max-request-size-bytes: ${GATEWAY_MAX_REQUEST_SIZE_BYTES:10485760}
+    rate-limit:
+      enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
+      requests-per-minute: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_MINUTE:120}
+    cors:
+      allowed-origins: ${GATEWAY_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    jwt:
+      secret: ${JWT_SECRET:dev-secret-key-minimum-32-characters-long}
+    # Keep disabled until the corresponding service owns the path and its contract is verified.
+    route-flags:
+      - id: event-service-events
+        path: /api/v1/events/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: false
+        order: 10
