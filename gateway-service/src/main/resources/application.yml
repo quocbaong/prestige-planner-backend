@@ -28,7 +28,7 @@ management:
     tracing:
       endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 3
+  phase: 4
   service: gateway-service
   gateway:
     legacy-uri: ${LEGACY_BASE_URL:http://localhost:8099}
@@ -40,9 +40,32 @@ prestigeplanner:
     cors:
       allowed-origins: ${GATEWAY_CORS_ALLOWED_ORIGINS:http://localhost:5173}
     jwt:
-      secret: ${JWT_SECRET:dev-secret-key-minimum-32-characters-long}
+      jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+      issuer: ${AUTH_ISSUER:http://localhost:8081}
+      accept-legacy-hmac: ${ACCEPT_LEGACY_HMAC:true}
+      legacy-secret: ${JWT_SECRET:dev-secret-key-minimum-32-characters-long}
     # Keep disabled until the corresponding service owns the path and its contract is verified.
     route-flags:
+      - id: auth-service-auth
+        path: /api/v1/auth/**
+        target: ${AUTH_SERVICE_URL:http://localhost:8081}
+        enabled: ${ROUTE_AUTH_SERVICE_ENABLED:false}
+        order: 5
+      - id: user-service-users
+        path: /api/v1/users/**
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_SERVICE_ENABLED:false}
+        order: 6
+      - id: user-service-admin-feedback
+        path: /api/v1/admin/feedback/**
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_FEEDBACK_ENABLED:false}
+        order: 7
+      - id: user-service-admin-feedback-root
+        path: /api/v1/admin/feedback
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_FEEDBACK_ENABLED:false}
+        order: 7
       - id: event-service-events
         path: /api/v1/events/**
         target: ${EVENT_SERVICE_URL:http://localhost:8083}

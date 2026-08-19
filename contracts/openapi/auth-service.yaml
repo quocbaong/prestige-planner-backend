@@ -1,20 +1,60 @@
 openapi: 3.0.3
-info:
-  title: Auth Service Contract
-  version: 1.0.0-phase1
-  description: Phase 1 boundary contract; business extraction is deferred.
-servers:
-  - url: http://localhost:8081
+info: {title: Prestige Planner Auth API, version: 1.0.0-phase4, description: Frozen from the monolith contract consumed by the web frontend.}
 paths:
-  /actuator/health/liveness:
-    get:
-      operationId: authserviceLiveness
-      responses:
-        "200":
-          description: Service liveness
-  /actuator/health/readiness:
-    get:
-      operationId: authserviceReadiness
-      responses:
-        "200":
-          description: Service readiness
+  /api/v1/auth/register:
+    post:
+      operationId: register
+      requestBody: {$ref: '#/components/requestBodies/Register'}
+      responses: {'200': {description: Registered, content: {text/plain: {schema: {type: string}}}}, '400': {$ref: '#/components/responses/Error'}}
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      requestBody: {$ref: '#/components/requestBodies/Login'}
+      responses: {'200': {$ref: '#/components/responses/Auth'}, '401': {$ref: '#/components/responses/Error'}}
+  /api/v1/auth/refresh:
+    post:
+      operationId: refresh
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RefreshTokenRequest'}}}}
+      responses: {'200': {$ref: '#/components/responses/Auth'}, '401': {$ref: '#/components/responses/Error'}}
+  /api/v1/auth/logout:
+    post: {operationId: logout, security: [{bearerAuth: []}], responses: {'200': {description: Logged out, content: {text/plain: {schema: {type: string}}}}}}
+  /api/v1/auth/verify-otp:
+    post: {$ref: '#/components/pathItems/VerifyOtp'}
+  /api/v1/auth/resend-otp:
+    post: {operationId: resendOtp, parameters: [{in: query, name: email, required: true, schema: {type: string, format: email}}], responses: {'200': {description: Resent, content: {text/plain: {schema: {type: string}}}}}}
+  /api/v1/auth/forgot-password:
+    post: {operationId: forgotPassword, parameters: [{in: query, name: email, required: true, schema: {type: string, format: email}}], responses: {'200': {description: Sent, content: {text/plain: {schema: {type: string}}}}}}
+  /api/v1/auth/verify-reset-otp:
+    post:
+      operationId: verifyResetOtp
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/VerifyOtpRequest'}}}}
+      responses: {'200': {description: Verified, content: {text/plain: {schema: {type: string}}}}, '400': {$ref: '#/components/responses/Error'}}
+  /api/v1/auth/reset-password:
+    post:
+      operationId: resetPassword
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ResetPasswordRequest'}}}}
+      responses: {'200': {description: Reset, content: {text/plain: {schema: {type: string}}}}}
+  /.well-known/jwks.json:
+    get: {operationId: jwks, responses: {'200': {description: Public RSA signing keys}}}
+components:
+  securitySchemes: {bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}}
+  pathItems:
+    VerifyOtp:
+      operationId: verifyOtp
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/VerifyOtpRequest'}}}}
+      responses: {'200': {description: Verified, content: {text/plain: {schema: {type: string}}}}, '400': {$ref: '#/components/responses/Error'}}
+  requestBodies:
+    Login: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LoginRequest'}}}}
+    Register: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RegisterRequest'}}}}
+  responses:
+    Auth: {description: Tokens and existing user view, content: {application/json: {schema: {$ref: '#/components/schemas/AuthResponse'}}}}
+    Error: {description: Error, content: {application/json: {schema: {type: object}}}}
+  schemas:
+    LoginRequest: {type: object, required: [email, password], properties: {email: {type: string, format: email}, password: {type: string}}}
+    RegisterRequest: {type: object, required: [fullName, email, password], properties: {fullName: {type: string}, email: {type: string, format: email}, password: {type: string, minLength: 6}, role: {$ref: '#/components/schemas/Role'}, companyName: {type: string, nullable: true}}}
+    VerifyOtpRequest: {type: object, required: [email, otp], properties: {email: {type: string, format: email}, otp: {type: string, pattern: '^\\d{6}$'}}}
+    ResetPasswordRequest: {type: object, required: [email, otp, newPassword], properties: {email: {type: string, format: email}, otp: {type: string}, newPassword: {type: string, minLength: 6}}}
+    RefreshTokenRequest: {type: object, required: [refreshToken], properties: {refreshToken: {type: string}}}
+    Role: {type: string, enum: [ADMIN, ORGANIZER, ATTENDEE]}
+    UserResponse: {type: object, required: [id, email, role, isVerified], properties: {id: {type: string, format: uuid}, email: {type: string}, fullName: {type: string, nullable: true}, role: {$ref: '#/components/schemas/Role'}, isVerified: {type: boolean}, phone: {type: string, nullable: true}, website: {type: string, nullable: true}, address: {type: string, nullable: true}}}
+    AuthResponse: {type: object, required: [accessToken, refreshToken, user], properties: {accessToken: {type: string}, refreshToken: {type: string}, user: {$ref: '#/components/schemas/UserResponse'}}}

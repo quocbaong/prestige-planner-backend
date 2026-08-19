@@ -2,15 +2,18 @@ package com.prestigeplanner.gateway;
 
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.springframework.cloud.gateway.filter.GatewayFilterChain;
+import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ServerWebExchange;
-import org.springframework.cloud.gateway.filter.GatewayFilterChain;
-import org.springframework.cloud.gateway.filter.GlobalFilter;
 import reactor.core.publisher.Mono;
 
 import javax.crypto.SecretKey;
@@ -18,10 +21,18 @@ import java.nio.charset.StandardCharsets;
 
 @Component
 public class JwtVerificationGlobalFilter implements GlobalFilter, Ordered {
-    private final SecretKey signingKey;
+    private final ReactiveJwtDecoder jwtDecoder;
+    private final SecretKey legacySigningKey;
+    private final boolean acceptLegacyHmac;
 
     public JwtVerificationGlobalFilter(GatewayRouteProperties properties) {
-        this.signingKey = Keys.hmacShaKeyFor(properties.getJwt().getSecret().getBytes(StandardCharsets.UTF_8));
+        NimbusReactiveJwtDecoder decoder = NimbusReactiveJwtDecoder
+                .withJwkSetUri(properties.getJwt().getJwkSetUri()).build();
+        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(properties.getJwt().getIssuer()));
+        this.jwtDecoder = decoder;
+        this.acceptLegacyHmac = properties.getJwt().isAcceptLegacyHmac();
+        this.legacySigningKey = Keys.hmacShaKeyFor(
+                properties.getJwt().getLegacySecret().getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
@@ -33,16 +44,20 @@ public class JwtVerificationGlobalFilter implements GlobalFilter, Ordered {
         if (!StringUtils.hasText(authorization)) {
             return chain.filter(exchange);
         }
-        if (!authorization.startsWith("Bearer ") || !isValid(authorization.substring(7))) {
+        if (!authorization.startsWith("Bearer ")) {
             return reject(exchange, HttpStatus.UNAUTHORIZED, "Invalid bearer token");
         }
-        // The token is only verified at the edge. Downstream services still own authorization.
-        return chain.filter(exchange);
+        String token = authorization.substring(7);
+        return jwtDecoder.decode(token)
+                .flatMap(ignored -> chain.filter(exchange))
+                .onErrorResume(ignored -> acceptLegacyHmac && isValidLegacyToken(token)
+                        ? chain.filter(exchange)
+                        : reject(exchange, HttpStatus.UNAUTHORIZED, "Invalid bearer token"));
     }
 
-    private boolean isValid(String token) {
+    boolean isValidLegacyToken(String token) {
         try {
-            Jwts.parser().verifyWith(signingKey).build().parseSignedClaims(token);
+            Jwts.parser().verifyWith(legacySigningKey).build().parseSignedClaims(token);
             return true;
         } catch (RuntimeException ignored) {
             return false;

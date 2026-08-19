@@ -13,4 +13,6 @@ public class JwtConfig {
     private String secret;
     private long accessTokenExpiry; // in seconds
     private long refreshTokenExpiry; // in seconds
+    private String jwksUri;
+    private String issuer;
 }

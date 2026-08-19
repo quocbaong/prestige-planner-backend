@@ -5,6 +5,13 @@ info:
   description: Phase 2 envelope and the one extraction proof flow.
 defaultContentType: application/json
 channels:
+  prestige-planner.identity.user.events.v1:
+    subscribe:
+      operationId: userServiceConsumesIdentityEvents
+      message:
+        oneOf:
+          - $ref: '#/components/messages/UserRegistered'
+          - $ref: '#/components/messages/UserVerificationChanged'
   prestige-planner.order-created.events.v1:
     publish:
       operationId: consumeOrderCreated
@@ -12,6 +19,13 @@ channels:
         $ref: '#/components/messages/OrderCreated'
 components:
   messages:
+    UserRegistered:
+      name: UserRegistered
+      title: Mandatory Auth to User profile synchronization contract
+      payload: {$ref: '#/components/schemas/UserRegisteredEnvelope'}
+    UserVerificationChanged:
+      name: UserVerificationChanged
+      payload: {$ref: '#/components/schemas/EventEnvelope'}
     OrderCreated:
       name: order.created
       title: Order created sample event
@@ -26,6 +40,23 @@ components:
       payload:
         $ref: '#/components/schemas/EventEnvelope'
   schemas:
+    UserRegisteredEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            eventType: {type: string, const: UserRegistered}
+            producer: {type: string, const: auth-service}
+            payload:
+              type: object
+              required: [userId, email, role, fullName, isVerified]
+              properties:
+                userId: {type: string, format: uuid}
+                email: {type: string, format: email}
+                role: {type: string, enum: [ADMIN, ORGANIZER, ATTENDEE]}
+                fullName: {type: string}
+                companyName: {type: string}
+                isVerified: {type: boolean}
     RetryPolicy:
       type: object
       required: [maxAttempts, backoff]

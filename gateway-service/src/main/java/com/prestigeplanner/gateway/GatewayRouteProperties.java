@@ -46,9 +46,18 @@ public class GatewayRouteProperties {
     }
 
     public static class Jwt {
-        private String secret = "dev-secret-key-minimum-32-characters-long";
-        public String getSecret() { return secret; }
-        public void setSecret(String secret) { this.secret = secret; }
+        private String jwkSetUri = "http://localhost:8081/.well-known/jwks.json";
+        private String issuer = "http://localhost:8081";
+        private boolean acceptLegacyHmac = true;
+        private String legacySecret = "dev-secret-key-minimum-32-characters-long";
+        public String getJwkSetUri() { return jwkSetUri; }
+        public void setJwkSetUri(String jwkSetUri) { this.jwkSetUri = jwkSetUri; }
+        public String getIssuer() { return issuer; }
+        public void setIssuer(String issuer) { this.issuer = issuer; }
+        public boolean isAcceptLegacyHmac() { return acceptLegacyHmac; }
+        public void setAcceptLegacyHmac(boolean acceptLegacyHmac) { this.acceptLegacyHmac = acceptLegacyHmac; }
+        public String getLegacySecret() { return legacySecret; }
+        public void setLegacySecret(String legacySecret) { this.legacySecret = legacySecret; }
     }
 
     public static class RouteFlag {

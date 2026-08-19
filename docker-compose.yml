@@ -1,4 +1,4 @@
-name: prestige-planner-phase2
+name: prestige-planner-phase4
 
 x-default-logging: &default-logging
   logging:
@@ -32,6 +32,7 @@ services:
       POSTGRES_DB: postgres
       POSTGRES_USER: core_owner
       POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:-local-core-only}
+    ports: ["55432:5432"]
     volumes:
       - core-pgdata:/var/lib/postgresql/data
     networks: [prestige-net]
@@ -52,6 +53,8 @@ services:
       POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:-local-core-only}
       LEGACY_DB_PASSWORD: ${LEGACY_DB_PASSWORD:-local-legacy-only}
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local-auth-only}
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD:-local-user-only}
     volumes:
       - ./infrastructure/phase2/postgres/bootstrap-core-databases.sh:/bootstrap/bootstrap-core-databases.sh:ro
     command: ["sh", "/bootstrap/bootstrap-core-databases.sh"]
@@ -104,6 +107,22 @@ services:
       retries: 20
       start_period: 20s
 
+  kafka-topic-bootstrap:
+    <<: *default-logging
+    profiles: [core, commerce, communication, ai, observability, all]
+    image: apache/kafka:3.8.1
+    command:
+      - sh
+      - -c
+      - >-
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.order-created.events.v1 --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.order-created.events.v1.dlq --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.identity.user.events.v1 --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.identity.user.events.v1.dlq --partitions 3 --replication-factor 1
+    depends_on:
+      kafka: {condition: service_healthy}
+    networks: [prestige-net]
+    restart: "no"
   kafka-ui:
     <<: *default-logging
     profiles: [observability, all]
@@ -113,7 +132,7 @@ services:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
     ports: ["8088:8080"]
     depends_on:
-      kafka: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
     networks: [prestige-net]
 
   redis:
@@ -134,8 +153,8 @@ services:
     profiles: [core, communication, all]
     image: axllent/mailpit:v1.30.6
     ports:
-      - "8025:8025"
-      - "1025:1025"
+      - "8026:8025"
+      - "1026:1025"
     networks: [prestige-net]
 
   gateway-service:
@@ -150,8 +169,19 @@ services:
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+      AUTH_SERVICE_URL: http://auth-service:8081
+      USER_SERVICE_URL: http://user-service:8082
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
+      ACCEPT_LEGACY_HMAC: "true"
+      ROUTE_AUTH_SERVICE_ENABLED: ${ROUTE_AUTH_SERVICE_ENABLED:-true}
+      ROUTE_USER_SERVICE_ENABLED: ${ROUTE_USER_SERVICE_ENABLED:-true}
+      ROUTE_USER_FEEDBACK_ENABLED: ${ROUTE_USER_FEEDBACK_ENABLED:-true}
     depends_on:
       legacy-monolith: {condition: service_healthy}
+      auth-service: {condition: service_healthy}
+      user-service: {condition: service_healthy}
 
   legacy-monolith:
     <<: *spring-service
@@ -170,6 +200,10 @@ services:
       SMTP_PORT: 1025
       SMTP_AUTH: "false"
       SMTP_STARTTLS: "false"
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
+      LEGACY_IDENTITY_WRITES_ENABLED: ${LEGACY_IDENTITY_WRITES_ENABLED:-false}
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
@@ -188,15 +222,52 @@ services:
     <<: *spring-service
     profiles: [core, all]
     build: {context: ., dockerfile: auth-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      AUTH_DATABASE_URL: jdbc:postgresql://core-postgres:5432/auth_db
+      AUTH_DB_USER: auth_owner
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local-auth-only}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-local-redis-only}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      USER_SERVICE_URL: http://user-service:8082
+      AUTH_ISSUER: http://auth-service:8081
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_AUTH: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health/readiness | grep -q 'UP'"]
+    depends_on:
+      core-db-bootstrap: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      mailpit: {condition: service_started}
   user-service:
     <<: *service
     build: {context: ., dockerfile: user-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      USER_DATABASE_URL: jdbc:postgresql://core-postgres:5432/user_db
+      USER_DB_USER: user_owner
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD:-local-user-only}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health/readiness | grep -q 'UP'"]
+    depends_on:
+      core-db-bootstrap: {condition: service_completed_successfully}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
   event-service:
     <<: *service
     build: {context: ., dockerfile: event-service/Dockerfile}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
   ticket-service:
     <<: *service
     build: {context: ., dockerfile: ticket-service/Dockerfile}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
   order-service:
     <<: *service
     profiles: [commerce, all]
@@ -212,7 +283,7 @@ services:
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
     depends_on:
       core-db-bootstrap: {condition: service_completed_successfully}
-      kafka: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
   payment-service:
     <<: *service
     profiles: [commerce, all]
@@ -228,7 +299,7 @@ services:
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
     depends_on:
       payment-postgres: {condition: service_healthy}
-      kafka: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
   marketplace-service:
     <<: *service
     profiles: [commerce, all]
@@ -267,7 +338,7 @@ services:
     image: danielqsj/kafka-exporter:v1.8.0
     command: ["--kafka.server=kafka:9092"]
     depends_on:
-      kafka: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
     networks: [prestige-net]
 
   core-postgres-exporter:

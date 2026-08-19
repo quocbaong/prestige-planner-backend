@@ -1,6 +1,26 @@
 spring:
   application:
     name: auth-service
+  datasource:
+    url: ${AUTH_DATABASE_URL:jdbc:postgresql://localhost:5432/auth_db}
+    username: ${AUTH_DB_USER:auth_owner}
+    password: ${AUTH_DB_PASSWORD:local-auth-only}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:local-redis-only}
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASS:}
+    properties.mail.smtp.auth: ${SMTP_AUTH:false}
 server:
   port: 8081
 management:
@@ -24,5 +44,12 @@ management:
     tracing:
       endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 2
+  phase: 4
   service: auth-service
+  auth:
+    issuer: ${AUTH_ISSUER:http://localhost:8081}
+    access-token-seconds: ${JWT_ACCESS_EXPIRY:900}
+    refresh-token-seconds: ${JWT_REFRESH_EXPIRY:604800}
+    user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
+    events-topic: ${AUTH_EVENTS_TOPIC:prestige-planner.identity.user.events.v1}
+    email-from: ${EMAIL_FROM:no-reply@localhost}
