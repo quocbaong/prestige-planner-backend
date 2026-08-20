@@ -7,12 +7,17 @@
   "properties": {
     "eventId": {"type": "string", "format": "uuid"},
     "eventType": {"type": "string"},
+    "eventVersion": {"type": "integer", "minimum": 1},
     "schemaVersion": {"type": "string", "const": "v1"},
     "occurredAt": {"type": "string", "format": "date-time"},
     "producer": {"type": "string"},
     "correlationId": {"type": "string"},
     "traceparent": {"type": "string"},
     "aggregateId": {"type": "string"},
+    "aggregateType": {"type": "string"},
+    "causationId": {"type": "string"},
+    "userId": {"type": ["string", "null"]},
+    "organizationId": {"type": ["string", "null"]},
     "payload": {"type": "object", "additionalProperties": true},
     "metadata": {"type": "object", "additionalProperties": true}
   }

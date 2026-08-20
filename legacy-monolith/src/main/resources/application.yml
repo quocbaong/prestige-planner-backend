@@ -85,6 +85,7 @@ app:
   qr:
     secret: ${QR_SECRET:qr-secret-key-for-signing}
   migration:
+    legacy-event-writes-enabled: ${LEGACY_EVENT_WRITES_ENABLED:true}
     identity-writes-enabled: ${LEGACY_IDENTITY_WRITES_ENABLED:true}
   email:
     from: ${EMAIL_FROM:no-reply@localhost}
@@ -102,6 +103,10 @@ springdoc:
     title: Prestige Planner API
     description: Prestige Planner Event Management Website Backend API
     version: 1.0.0
+
+event:
+  compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-phase5-compatibility-token}
+  service-url: ${EVENT_SERVICE_INTERNAL_URL:http://localhost:8083}
 
 server:
   port: 8099

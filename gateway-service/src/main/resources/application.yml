@@ -28,7 +28,7 @@ management:
     tracing:
       endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 4
+  phase: 5
   service: gateway-service
   gateway:
     legacy-uri: ${LEGACY_BASE_URL:http://localhost:8099}
@@ -66,8 +66,88 @@ prestigeplanner:
         target: ${USER_SERVICE_URL:http://localhost:8082}
         enabled: ${ROUTE_USER_FEEDBACK_ENABLED:false}
         order: 7
-      - id: event-service-events
+      - id: ticket-service-event-ticket-types
+        path: /api/v1/organizer/events/*/ticket-types/**
+        target: ${TICKET_SERVICE_URL:http://localhost:8084}
+        enabled: ${ROUTE_TICKET_TYPES_ENABLED:false}
+        order: 8
+      - id: event-service-public-events
         path: /api/v1/events/**
         target: ${EVENT_SERVICE_URL:http://localhost:8083}
-        enabled: false
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-organizer-events-root
+        path: /api/v1/organizer/events
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-organizer-event
+        path: /api/v1/organizer/events/*
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-organizer-publish
+        path: /api/v1/organizer/events/*/publish
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 9
+      - id: event-service-organizer-submit-approval
+        path: /api/v1/organizer/events/*/submit-approval
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 9
+      - id: event-service-organizer-toggle-sales
+        path: /api/v1/organizer/events/*/toggle-sales
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 9
+      - id: event-service-organizer-metrics
+        path: /api/v1/organizer/events/*/metrics
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 9
+      - id: event-service-organizer-schedules
+        path: /api/v1/organizer/events/*/schedules/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-organizer-timelines
+        path: /api/v1/organizer/events/*/timelines/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-organizer-invitations
+        path: /api/v1/organizer/events/*/invitations/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-venues
+        path: /api/v1/organizer/venues/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-templates
+        path: /api/v1/organizer/templates/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-public-invitations
+        path: /api/v1/invitations/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-reviews
+        path: /api/v1/attendee/reviews/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-admin-events
+        path: /api/v1/admin/events/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-admin-event-settings
+        path: /api/v1/admin/settings/event/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
         order: 10

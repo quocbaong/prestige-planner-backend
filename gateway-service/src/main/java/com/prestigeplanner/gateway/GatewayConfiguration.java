@@ -33,7 +33,7 @@ public class GatewayConfiguration {
                 .path("/ws/**", "/api/v1/ws/**")
                 .uri(properties.getLegacyWebsocketUri()));
 
-        // Giai đoạn 3: all business traffic remains in the monolith.
+        // Legacy remains the final fallback while Phase 5 routes are cut over explicitly.
         routes.route("legacy-api-v1", spec -> spec
                 .order(1000)
                 .path("/api/v1/**")

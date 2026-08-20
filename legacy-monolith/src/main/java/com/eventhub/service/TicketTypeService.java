@@ -5,7 +5,6 @@ import com.eventhub.domain.entity.TicketType;
 import com.eventhub.domain.entity.User;
 import com.eventhub.exception.InvalidOperationException;
 import com.eventhub.exception.ResourceNotFoundException;
-import com.eventhub.repository.EventRepository;
 import com.eventhub.repository.TicketRepository;
 import com.eventhub.repository.TicketTypeRepository;
 import com.eventhub.web.dto.request.CreateTicketTypeRequest;
@@ -26,12 +25,11 @@ import java.util.stream.Collectors;
 public class TicketTypeService {
 
     private final TicketTypeRepository ticketTypeRepository;
-    private final EventRepository eventRepository;
+    private final EventShadowService eventShadowService;
     private final TicketRepository ticketRepository;
 
     public TicketTypeResponse createTicketType(User organizer, UUID eventId, CreateTicketTypeRequest request) {
-        Event event = eventRepository.findByIdAndOrganizerId(eventId, organizer.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Event not found with id: " + eventId));
+        Event event = eventShadowService.ensure(eventId, organizer.getId());
 
         if (request.getSaleStartDate() != null && request.getSaleEndDate() != null
                 && !request.getSaleStartDate().isBefore(request.getSaleEndDate())) {
@@ -57,8 +55,7 @@ public class TicketTypeService {
 
     @Transactional(readOnly = true)
     public List<TicketTypeResponse> getTicketTypes(User organizer, UUID eventId) {
-        Event event = eventRepository.findByIdAndOrganizerId(eventId, organizer.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Event not found with id: " + eventId));
+        Event event = eventShadowService.ensure(eventId, organizer.getId());
 
         return ticketTypeRepository.findByEventIdOrderByCreatedAtAsc(event.getId())
                 .stream()
@@ -67,8 +64,7 @@ public class TicketTypeService {
     }
 
     public TicketTypeResponse updateTicketType(User organizer, UUID eventId, UUID ticketTypeId, UpdateTicketTypeRequest request) {
-        Event event = eventRepository.findByIdAndOrganizerId(eventId, organizer.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Event not found with id: " + eventId));
+        Event event = eventShadowService.ensure(eventId, organizer.getId());
 
         TicketType ticketType = ticketTypeRepository.findById(ticketTypeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket type not found with id: " + ticketTypeId));
@@ -106,8 +102,7 @@ public class TicketTypeService {
     }
 
     public void deleteTicketType(User organizer, UUID eventId, UUID ticketTypeId) {
-        Event event = eventRepository.findByIdAndOrganizerId(eventId, organizer.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Event not found with id: " + eventId));
+        Event event = eventShadowService.ensure(eventId, organizer.getId());
 
         TicketType ticketType = ticketTypeRepository.findById(ticketTypeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket type not found with id: " + ticketTypeId));

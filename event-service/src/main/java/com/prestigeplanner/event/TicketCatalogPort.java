@@ -1,0 +1,66 @@
+package com.prestigeplanner.event;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.UUID;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+
+interface TicketCatalogPort {
+    TicketCatalogSnapshot ensureDefaultTicket(UUID eventId, UUID organizerId);
+    List<TicketCatalogSnapshot> snapshots(UUID eventId);
+}
+
+record TicketCatalogSnapshot(UUID id,String name,String description,BigDecimal price,Integer totalQuantity,Integer soldQuantity,Integer maxPerOrder,Boolean active,Instant updatedAt) {}
+
+@Component
+class LegacyTicketCatalogClient implements TicketCatalogPort {
+    private final RestClient client;
+    private final String serviceToken;
+
+    LegacyTicketCatalogClient(RestClient.Builder builder,
+                              @Value("${prestigeplanner.event.ticket-compatibility-url:http://localhost:8099}") String baseUrl,
+                              @Value("${prestigeplanner.event.compatibility-token:local-phase5-compatibility-token}") String serviceToken) {
+        this.client = builder.baseUrl(baseUrl).build();
+        this.serviceToken = serviceToken;
+    }
+
+    @Override
+    public TicketCatalogSnapshot ensureDefaultTicket(UUID eventId, UUID organizerId) {
+        try {
+            TicketCatalogSnapshot snapshot=client.post()
+                    .uri("/api/v1/internal/event-compatibility/events/{eventId}/ensure-default-ticket", eventId)
+                    .header("X-Service-Token", serviceToken)
+                    .header("X-Organizer-Id", organizerId.toString())
+                    .header("Idempotency-Key", "phase5-publish:" + eventId + ":default-ticket")
+                    .retrieve()
+                    .body(TicketCatalogSnapshot.class);
+            if(snapshot==null)throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"Ticket compatibility command returned no snapshot");
+            return snapshot;
+        } catch (RestClientResponseException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "Ticket compatibility command failed with status " + ex.getStatusCode().value(), ex);
+        }
+    }
+
+    @Override
+    public List<TicketCatalogSnapshot> snapshots(UUID eventId) {
+        try {
+            TicketCatalogSnapshot[] snapshots=client.get()
+                    .uri("/api/v1/internal/event-compatibility/events/{eventId}/ticket-types",eventId)
+                    .header("X-Service-Token",serviceToken)
+                    .retrieve().body(TicketCatalogSnapshot[].class);
+            return snapshots==null?List.of():Arrays.asList(snapshots);
+        } catch (RestClientResponseException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "Ticket compatibility read failed with status " + ex.getStatusCode().value(), ex);
+        }
+    }
+}

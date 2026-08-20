@@ -19,6 +19,15 @@ $asyncapi = Join-Path $contracts 'asyncapi\prestige-planner-events.yaml'
 Require-Text $asyncapi 'asyncapi: 2.6.0'
 Require-Text $asyncapi 'prestige-planner.order-created.events.v1:'
 Require-Text $asyncapi 'schemaVersion:'
+$eventAsyncapi = Join-Path $contracts 'asyncapi\\event-service-events.yaml'
+Require-Text $eventAsyncapi 'asyncapi: 2.6.0'
+foreach ($eventType in @('EventCreated','EventApprovalRequested','EventApproved','EventPublished','EventCancelled','EventCompleted')) {
+    Require-Text $eventAsyncapi $eventType
+}
+$eventOpenapi = Join-Path $contracts 'openapi\\event-service.yaml'
+foreach ($path in @('/api/v1/events:','/api/v1/organizer/events:','/publish:','/submit-approval:','/toggle-sales:','/metrics:','/api/v1/admin/settings/event:')) {
+    Require-Text $eventOpenapi $path
+}
 
 $schemaPath = Join-Path $contracts 'schemas\event-envelope.schema.json'
 $schema = Get-Content $schemaPath -Raw | ConvertFrom-Json
@@ -37,6 +46,8 @@ if ($env:CONTRACT_USE_EXTERNAL_CLI -eq '1') {
     }
     & npx.cmd --yes @asyncapi/cli validate $asyncapi
     if ($LASTEXITCODE -ne 0) { $lintErrors.Add('AsyncAPI CLI validation failed') }
+    & npx.cmd --yes @asyncapi/cli validate $eventAsyncapi
+    if ($LASTEXITCODE -ne 0) { $lintErrors.Add('Event Service AsyncAPI CLI validation failed') }
 }
 if ($breakingErrors.Count -gt 0) { $breakingErrors | ForEach-Object { [Console]::Error.WriteLine($_) }; exit 11 }
 if ($lintErrors.Count -gt 0) { $lintErrors | ForEach-Object { [Console]::Error.WriteLine($_) }; exit 10 }

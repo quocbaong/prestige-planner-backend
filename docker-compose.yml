@@ -118,7 +118,11 @@ services:
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.order-created.events.v1 --partitions 3 --replication-factor 1 &&
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.order-created.events.v1.dlq --partitions 3 --replication-factor 1 &&
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.identity.user.events.v1 --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.identity.user.events.v1.dlq --partitions 3 --replication-factor 1
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.identity.user.events.v1.dlq --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.event.events.v1 --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.event.events.v1.dlq --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.analytics.events.v1 --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.analytics.events.v1.dlq --partitions 3 --replication-factor 1
     depends_on:
       kafka: {condition: service_healthy}
     networks: [prestige-net]
@@ -171,6 +175,7 @@ services:
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       AUTH_SERVICE_URL: http://auth-service:8081
       USER_SERVICE_URL: http://user-service:8082
+      EVENT_SERVICE_URL: http://event-service:8080
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
       JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
@@ -178,16 +183,20 @@ services:
       ROUTE_AUTH_SERVICE_ENABLED: ${ROUTE_AUTH_SERVICE_ENABLED:-true}
       ROUTE_USER_SERVICE_ENABLED: ${ROUTE_USER_SERVICE_ENABLED:-true}
       ROUTE_USER_FEEDBACK_ENABLED: ${ROUTE_USER_FEEDBACK_ENABLED:-true}
+      ROUTE_EVENT_SERVICE_ENABLED: ${ROUTE_EVENT_SERVICE_ENABLED:-false}
+      ROUTE_TICKET_TYPES_ENABLED: ${ROUTE_TICKET_TYPES_ENABLED:-false}
     depends_on:
       legacy-monolith: {condition: service_healthy}
       auth-service: {condition: service_healthy}
       user-service: {condition: service_healthy}
+      event-service: {condition: service_healthy}
 
   legacy-monolith:
     <<: *spring-service
     profiles: [core, all]
     build: {context: ., dockerfile: legacy-monolith/Dockerfile}
     environment:
+      EVENT_SERVICE_INTERNAL_URL: http://event-service:8080
       SPRING_PROFILES_ACTIVE: docker
       SERVER_PORT: 8099
       DATABASE_URL: jdbc:postgresql://core-postgres:5432/legacydb
@@ -204,6 +213,8 @@ services:
       AUTH_ISSUER: http://auth-service:8081
       JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
       LEGACY_IDENTITY_WRITES_ENABLED: ${LEGACY_IDENTITY_WRITES_ENABLED:-false}
+      LEGACY_EVENT_WRITES_ENABLED: ${LEGACY_EVENT_WRITES_ENABLED:-true}
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-phase5-compatibility-token}
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
@@ -261,13 +272,26 @@ services:
   event-service:
     <<: *service
     build: {context: ., dockerfile: event-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      EVENT_DATABASE_URL: jdbc:postgresql://core-postgres:5432/event_db
+      EVENT_DB_USER: event_owner
+      EVENT_DB_PASSWORD: ${EVENT_DB_PASSWORD:-local-event-only}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+      TICKET_COMPATIBILITY_URL: http://legacy-monolith:8099
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-phase5-compatibility-token}
+      EVENT_OUTBOX_PUBLISHER_ENABLED: "true"
+      EVENT_WRITES_ENABLED: ${EVENT_WRITES_ENABLED:-true}
+      EVENT_METRICS_CONSUMER_ENABLED: ${EVENT_METRICS_CONSUMER_ENABLED:-false}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
-  ticket-service:
-    <<: *service
-    build: {context: ., dockerfile: ticket-service/Dockerfile}
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
+    depends_on:
+      core-db-bootstrap: {condition: service_completed_successfully}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      legacy-monolith: {condition: service_healthy}
+      auth-service: {condition: service_healthy}
   order-service:
     <<: *service
     profiles: [commerce, all]

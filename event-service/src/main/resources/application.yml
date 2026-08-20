@@ -1,6 +1,24 @@
-spring:
+﻿spring:
   application:
     name: event-service
+  datasource:
+    url: ${EVENT_DATABASE_URL:jdbc:postgresql://localhost:55432/event_db}
+    username: ${EVENT_DB_USER:event_owner}
+    password: ${EVENT_DB_PASSWORD:local-event-only}
+  flyway:
+    enabled: ${EVENT_FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: event-service-event-events-v1
+      auto-offset-reset: earliest
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+          issuer-uri: ${AUTH_ISSUER:http://localhost:8081}
 server:
   port: 8083
 management:
@@ -24,5 +42,17 @@ management:
     tracing:
       endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 2
+  phase: 5
   service: event-service
+  event:
+    writes-enabled: ${EVENT_WRITES_ENABLED:true}
+    events-topic: ${EVENT_EVENTS_TOPIC:prestige-planner.event.events.v1}
+    ticket-compatibility-url: ${TICKET_COMPATIBILITY_URL:http://localhost:8099}
+    compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-phase5-compatibility-token}
+    outbox:
+      enabled: ${EVENT_OUTBOX_PUBLISHER_ENABLED:true}
+      poll-delay-ms: ${EVENT_OUTBOX_POLL_DELAY_MS:1000}
+      max-attempts: ${EVENT_OUTBOX_MAX_ATTEMPTS:10}
+    metrics-consumer:
+      enabled: ${EVENT_METRICS_CONSUMER_ENABLED:false}
+    metrics-topic: ${EVENT_METRICS_TOPIC:prestige-planner.analytics.events.v1}
