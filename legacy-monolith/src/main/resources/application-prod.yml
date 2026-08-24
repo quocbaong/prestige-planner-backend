@@ -4,3 +4,5 @@ spring:
       on-profile: prod
 event:
   compatibility-token: ${EVENT_COMPATIBILITY_TOKEN}
+payment:
+  mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL}

@@ -1,0 +1,465 @@
+﻿{
+    "total":  94,
+    "failures":  0,
+    "errors":  0,
+    "skipped":  0,
+    "requiredSkipped":  0,
+    "passed":  94,
+    "modules":  {
+                    "chat-service":  1,
+                    "ticket-service":  19,
+                    "payment-service":  1,
+                    "gateway-service":  17,
+                    "marketplace-service":  1,
+                    "legacy-monolith":  16,
+                    "user-service":  6,
+                    "ai-service":  1,
+                    "event-service":  10,
+                    "order-service":  19,
+                    "notification-service":  1,
+                    "auth-service":  2
+                },
+    "classes":  [
+                    {
+                        "module":  "ai-service",
+                        "testClass":  "com.prestigeplanner.ai.AIServiceContextTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "ai-service/target/surefire-reports/TEST-com.prestigeplanner.ai.AIServiceContextTest.xml"
+                    },
+                    {
+                        "module":  "auth-service",
+                        "testClass":  "com.prestigeplanner.auth.AuthRegistrationTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "auth-service/target/surefire-reports/TEST-com.prestigeplanner.auth.AuthRegistrationTest.xml"
+                    },
+                    {
+                        "module":  "auth-service",
+                        "testClass":  "com.prestigeplanner.auth.AuthServiceContextTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "auth-service/target/surefire-reports/TEST-com.prestigeplanner.auth.AuthServiceContextTest.xml"
+                    },
+                    {
+                        "module":  "chat-service",
+                        "testClass":  "com.prestigeplanner.chat.ChatServiceContextTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "chat-service/target/surefire-reports/TEST-com.prestigeplanner.chat.ChatServiceContextTest.xml"
+                    },
+                    {
+                        "module":  "event-service",
+                        "testClass":  "com.prestigeplanner.event.EventReliabilityTest",
+                        "tests":  3,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "event-service/target/surefire-reports/TEST-com.prestigeplanner.event.EventReliabilityTest.xml"
+                    },
+                    {
+                        "module":  "event-service",
+                        "testClass":  "com.prestigeplanner.event.EventSecurityWebTest",
+                        "tests":  4,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "event-service/target/surefire-reports/TEST-com.prestigeplanner.event.EventSecurityWebTest.xml"
+                    },
+                    {
+                        "module":  "event-service",
+                        "testClass":  "com.prestigeplanner.event.EventServiceContextTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "event-service/target/surefire-reports/TEST-com.prestigeplanner.event.EventServiceContextTest.xml"
+                    },
+                    {
+                        "module":  "event-service",
+                        "testClass":  "com.prestigeplanner.event.EventServicePostgresIntegrationTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "event-service/target/surefire-reports/TEST-com.prestigeplanner.event.EventServicePostgresIntegrationTest.xml"
+                    },
+                    {
+                        "module":  "gateway-service",
+                        "testClass":  "com.prestigeplanner.gateway.GatewayAuthenticationBoundaryTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "gateway-service/target/surefire-reports/TEST-com.prestigeplanner.gateway.GatewayAuthenticationBoundaryTest.xml"
+                    },
+                    {
+                        "module":  "gateway-service",
+                        "testClass":  "com.prestigeplanner.gateway.GatewayIdentityPropagationTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "gateway-service/target/surefire-reports/TEST-com.prestigeplanner.gateway.GatewayIdentityPropagationTest.xml"
+                    },
+                    {
+                        "module":  "gateway-service",
+                        "testClass":  "com.prestigeplanner.gateway.GatewayJwtCompatibilityTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "gateway-service/target/surefire-reports/TEST-com.prestigeplanner.gateway.GatewayJwtCompatibilityTest.xml"
+                    },
+                    {
+                        "module":  "gateway-service",
+                        "testClass":  "com.prestigeplanner.gateway.GatewayPhase4RoutingTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "gateway-service/target/surefire-reports/TEST-com.prestigeplanner.gateway.GatewayPhase4RoutingTest.xml"
+                    },
+                    {
+                        "module":  "gateway-service",
+                        "testClass":  "com.prestigeplanner.gateway.GatewayPhase5RoutingTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "gateway-service/target/surefire-reports/TEST-com.prestigeplanner.gateway.GatewayPhase5RoutingTest.xml"
+                    },
+                    {
+                        "module":  "gateway-service",
+                        "testClass":  "com.prestigeplanner.gateway.GatewayPhase6ContractTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "gateway-service/target/surefire-reports/TEST-com.prestigeplanner.gateway.GatewayPhase6ContractTest.xml"
+                    },
+                    {
+                        "module":  "gateway-service",
+                        "testClass":  "com.prestigeplanner.gateway.GatewayPhase6CutoverToggleTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "gateway-service/target/surefire-reports/TEST-com.prestigeplanner.gateway.GatewayPhase6CutoverToggleTest.xml"
+                    },
+                    {
+                        "module":  "gateway-service",
+                        "testClass":  "com.prestigeplanner.gateway.GatewayPhase6RollbackRouteTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "gateway-service/target/surefire-reports/TEST-com.prestigeplanner.gateway.GatewayPhase6RollbackRouteTest.xml"
+                    },
+                    {
+                        "module":  "gateway-service",
+                        "testClass":  "com.prestigeplanner.gateway.GatewayRoutingTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "gateway-service/target/surefire-reports/TEST-com.prestigeplanner.gateway.GatewayRoutingTest.xml"
+                    },
+                    {
+                        "module":  "gateway-service",
+                        "testClass":  "com.prestigeplanner.gateway.GatewayServiceContextTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "gateway-service/target/surefire-reports/TEST-com.prestigeplanner.gateway.GatewayServiceContextTest.xml"
+                    },
+                    {
+                        "module":  "legacy-monolith",
+                        "testClass":  "com.eventhub.phase0.ControllerCharacterizationTest",
+                        "tests":  3,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "legacy-monolith/target/surefire-reports/TEST-com.eventhub.phase0.ControllerCharacterizationTest.xml"
+                    },
+                    {
+                        "module":  "legacy-monolith",
+                        "testClass":  "com.eventhub.phase0.EventShadowServiceTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "legacy-monolith/target/surefire-reports/TEST-com.eventhub.phase0.EventShadowServiceTest.xml"
+                    },
+                    {
+                        "module":  "legacy-monolith",
+                        "testClass":  "com.eventhub.phase0.Phase0ContractTest",
+                        "tests":  4,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "legacy-monolith/target/surefire-reports/TEST-com.eventhub.phase0.Phase0ContractTest.xml"
+                    },
+                    {
+                        "module":  "legacy-monolith",
+                        "testClass":  "com.eventhub.phase0.Phase4IdentityWriteFreezeFilterTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "legacy-monolith/target/surefire-reports/TEST-com.eventhub.phase0.Phase4IdentityWriteFreezeFilterTest.xml"
+                    },
+                    {
+                        "module":  "legacy-monolith",
+                        "testClass":  "com.eventhub.phase0.Phase5EventWriteFreezeFilterTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "legacy-monolith/target/surefire-reports/TEST-com.eventhub.phase0.Phase5EventWriteFreezeFilterTest.xml"
+                    },
+                    {
+                        "module":  "legacy-monolith",
+                        "testClass":  "com.eventhub.phase0.SecurityAuthorizationTest",
+                        "tests":  4,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "legacy-monolith/target/surefire-reports/TEST-com.eventhub.phase0.SecurityAuthorizationTest.xml"
+                    },
+                    {
+                        "module":  "marketplace-service",
+                        "testClass":  "com.prestigeplanner.marketplace.MarketplaceServiceContextTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "marketplace-service/target/surefire-reports/TEST-com.prestigeplanner.marketplace.MarketplaceServiceContextTest.xml"
+                    },
+                    {
+                        "module":  "notification-service",
+                        "testClass":  "com.prestigeplanner.notification.NotificationServiceContextTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "notification-service/target/surefire-reports/TEST-com.prestigeplanner.notification.NotificationServiceContextTest.xml"
+                    },
+                    {
+                        "module":  "order-service",
+                        "testClass":  "com.prestigeplanner.order.OrderAuthorizationTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "order-service/target/surefire-reports/TEST-com.prestigeplanner.order.OrderAuthorizationTest.xml"
+                    },
+                    {
+                        "module":  "order-service",
+                        "testClass":  "com.prestigeplanner.order.OrderContractTest",
+                        "tests":  3,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "order-service/target/surefire-reports/TEST-com.prestigeplanner.order.OrderContractTest.xml"
+                    },
+                    {
+                        "module":  "order-service",
+                        "testClass":  "com.prestigeplanner.order.OrderHttpContractTest",
+                        "tests":  4,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "order-service/target/surefire-reports/TEST-com.prestigeplanner.order.OrderHttpContractTest.xml"
+                    },
+                    {
+                        "module":  "order-service",
+                        "testClass":  "com.prestigeplanner.order.OrderSecurityBoundaryTest",
+                        "tests":  3,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "order-service/target/surefire-reports/TEST-com.prestigeplanner.order.OrderSecurityBoundaryTest.xml"
+                    },
+                    {
+                        "module":  "order-service",
+                        "testClass":  "com.prestigeplanner.order.OrderServiceContextTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "order-service/target/surefire-reports/TEST-com.prestigeplanner.order.OrderServiceContextTest.xml"
+                    },
+                    {
+                        "module":  "order-service",
+                        "testClass":  "com.prestigeplanner.order.OrderServiceLocalPostgresIntegrationTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "order-service/target/surefire-reports/TEST-com.prestigeplanner.order.OrderServiceLocalPostgresIntegrationTest.xml"
+                    },
+                    {
+                        "module":  "order-service",
+                        "testClass":  "com.prestigeplanner.order.OrderServicePostgresIntegrationTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "order-service/target/surefire-reports/TEST-com.prestigeplanner.order.OrderServicePostgresIntegrationTest.xml"
+                    },
+                    {
+                        "module":  "order-service",
+                        "testClass":  "com.prestigeplanner.order.OrderWriteFreezeFilterTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "order-service/target/surefire-reports/TEST-com.prestigeplanner.order.OrderWriteFreezeFilterTest.xml"
+                    },
+                    {
+                        "module":  "order-service",
+                        "testClass":  "com.prestigeplanner.order.phase2.InboxConsumerTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "order-service/target/surefire-reports/TEST-com.prestigeplanner.order.phase2.InboxConsumerTest.xml"
+                    },
+                    {
+                        "module":  "payment-service",
+                        "testClass":  "com.prestigeplanner.payment.PaymentServiceContextTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "payment-service/target/surefire-reports/TEST-com.prestigeplanner.payment.PaymentServiceContextTest.xml"
+                    },
+                    {
+                        "module":  "ticket-service",
+                        "testClass":  "com.prestigeplanner.ticket.TicketAuthorizationTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "ticket-service/target/surefire-reports/TEST-com.prestigeplanner.ticket.TicketAuthorizationTest.xml"
+                    },
+                    {
+                        "module":  "ticket-service",
+                        "testClass":  "com.prestigeplanner.ticket.TicketContractTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "ticket-service/target/surefire-reports/TEST-com.prestigeplanner.ticket.TicketContractTest.xml"
+                    },
+                    {
+                        "module":  "ticket-service",
+                        "testClass":  "com.prestigeplanner.ticket.TicketHttpContractTest",
+                        "tests":  3,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "ticket-service/target/surefire-reports/TEST-com.prestigeplanner.ticket.TicketHttpContractTest.xml"
+                    },
+                    {
+                        "module":  "ticket-service",
+                        "testClass":  "com.prestigeplanner.ticket.TicketIntegrityIntegrationTest",
+                        "tests":  3,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "ticket-service/target/surefire-reports/TEST-com.prestigeplanner.ticket.TicketIntegrityIntegrationTest.xml"
+                    },
+                    {
+                        "module":  "ticket-service",
+                        "testClass":  "com.prestigeplanner.ticket.TicketSecurityBoundaryTest",
+                        "tests":  3,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "ticket-service/target/surefire-reports/TEST-com.prestigeplanner.ticket.TicketSecurityBoundaryTest.xml"
+                    },
+                    {
+                        "module":  "ticket-service",
+                        "testClass":  "com.prestigeplanner.ticket.TicketServiceContextTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "ticket-service/target/surefire-reports/TEST-com.prestigeplanner.ticket.TicketServiceContextTest.xml"
+                    },
+                    {
+                        "module":  "ticket-service",
+                        "testClass":  "com.prestigeplanner.ticket.TicketServiceLocalPostgresIntegrationTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "ticket-service/target/surefire-reports/TEST-com.prestigeplanner.ticket.TicketServiceLocalPostgresIntegrationTest.xml"
+                    },
+                    {
+                        "module":  "ticket-service",
+                        "testClass":  "com.prestigeplanner.ticket.TicketServicePostgresIntegrationTest",
+                        "tests":  2,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "ticket-service/target/surefire-reports/TEST-com.prestigeplanner.ticket.TicketServicePostgresIntegrationTest.xml"
+                    },
+                    {
+                        "module":  "ticket-service",
+                        "testClass":  "com.prestigeplanner.ticket.TicketWriteFreezeFilterTest",
+                        "tests":  3,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "ticket-service/target/surefire-reports/TEST-com.prestigeplanner.ticket.TicketWriteFreezeFilterTest.xml"
+                    },
+                    {
+                        "module":  "ticket-service",
+                        "testClass":  "com.prestigeplanner.ticket.ZxingCloudinaryQrImageProviderTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "ticket-service/target/surefire-reports/TEST-com.prestigeplanner.ticket.ZxingCloudinaryQrImageProviderTest.xml"
+                    },
+                    {
+                        "module":  "user-service",
+                        "testClass":  "com.prestigeplanner.user.UserAuthorizationTest",
+                        "tests":  4,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "user-service/target/surefire-reports/TEST-com.prestigeplanner.user.UserAuthorizationTest.xml"
+                    },
+                    {
+                        "module":  "user-service",
+                        "testClass":  "com.prestigeplanner.user.UserProfilePersistenceTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "user-service/target/surefire-reports/TEST-com.prestigeplanner.user.UserProfilePersistenceTest.xml"
+                    },
+                    {
+                        "module":  "user-service",
+                        "testClass":  "com.prestigeplanner.user.UserServiceContextTest",
+                        "tests":  1,
+                        "failures":  0,
+                        "errors":  0,
+                        "skipped":  0,
+                        "report":  "user-service/target/surefire-reports/TEST-com.prestigeplanner.user.UserServiceContextTest.xml"
+                    }
+                ]
+}

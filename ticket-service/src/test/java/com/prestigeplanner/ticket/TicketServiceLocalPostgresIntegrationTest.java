@@ -1,0 +1,56 @@
+package com.prestigeplanner.ticket;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import java.math.BigDecimal;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@EnabledIfSystemProperty(named = "phase6.postgres.integration", matches = "true")
+@SpringBootTest(classes = TicketServiceApplication.class,
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = {
+                "spring.autoconfigure.exclude=",
+                "spring.flyway.enabled=true",
+                "prestigeplanner.ticket.persistence-enabled=true"
+        })
+class TicketServiceLocalPostgresIntegrationTest {
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> required("phase6.ticket.url"));
+        registry.add("spring.datasource.username", () -> required("phase6.ticket.username"));
+        registry.add("spring.datasource.password", () -> required("phase6.ticket.password"));
+        registry.add("spring.flyway.url", () -> required("phase6.ticket.url"));
+        registry.add("spring.flyway.user", () -> required("phase6.ticket.username"));
+        registry.add("spring.flyway.password", () -> required("phase6.ticket.password"));
+    }
+
+    @Autowired JdbcTemplate jdbc;
+    @Autowired TicketApplicationService service;
+
+    @Test
+    void repositoryRoundTripAgainstPostgres() {
+        UUID eventId = UUID.randomUUID();
+        TicketTypeResponse created = service.create(eventId,
+                new TicketTypeRequest("Integration", "local postgres", new BigDecimal("10.00"),
+                        10, 2, null, null));
+        assertThat(service.list(eventId)).extracting(TicketTypeResponse::id).contains(created.id());
+        assertThat(jdbc.queryForObject("select event_id from ticket_types where id = ?",
+                UUID.class, created.id())).isEqualTo(eventId);
+    }
+
+    private static String required(String name) {
+        String value = System.getProperty(name);
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException("Missing -D" + name);
+        }
+        return value;
+    }
+}

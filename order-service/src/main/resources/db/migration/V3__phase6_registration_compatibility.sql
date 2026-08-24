@@ -1,0 +1,2 @@
+ALTER TABLE registrations ADD COLUMN IF NOT EXISTS attendee_name VARCHAR(200);
+ALTER TABLE registrations ADD COLUMN IF NOT EXISTS attendee_email VARCHAR(255);

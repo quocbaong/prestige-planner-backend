@@ -1,0 +1,21 @@
+﻿{
+    "phase":  "6",
+    "purpose":  "cutover rollback baseline",
+    "deltaFrom":  "2026-08-24T14:31:51.9871566Z",
+    "capturedAt":  "2026-08-24T14:31:52.4472673Z",
+    "legacyWritesFrozen":  true,
+    "freezeEvidence":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\cutover-observed.json",
+    "snapshotDirectory":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\rollback-baseline",
+    "files":  {
+                  "qr_codes":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\rollback-baseline\\qr_codes.ids.csv",
+                  "tickets":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\rollback-baseline\\tickets.ids.csv",
+                  "ticket_types":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\rollback-baseline\\ticket_types.ids.csv",
+                  "registrations":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\rollback-baseline\\registrations.ids.csv"
+              },
+    "counts":  {
+                   "qr_codes":  9,
+                   "tickets":  2544,
+                   "ticket_types":  38,
+                   "registrations":  477
+               }
+}

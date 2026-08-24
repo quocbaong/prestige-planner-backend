@@ -1,0 +1,28 @@
+package com.prestigeplanner.order;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.servlet.MockMvc;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(properties={"ORDER_PERSISTENCE_ENABLED=false","ORDER_FLYWAY_ENABLED=false"})
+@AutoConfigureMockMvc
+class OrderSecurityBoundaryTest {
+    @Autowired MockMvc mvc;
+    @Test void anonymousAttendeeRouteIs401() throws Exception {
+        mvc.perform(get("/api/v1/attendee/registrations")).andExpect(status().isUnauthorized());
+    }
+    @Test void organizerCannotUseAttendeeRoute() throws Exception {
+        mvc.perform(get("/api/v1/attendee/registrations").with(jwt().jwt(j -> j.claim("role", "ORGANIZER"))))
+                .andExpect(status().isForbidden());
+    }
+    @Test void internalEndpointRequiresServiceToken() throws Exception {
+        mvc.perform(get("/api/v1/internal/tickets").param("registrationId", "00000000-0000-0000-0000-000000000001")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/internal/tickets").param("registrationId", "00000000-0000-0000-0000-000000000001").header("X-Service-Token", "wrong"))
+                .andExpect(status().isForbidden());
+    }
+}

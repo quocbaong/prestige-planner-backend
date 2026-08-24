@@ -6,5 +6,6 @@ prestigeplanner:
   event:
     ticket-compatibility-url: ${TICKET_COMPATIBILITY_URL}
     compatibility-token: ${EVENT_COMPATIBILITY_TOKEN}
+    ticket-compatibility-token: ${TICKET_COMPATIBILITY_TOKEN}
     outbox:
       enabled: true

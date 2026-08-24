@@ -2,3 +2,29 @@ spring:
   config:
     activate:
       on-profile: prod
+  autoconfigure:
+    exclude: []
+  datasource:
+    url: ${TICKET_DATABASE_URL}
+    username: ${TICKET_DB_USERNAME}
+    password: ${TICKET_DB_PASSWORD}
+  flyway:
+    enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI}
+          issuer-uri: ${AUTH_ISSUER}
+prestigeplanner:
+  ticket:
+    persistence-enabled: true
+    compatibility-token: ${TICKET_COMPATIBILITY_TOKEN}
+    event-service-url: ${EVENT_SERVICE_URL}
+    event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN}
+    qr:
+      provider: ${TICKET_QR_PROVIDER:cloudinary}
+    storage:
+      cloud-name: ${TICKET_STORAGE_CLOUD_NAME}
+      api-key: ${TICKET_STORAGE_API_KEY}
+      api-secret: ${TICKET_STORAGE_API_SECRET}

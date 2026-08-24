@@ -1,6 +1,16 @@
 spring:
   application:
     name: ticket-service
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+  flyway:
+    enabled: ${TICKET_FLYWAY_ENABLED:false}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+          issuer-uri: ${AUTH_ISSUER:http://localhost:8081}
 server:
   port: 8084
 management:
@@ -17,12 +27,18 @@ management:
           include: livenessState
         readiness:
           include: readinessState
-  tracing:
-    sampling:
-      probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.0}
-  otlp:
-    tracing:
-      endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 2
+  phase: 6
   service: ticket-service
+  ticket:
+    persistence-enabled: ${TICKET_PERSISTENCE_ENABLED:false}
+    writes-enabled: ${TICKET_WRITES_ENABLED:true}
+    compatibility-token: ${TICKET_COMPATIBILITY_TOKEN:local-phase6-ticket-token}
+    event-service-url: ${EVENT_SERVICE_URL:http://localhost:8083}
+    event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-phase5-compatibility-token}
+    qr:
+      provider: ${TICKET_QR_PROVIDER:cloudinary}
+    storage:
+      cloud-name: ${TICKET_STORAGE_CLOUD_NAME:}
+      api-key: ${TICKET_STORAGE_API_KEY:}
+      api-secret: ${TICKET_STORAGE_API_SECRET:}

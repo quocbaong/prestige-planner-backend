@@ -1,0 +1,59 @@
+﻿{
+    "phase":  "6",
+    "mode":  "rehearsal",
+    "deltaFrom":  "2026-08-21T18:48:13.6055047Z",
+    "capturedAt":  "2026-08-21T19:01:32.4524400Z",
+    "baselineManifest":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\phase6-cutover-rehearsal-manifest.json",
+    "freezeEvidence":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\phase6-writer-rollback-freeze.json",
+    "registrationItemsProjectedThroughTickets":  true,
+    "results":  [
+                    {
+                        "table":  "registrations",
+                        "changedRows":  97,
+                        "applied":  false
+                    },
+                    {
+                        "table":  "ticket_types",
+                        "changedRows":  0,
+                        "applied":  false
+                    },
+                    {
+                        "table":  "tickets",
+                        "changedRows":  0,
+                        "applied":  false
+                    },
+                    {
+                        "table":  "qr_codes",
+                        "changedRows":  0,
+                        "applied":  false
+                    },
+                    {
+                        "table":  "qr_codes",
+                        "baselineRows":  4,
+                        "currentRows":  4,
+                        "deletedRows":  0,
+                        "applied":  false
+                    },
+                    {
+                        "table":  "tickets",
+                        "baselineRows":  2539,
+                        "currentRows":  2539,
+                        "deletedRows":  0,
+                        "applied":  false
+                    },
+                    {
+                        "table":  "ticket_types",
+                        "baselineRows":  37,
+                        "currentRows":  37,
+                        "deletedRows":  0,
+                        "applied":  false
+                    },
+                    {
+                        "table":  "registrations",
+                        "baselineRows":  472,
+                        "currentRows":  472,
+                        "deletedRows":  0,
+                        "applied":  false
+                    }
+                ]
+}

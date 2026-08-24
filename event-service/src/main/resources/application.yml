@@ -1,4 +1,4 @@
-﻿spring:
+spring:
   application:
     name: event-service
   datasource:
@@ -42,13 +42,14 @@ management:
     tracing:
       endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 5
+  phase: 6
   service: event-service
   event:
     writes-enabled: ${EVENT_WRITES_ENABLED:true}
     events-topic: ${EVENT_EVENTS_TOPIC:prestige-planner.event.events.v1}
     ticket-compatibility-url: ${TICKET_COMPATIBILITY_URL:http://localhost:8099}
     compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-phase5-compatibility-token}
+    ticket-compatibility-token: ${TICKET_COMPATIBILITY_TOKEN:local-phase6-ticket-token}
     outbox:
       enabled: ${EVENT_OUTBOX_PUBLISHER_ENABLED:true}
       poll-delay-ms: ${EVENT_OUTBOX_POLL_DELAY_MS:1000}

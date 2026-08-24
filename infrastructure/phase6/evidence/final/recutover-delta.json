@@ -1,0 +1,72 @@
+﻿{
+    "phase":  "6",
+    "mode":  "delta",
+    "deltaFrom":  "2026-08-24T07:31:51.0000000Z",
+    "capturedAt":  "2026-08-24T14:34:01.7388852Z",
+    "checkpoints":  [
+                        {
+                            "checkpoint":  "ticket_types",
+                            "source":  38,
+                            "destination":  38,
+                            "sourceChecksum":  "1afd2cb1d710d8b5e8b3241a9765688c",
+                            "destinationChecksum":  "1afd2cb1d710d8b5e8b3241a9765688c",
+                            "status":  "MATCH"
+                        },
+                        {
+                            "checkpoint":  "tickets_holder_status_qr",
+                            "source":  2545,
+                            "destination":  2545,
+                            "sourceChecksum":  "f7e12c2c7324f586c2e5553755d52dfa",
+                            "destinationChecksum":  "f7e12c2c7324f586c2e5553755d52dfa",
+                            "status":  "MATCH"
+                        },
+                        {
+                            "checkpoint":  "qr_codes_relation",
+                            "source":  10,
+                            "destination":  10,
+                            "sourceChecksum":  "ddb8963a3f3847e71b42bf941027a7ee",
+                            "destinationChecksum":  "ddb8963a3f3847e71b42bf941027a7ee",
+                            "status":  "MATCH"
+                        },
+                        {
+                            "checkpoint":  "tickets_checked_in_at",
+                            "source":  2545,
+                            "destination":  2545,
+                            "sourceChecksum":  "1b76c3b3bfc04029e6bc2f9c7ce61f8a",
+                            "destinationChecksum":  "1b76c3b3bfc04029e6bc2f9c7ce61f8a",
+                            "status":  "MATCH"
+                        },
+                        {
+                            "checkpoint":  "registrations_identity_amount_status",
+                            "source":  478,
+                            "destination":  478,
+                            "sourceChecksum":  "efd37646b6a821f7b96ce9c5071b4abe",
+                            "destinationChecksum":  "efd37646b6a821f7b96ce9c5071b4abe",
+                            "status":  "MATCH"
+                        },
+                        {
+                            "checkpoint":  "registration_items_unit_price",
+                            "source":  478,
+                            "destination":  478,
+                            "sourceChecksum":  "e609796903997fbcb25f1dd7bfdcc53d",
+                            "destinationChecksum":  "e609796903997fbcb25f1dd7bfdcc53d",
+                            "status":  "MATCH"
+                        },
+                        {
+                            "checkpoint":  "ticket_id_mapping",
+                            "source":  2593,
+                            "destination":  2593,
+                            "sourceChecksum":  "8ac6512d9ae9cd438a98117382e63193",
+                            "destinationChecksum":  "8ac6512d9ae9cd438a98117382e63193",
+                            "status":  "MATCH"
+                        },
+                        {
+                            "checkpoint":  "order_id_mapping",
+                            "source":  478,
+                            "destination":  478,
+                            "sourceChecksum":  "cf36eb6b1c4bf9946ee27d3c5e1f80f6",
+                            "destinationChecksum":  "cf36eb6b1c4bf9946ee27d3c5e1f80f6",
+                            "status":  "MATCH"
+                        }
+                    ]
+}

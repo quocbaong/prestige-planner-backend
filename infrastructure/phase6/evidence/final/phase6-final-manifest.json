@@ -1,0 +1,517 @@
+﻿{
+    "phase":  6,
+    "gitCommit":  "d2990edb1260db0b331e5bad4bc9af2b426fe338",
+    "capturedAt":  "2026-08-24T14:34:47.3752774Z",
+    "worktreeState":  "dirty",
+    "gateway":  "http://localhost:8080",
+    "eventId":  "391e19a5-7a82-42cb-8e2a-6557a6fd4d3b",
+    "ticketTypeId":  "04770e8a-8323-43d5-b1f9-10f8e7178487",
+    "environment":  {
+                        "java":  "jdk-21",
+                        "maven":  "maven-clean-test",
+                        "docker":  "docker-engine",
+                        "postgresql":  "postgresql-16"
+                    },
+    "tests":  {
+                  "total":  94,
+                  "failures":  0,
+                  "errors":  0,
+                  "skipped":  0,
+                  "requiredSkipped":  0,
+                  "passed":  94
+              },
+    "gates":  {
+                  "preflight":  "PASS",
+                  "phase6Static":  "PASS",
+                  "maven":  "PASS",
+                  "postgresIntegration":  "PASS",
+                  "security":  "PASS",
+                  "transactionIntegrity":  "PASS",
+                  "staticQr":  "PASS",
+                  "contract":  "PASS",
+                  "architecture":  "PASS",
+                  "dbIsolation":  "PASS",
+                  "flywayDb":  "PASS",
+                  "migrationReconciliation":  "PASS",
+                  "cutoverObservedState":  "PASS",
+                  "cutoverBaseline":  "PASS",
+                  "commerceSmoke":  "PASS",
+                  "rollback":  "PASS",
+                  "recutover":  "PASS",
+                  "scope":  "PASS",
+                  "finalRuntimeState":  "PASS"
+              },
+    "gateRuns":  [
+                     {
+                         "gate":  "phase6Static",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:28:38.9473355Z",
+                         "durationMs":  9,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-phase6Static.log"
+                     },
+                     {
+                         "gate":  "preflight",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:28:38.9573807Z",
+                         "durationMs":  4234,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-preflight.log"
+                     },
+                     {
+                         "gate":  "maven",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:28:43.1921405Z",
+                         "durationMs":  105985,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-maven.log"
+                     },
+                     {
+                         "gate":  "postgresIntegration",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:30:29.1775451Z",
+                         "durationMs":  2,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-postgresIntegration.log"
+                     },
+                     {
+                         "gate":  "contract",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:30:29.1805452Z",
+                         "durationMs":  24,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-contract.log"
+                     },
+                     {
+                         "gate":  "architecture",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:30:29.2079314Z",
+                         "durationMs":  83,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-architecture.log"
+                     },
+                     {
+                         "gate":  "migrationReconciliation",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:30:29.2960260Z",
+                         "durationMs":  77884,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-migrationReconciliation.log"
+                     },
+                     {
+                         "gate":  "dbIsolation",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:31:47.1979177Z",
+                         "durationMs":  1117,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-dbIsolation.log"
+                     },
+                     {
+                         "gate":  "flywayDb",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:31:48.3183604Z",
+                         "durationMs":  1821,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-flywayDb.log"
+                     },
+                     {
+                         "gate":  "cutoverObservedState",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:31:50.1435203Z",
+                         "durationMs":  1837,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-cutoverObservedState.log"
+                     },
+                     {
+                         "gate":  "cutoverBaseline",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:31:51.9841392Z",
+                         "durationMs":  465,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-cutoverBaseline.log"
+                     },
+                     {
+                         "gate":  "commerceSmoke",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:31:52.4519385Z",
+                         "durationMs":  6491,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-commerceSmoke.log"
+                     },
+                     {
+                         "gate":  "security",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:31:58.9462881Z",
+                         "durationMs":  12,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-security.log"
+                     },
+                     {
+                         "gate":  "transactionIntegrity",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:31:58.9624270Z",
+                         "durationMs":  6,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-transactionIntegrity.log"
+                     },
+                     {
+                         "gate":  "staticQr",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:31:58.9731309Z",
+                         "durationMs":  27,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-staticQr.log"
+                     },
+                     {
+                         "gate":  "rollback",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:31:59.0045802Z",
+                         "durationMs":  74887,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-rollback.log"
+                     },
+                     {
+                         "gate":  "recutover",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:33:13.9060083Z",
+                         "durationMs":  91615,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-recutover.log"
+                     },
+                     {
+                         "gate":  "scope",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:34:45.5333584Z",
+                         "durationMs":  52,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-scope.log"
+                     },
+                     {
+                         "gate":  "finalRuntimeState",
+                         "result":  "PASS",
+                         "exitCode":  0,
+                         "startedAt":  "2026-08-24T14:34:45.5884524Z",
+                         "durationMs":  1780,
+                         "log":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\gate-finalRuntimeState.log"
+                     }
+                 ],
+    "finalRuntimeState":  {
+                              "legacyWriter":  false,
+                              "ticketWriter":  true,
+                              "orderWriter":  true,
+                              "phase6Owner":  "microservices"
+                          },
+    "evidence":  [
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/commerce-smoke.json",
+                         "sha256":  "020600C8592F38D5D2FEF3F57A228B02FBD024D5FEE1CB19FB58AEA348DD5479",
+                         "capturedAt":  "2026-08-24T14:31:58.9362434Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/cutover-observed.json",
+                         "sha256":  "4005EE51B3B4860D0707A8B8AC92B7519727DFA4A23DC9B26572874091A9358A",
+                         "capturedAt":  "2026-08-24T14:31:51.9791215Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/cutover-runtime-observed.json",
+                         "sha256":  "F88485E8CE0FA4C6CEE5B55F93CC5A601A502F311D1508B3F4F76FB4BA8D1490",
+                         "capturedAt":  "2026-08-24T14:31:51.9811283Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/final-runtime-observed.json",
+                         "sha256":  "F88485E8CE0FA4C6CEE5B55F93CC5A601A502F311D1508B3F4F76FB4BA8D1490",
+                         "capturedAt":  "2026-08-24T14:34:47.3687677Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "architecture",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-architecture.log",
+                         "sha256":  "4B92011F6CAD1E2E8CF49BE152BA0C5910E2E9B4F3E6770A43A056BCF0D41AD0",
+                         "capturedAt":  "2026-08-24T14:30:29.2931881Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "commerceSmoke",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-commerceSmoke.log",
+                         "sha256":  "167474FC165A8351DAE1B3047899C3EB24A59D556C38E81FAE910B0626D95873",
+                         "capturedAt":  "2026-08-24T14:31:58.9443976Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "contract",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-contract.log",
+                         "sha256":  "A44ECAF1BFCE801353852C5740CAE55BB46294EF0204888C00D24B3100CC9D28",
+                         "capturedAt":  "2026-08-24T14:30:29.2059315Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "cutoverBaseline",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-cutoverBaseline.log",
+                         "sha256":  "B3971A35F7D1B63D688DBB06365CBE859ADC7544835AE297E3FEB501184F0DBB",
+                         "capturedAt":  "2026-08-24T14:31:52.4499369Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "cutoverObservedState",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-cutoverObservedState.log",
+                         "sha256":  "F342BB85132D3A6E76975DEA1F6BAE5F7A4EB890F538A5CCBA872D3DB3482DAC",
+                         "capturedAt":  "2026-08-23T17:48:44.9422793Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "dbIsolation",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-dbIsolation.log",
+                         "sha256":  "277C0B00D5F69544054B5398F62D11B53466F14517D0B2374F6DFB52D4287FFC",
+                         "capturedAt":  "2026-08-24T14:31:48.3153491Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "finalRuntimeState",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-finalRuntimeState.log",
+                         "sha256":  "55FACE6E7E2C74589B8B7C6C718888A404A17927DFD68F527C31F8E801BBEE23",
+                         "capturedAt":  "2026-08-23T17:50:14.0545587Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "flywayDb",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-flywayDb.log",
+                         "sha256":  "CC72194E602545AC6BB534861C026B81601883D3F605DBB395A7BB9747B6A02F",
+                         "capturedAt":  "2026-08-23T12:41:00.3854395Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "maven",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-maven.log",
+                         "sha256":  "64FBCE6C4814C17FCFD7ECC41E9BEFC05B6746BA7DA22FF09A5FF5B749A3AD63",
+                         "capturedAt":  "2026-08-24T13:51:19.6894743Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "migrationReconciliation",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-migrationReconciliation.log",
+                         "sha256":  "33AB74B95D48E54B5D17A48EF072AD0410532E7DAC301851D54E9B69CD66B113",
+                         "capturedAt":  "2026-08-24T14:31:47.1914721Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "postgresIntegration",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-postgresIntegration.log",
+                         "sha256":  "75D6A255DA4130DBC526619A2C9AA95E4D6981165FE36328C84455D9F24DD3C7",
+                         "capturedAt":  "2026-08-24T13:51:19.6935631Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "preflight",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-preflight.log",
+                         "sha256":  "ACB7E4E5FBEA82181BF9E20EDE182F41872DD8ACC41FE6A42BE079316B923CD2",
+                         "capturedAt":  "2026-08-24T12:49:56.6637062Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "recutover",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-recutover.log",
+                         "sha256":  "7FCBF82BCA7E57F95EDABF3734666929E101CE23EF60E71535F64DFB17CFB756",
+                         "capturedAt":  "2026-08-24T14:34:45.5308533Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "rollback",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-rollback.log",
+                         "sha256":  "5AF8ED1DB6C173D262470400171974B6F9A898678F3D479DDA34F2A2DD45AFAE",
+                         "capturedAt":  "2026-08-24T14:33:13.9031188Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "security",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-security.log",
+                         "sha256":  "4FFC96C90AD4621C6C67E9CCE35723EC05D534D79B94BA8F2FB3721D81108D3F",
+                         "capturedAt":  "2026-08-24T14:11:09.6657033Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "staticQr",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-staticQr.log",
+                         "sha256":  "4FFC96C90AD4621C6C67E9CCE35723EC05D534D79B94BA8F2FB3721D81108D3F",
+                         "capturedAt":  "2026-08-24T14:11:09.6832991Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "transactionIntegrity",
+                         "relativePath":  "infrastructure/phase6/evidence/final/gate-transactionIntegrity.log",
+                         "sha256":  "4FFC96C90AD4621C6C67E9CCE35723EC05D534D79B94BA8F2FB3721D81108D3F",
+                         "capturedAt":  "2026-08-24T14:11:09.6740550Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/maven-data-repair-freeze.json",
+                         "sha256":  "E25CEAB0A2A236860922A8D399E84D1012C13DC41841BB1EE3A72C8FC19AA78A",
+                         "capturedAt":  "2026-08-24T14:31:06.8403198Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/maven-data-repair-recutover.json",
+                         "sha256":  "4C8077348C15C79B6206139FB8ADC57A4EBBE6EEA8391B4ACD91E1307C980055",
+                         "capturedAt":  "2026-08-24T14:31:45.5616489Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/maven-data-repair.json",
+                         "sha256":  "FF895C229EE24B35C3A36886B12651DF29EB2755D93ABA10B24AE757055D45A2",
+                         "capturedAt":  "2026-08-24T14:31:10.6931121Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/maven-output.log",
+                         "sha256":  "FB46DAC6A884CFDC6AB62F82301428FD953E491AF8A0AE461E6D344563BE27ED",
+                         "capturedAt":  "2026-08-24T14:30:29.0632002Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/maven-summary.json",
+                         "sha256":  "153F945FAF93295839691D67F1953E1C5B1E4BBBC4C49DE46C0CEA064CBEF7D1",
+                         "capturedAt":  "2026-08-24T14:30:29.1690444Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/migration-verify.json",
+                         "sha256":  "EAE720DBEF2E6E55CC585BB3CDB32A7DDFD6797A85DA86BD92FA9935E1A8A11A",
+                         "capturedAt":  "2026-08-24T14:31:47.1580703Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/preflight.json",
+                         "sha256":  "1365C039395DE0C522449BB9637469BBED83AB40A1521073AF1DEA0793B52C18",
+                         "capturedAt":  "2026-08-24T14:28:43.1911338Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/recutover-checkpoints.json",
+                         "sha256":  "2E0E321A171EDA271E13A43DB3822FB273C6B149CC82954827A6370964868144",
+                         "capturedAt":  "2026-08-24T14:34:43.7502105Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/recutover-commerce-smoke.json",
+                         "sha256":  "A4731F8B12C3A6F862D6417BF877E64E620C19C9262580208DA4C243C20A021C",
+                         "capturedAt":  "2026-08-24T14:34:45.5171336Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/recutover-delta.json",
+                         "sha256":  "0A3FC27479AD966FAEF203B11B14BD493EBD4153AD6BA330EDF02A7DDA4CDC05",
+                         "capturedAt":  "2026-08-24T14:34:01.7534745Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/recutover-freeze.json",
+                         "sha256":  "0699425AB9470E1094419F2DC1B54B5DB1E7A3A9DEDB9451C6651B2590804B7E",
+                         "capturedAt":  "2026-08-24T14:33:58.6538348Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/recutover-observed.json",
+                         "sha256":  "F9F2803BFD20905604F1417222CF5F7187A5ABE36D0E89575B95A378306BD84D",
+                         "capturedAt":  "2026-08-24T14:34:42.0218267Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/resume-legacy.json",
+                         "sha256":  "A6800E6800FBAEC7DC30BE34CE01A8145D07502A85E743C59A76EEF8319ACEFD",
+                         "capturedAt":  "2026-08-24T14:33:13.1830425Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/rollback-baseline.json",
+                         "sha256":  "BBC4072106ACC5D34FF71507990A0560A45AE144B9EFB88D708106E22E662F0B",
+                         "capturedAt":  "2026-08-24T14:31:52.4488382Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/rollback-checkpoints.json",
+                         "sha256":  "20A1703FE1BAEEF2CA449FF359416175CA79F02E265C0CB8E38ABE6E498B00A0",
+                         "capturedAt":  "2026-08-24T14:32:38.1975648Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/rollback-freeze.json",
+                         "sha256":  "9BBEDEB765E45EC24BA9684AE8266D8C16C4EB54E27037B8CC5B145432A9F978",
+                         "capturedAt":  "2026-08-24T14:32:33.9845027Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/rollback-rehearsal.json",
+                         "sha256":  "59FC5BBA64F040FEAF1D1B21D28174B7D74BA0C0D78043C40C1D125B3FF3E083",
+                         "capturedAt":  "2026-08-24T14:32:34.7071330Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/rollback-reverse-sync.json",
+                         "sha256":  "D107FEF34FF9AD0E96CEFEE40909C1F7228617501E62BE8D9850F7FF484968CC",
+                         "capturedAt":  "2026-08-24T14:32:36.6689567Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/rollback-baseline/qr_codes.ids.csv",
+                         "sha256":  "79115C9AB1291E204AD40968AE21FFE7908CB1F662D7D77DE3A4D5D55172DB8A",
+                         "capturedAt":  "2026-08-24T14:31:52.3162655Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/rollback-baseline/registrations.ids.csv",
+                         "sha256":  "6770971F8A8930A19BD2FE17535B42FB3006832E091955D045DDA192EF1E8CC6",
+                         "capturedAt":  "2026-08-24T14:31:52.3995322Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/rollback-baseline/tickets.ids.csv",
+                         "sha256":  "9B1566C75EBAD847CF60D4D150D54659A72425B69961162A3397FABAEC2265C0",
+                         "capturedAt":  "2026-08-24T14:31:52.2151833Z",
+                         "result":  "PASS"
+                     },
+                     {
+                         "gate":  "supporting-evidence",
+                         "relativePath":  "infrastructure/phase6/evidence/final/rollback-baseline/ticket_types.ids.csv",
+                         "sha256":  "8F1A34766D0E13F0365F6F45EAC3DD54D50C2D2AB89EECEE14432985ED56F736",
+                         "capturedAt":  "2026-08-24T14:31:52.0543069Z",
+                         "result":  "PASS"
+                     }
+                 ],
+    "technicalDebt":  [
+                          "Static QR",
+                          "No reservation TTL",
+                          "Mock payment",
+                          "No full Saga",
+                          "Legacy rollback is temporary migration machinery"
+                      ],
+    "fatalFailure":  null,
+    "recoveryFailure":  null,
+    "result":  "PASS"
+}

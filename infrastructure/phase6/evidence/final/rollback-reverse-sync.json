@@ -1,0 +1,59 @@
+﻿{
+    "phase":  "6",
+    "mode":  "reverse-sync",
+    "deltaFrom":  "2026-08-24T14:31:51.9871566Z",
+    "capturedAt":  "2026-08-24T14:32:36.6676380Z",
+    "baselineManifest":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\rollback-baseline.json",
+    "freezeEvidence":  "D:\\prestige-planner\\prestige-planner-backend\\infrastructure\\phase6\\evidence\\final\\rollback-freeze.json",
+    "registrationItemsProjectedThroughTickets":  true,
+    "results":  [
+                    {
+                        "table":  "registrations",
+                        "changedRows":  95,
+                        "applied":  true
+                    },
+                    {
+                        "table":  "ticket_types",
+                        "changedRows":  1,
+                        "applied":  true
+                    },
+                    {
+                        "table":  "tickets",
+                        "changedRows":  1,
+                        "applied":  true
+                    },
+                    {
+                        "table":  "qr_codes",
+                        "changedRows":  1,
+                        "applied":  true
+                    },
+                    {
+                        "table":  "qr_codes",
+                        "baselineRows":  9,
+                        "currentRows":  10,
+                        "deletedRows":  0,
+                        "applied":  true
+                    },
+                    {
+                        "table":  "tickets",
+                        "baselineRows":  2544,
+                        "currentRows":  2545,
+                        "deletedRows":  0,
+                        "applied":  true
+                    },
+                    {
+                        "table":  "ticket_types",
+                        "baselineRows":  38,
+                        "currentRows":  38,
+                        "deletedRows":  0,
+                        "applied":  true
+                    },
+                    {
+                        "table":  "registrations",
+                        "baselineRows":  477,
+                        "currentRows":  478,
+                        "deletedRows":  0,
+                        "applied":  true
+                    }
+                ]
+}

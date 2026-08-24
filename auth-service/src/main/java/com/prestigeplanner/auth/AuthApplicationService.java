@@ -91,7 +91,7 @@ class AuthApplicationService {
         repository.session(UUID.randomUUID(),c.userId(),hash(refresh),Instant.now().plusSeconds(refreshSeconds));
         UserResponse profile=loadProfile(c);
         if(!profile.isVerified().equals(c.verified())) profile=new UserResponse(profile.id(),profile.email(),profile.fullName(),profile.role(),c.verified(),profile.phone(),profile.website(),profile.address());
-        return new AuthResponse(jwt.accessToken(c),refresh,profile);
+        return new AuthResponse(jwt.accessToken(c,profile.fullName()),refresh,profile);
     }
     private UserResponse loadProfile(Credential credential) {
         Exception last=null;

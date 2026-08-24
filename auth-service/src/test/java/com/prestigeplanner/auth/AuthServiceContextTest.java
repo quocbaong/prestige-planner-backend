@@ -22,7 +22,7 @@ class AuthServiceContextTest {
         JwtKeyService jwt=mock(JwtKeyService.class); UUID userId=UUID.randomUUID();
         Credential c=new Credential(userId,"admin@example.com","hash","ADMIN",true,true);
         when(repository.validSession(anyString(),eq("old-refresh"))).thenReturn(Optional.of(userId));
-        when(repository.byId(userId)).thenReturn(Optional.of(c)); when(jwt.accessToken(c)).thenReturn("rsa-access");
+        when(repository.byId(userId)).thenReturn(Optional.of(c)); when(jwt.accessToken(c,"Admin")).thenReturn("rsa-access");
 
         HttpServer server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         server.createContext("/internal/users/"+userId,exchange->{

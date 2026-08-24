@@ -27,7 +27,7 @@ class LegacyTicketCatalogClient implements TicketCatalogPort {
 
     LegacyTicketCatalogClient(RestClient.Builder builder,
                               @Value("${prestigeplanner.event.ticket-compatibility-url:http://localhost:8099}") String baseUrl,
-                              @Value("${prestigeplanner.event.compatibility-token:local-phase5-compatibility-token}") String serviceToken) {
+                              @Value("${prestigeplanner.event.ticket-compatibility-token:local-phase6-ticket-token}") String serviceToken) {
         this.client = builder.baseUrl(baseUrl).build();
         this.serviceToken = serviceToken;
     }

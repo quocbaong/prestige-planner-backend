@@ -53,11 +53,13 @@ services:
       POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:-local-core-only}
       LEGACY_DB_PASSWORD: ${LEGACY_DB_PASSWORD:-local-legacy-only}
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
+      TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:-local-ticket-only}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local-auth-only}
       USER_DB_PASSWORD: ${USER_DB_PASSWORD:-local-user-only}
     volumes:
       - ./infrastructure/phase2/postgres/bootstrap-core-databases.sh:/bootstrap/bootstrap-core-databases.sh:ro
-    command: ["sh", "/bootstrap/bootstrap-core-databases.sh"]
+      - ./infrastructure/phase2/postgres/bootstrap-phase6-commerce-v2.sh:/bootstrap/bootstrap-phase6-commerce-v2.sh:ro
+    command: ["sh", "/bootstrap/bootstrap-phase6-commerce-v2.sh"]
     depends_on:
       core-postgres: {condition: service_healthy}
     networks: [prestige-net]
@@ -170,12 +172,14 @@ services:
       SPRING_PROFILES_ACTIVE: docker
       LEGACY_BASE_URL: http://legacy-monolith:8099
       LEGACY_WEBSOCKET_URL: ws://legacy-monolith:8099
-      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus,gateway
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       AUTH_SERVICE_URL: http://auth-service:8081
       USER_SERVICE_URL: http://user-service:8082
       EVENT_SERVICE_URL: http://event-service:8080
+      TICKET_SERVICE_URL: http://ticket-service:8080
+      ORDER_SERVICE_URL: http://order-service:8080
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
       JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
@@ -184,7 +188,15 @@ services:
       ROUTE_USER_SERVICE_ENABLED: ${ROUTE_USER_SERVICE_ENABLED:-true}
       ROUTE_USER_FEEDBACK_ENABLED: ${ROUTE_USER_FEEDBACK_ENABLED:-true}
       ROUTE_EVENT_SERVICE_ENABLED: ${ROUTE_EVENT_SERVICE_ENABLED:-false}
-      ROUTE_TICKET_TYPES_ENABLED: ${ROUTE_TICKET_TYPES_ENABLED:-false}
+      ROUTE_TICKET_TYPES_ENABLED: ${ROUTE_TICKET_TYPES_ENABLED:-true}
+      ROUTE_TICKET_METRICS_ENABLED: ${ROUTE_TICKET_METRICS_ENABLED:-true}
+      ROUTE_TICKET_REPORT_ENABLED: ${ROUTE_TICKET_REPORT_ENABLED:-true}
+      ROUTE_TICKET_CHECKIN_ENABLED: ${ROUTE_TICKET_CHECKIN_ENABLED:-true}
+      ROUTE_ORDER_ORGANIZER_REGISTRATIONS_ENABLED: ${ROUTE_ORDER_ORGANIZER_REGISTRATIONS_ENABLED:-true}
+      ROUTE_ORDER_ATTENDEE_REGISTRATIONS_ENABLED: ${ROUTE_ORDER_ATTENDEE_REGISTRATIONS_ENABLED:-true}
+      ROUTE_ORDER_REGISTRATIONS_ENABLED: ${ROUTE_ORDER_REGISTRATIONS_ENABLED:-true}
+      ROUTE_ORDER_METRICS_ENABLED: ${ROUTE_ORDER_METRICS_ENABLED:-true}
+      ROUTE_ORDER_REPORT_ENABLED: ${ROUTE_ORDER_REPORT_ENABLED:-true}
     depends_on:
       legacy-monolith: {condition: service_healthy}
       auth-service: {condition: service_healthy}
@@ -214,7 +226,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
       LEGACY_IDENTITY_WRITES_ENABLED: ${LEGACY_IDENTITY_WRITES_ENABLED:-false}
       LEGACY_EVENT_WRITES_ENABLED: ${LEGACY_EVENT_WRITES_ENABLED:-true}
+      LEGACY_TICKET_ORDER_WRITES_ENABLED: ${LEGACY_TICKET_ORDER_WRITES_ENABLED:-false}
       EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-phase5-compatibility-token}
+      PAYMENT_MOCK_PUBLIC_URL: ${PAYMENT_MOCK_PUBLIC_URL:-http://localhost:8080}
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
@@ -280,8 +294,9 @@ services:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
-      TICKET_COMPATIBILITY_URL: http://legacy-monolith:8099
+      TICKET_COMPATIBILITY_URL: http://ticket-service:8080
       EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-phase5-compatibility-token}
+      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-phase6-ticket-token}
       EVENT_OUTBOX_PUBLISHER_ENABLED: "true"
       EVENT_WRITES_ENABLED: ${EVENT_WRITES_ENABLED:-true}
       EVENT_METRICS_CONSUMER_ENABLED: ${EVENT_METRICS_CONSUMER_ENABLED:-false}
@@ -292,22 +307,61 @@ services:
       kafka-topic-bootstrap: {condition: service_completed_successfully}
       legacy-monolith: {condition: service_healthy}
       auth-service: {condition: service_healthy}
+      ticket-service: {condition: service_healthy}
+  ticket-service:
+    <<: *service
+    profiles: [core, commerce, all]
+    build: {context: ., dockerfile: ticket-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      TICKET_DATABASE_URL: jdbc:postgresql://core-postgres:5432/ticket_db
+      TICKET_DB_USERNAME: ticket_owner
+      TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:-local-ticket-only}
+      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-phase6-ticket-token}
+      TICKET_QR_PROVIDER: ${TICKET_QR_PROVIDER:-cloudinary}
+      TICKET_STORAGE_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      TICKET_STORAGE_API_KEY: ${CLOUDINARY_API_KEY:-}
+      TICKET_STORAGE_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      TICKET_WRITES_ENABLED: ${TICKET_WRITES_ENABLED:-true}
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    depends_on:
+      core-db-bootstrap: {condition: service_completed_successfully}
+
   order-service:
     <<: *service
     profiles: [commerce, all]
     build: {context: ., dockerfile: order-service/Dockerfile}
     environment:
       SPRING_PROFILES_ACTIVE: docker
-      SPRING_DATASOURCE_URL: jdbc:postgresql://core-postgres:5432/orderdb
-      SPRING_DATASOURCE_USERNAME: order_owner
-      SPRING_DATASOURCE_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
+      ORDER_DATABASE_URL: jdbc:postgresql://core-postgres:5432/order_db
+      ORDER_DB_USERNAME: order_owner
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
+      TICKET_SERVICE_URL: http://ticket-service:8080
+      EVENT_SERVICE_URL: http://event-service:8080
+      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-phase6-ticket-token}
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-phase5-compatibility-token}
+      PAYMENT_MOCK_PUBLIC_URL: ${PAYMENT_MOCK_PUBLIC_URL:-http://localhost:8080}
+      ORDER_WRITES_ENABLED: ${ORDER_WRITES_ENABLED:-true}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
     depends_on:
       core-db-bootstrap: {condition: service_completed_successfully}
       kafka-topic-bootstrap: {condition: service_completed_successfully}
+      ticket-service: {condition: service_healthy}
   payment-service:
     <<: *service
     profiles: [commerce, all]

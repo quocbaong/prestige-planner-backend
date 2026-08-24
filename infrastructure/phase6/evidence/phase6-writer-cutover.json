@@ -1,0 +1,51 @@
+﻿{
+    "phase":  "6",
+    "mode":  "cutover",
+    "applied":  false,
+    "capturedAt":  "2026-08-23T12:54:44.2762827Z",
+    "gitCommit":  "d2990edb1260db0b331e5bad4bc9af2b426fe338",
+    "requestedState":  {
+                           "ROUTE_TICKET_TYPES_ENABLED":  "true",
+                           "ROUTE_ORDER_REGISTRATIONS_ENABLED":  "true",
+                           "TICKET_WRITES_ENABLED":  "true",
+                           "ROUTE_TICKET_METRICS_ENABLED":  "true",
+                           "ROUTE_ORDER_ORGANIZER_REGISTRATIONS_ENABLED":  "true",
+                           "LEGACY_TICKET_ORDER_WRITES_ENABLED":  "false",
+                           "ROUTE_ORDER_ATTENDEE_REGISTRATIONS_ENABLED":  "true",
+                           "ORDER_WRITES_ENABLED":  "true",
+                           "ROUTE_TICKET_REPORT_ENABLED":  "true",
+                           "ROUTE_ORDER_METRICS_ENABLED":  "true",
+                           "ROUTE_TICKET_CHECKIN_ENABLED":  "true",
+                           "ROUTE_ORDER_REPORT_ENABLED":  "true"
+                       },
+    "state":  {
+                  "ROUTE_TICKET_TYPES_ENABLED":  "true",
+                  "ROUTE_ORDER_REGISTRATIONS_ENABLED":  "true",
+                  "TICKET_WRITES_ENABLED":  "true",
+                  "ROUTE_TICKET_METRICS_ENABLED":  "true",
+                  "ROUTE_ORDER_ORGANIZER_REGISTRATIONS_ENABLED":  "true",
+                  "LEGACY_TICKET_ORDER_WRITES_ENABLED":  "false",
+                  "ROUTE_ORDER_ATTENDEE_REGISTRATIONS_ENABLED":  "true",
+                  "ORDER_WRITES_ENABLED":  "true",
+                  "ROUTE_TICKET_REPORT_ENABLED":  "true",
+                  "ROUTE_ORDER_METRICS_ENABLED":  "true",
+                  "ROUTE_TICKET_CHECKIN_ENABLED":  "true",
+                  "ROUTE_ORDER_REPORT_ENABLED":  "true"
+              },
+    "observedContainerState":  [
+
+                               ],
+    "observedGatewayRoutes":  [
+
+                              ],
+    "writerProbes":  [
+
+                     ],
+    "healthChecks":  [
+
+                     ],
+    "reconciliation":  [
+
+                       ],
+    "result":  "DRY_RUN"
+}

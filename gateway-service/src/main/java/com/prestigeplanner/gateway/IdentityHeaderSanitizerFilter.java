@@ -12,7 +12,7 @@ import reactor.core.publisher.Mono;
 import java.util.ArrayList;
 
 @Component
-@Order(-80)
+@Order(-100)
 public class IdentityHeaderSanitizerFilter implements GlobalFilter {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
@@ -26,7 +26,7 @@ public class IdentityHeaderSanitizerFilter implements GlobalFilter {
         for (String name : new ArrayList<>(headers.keySet())) {
             String lower = name.toLowerCase(java.util.Locale.ROOT);
             if (lower.startsWith("x-user-") || lower.startsWith("x-identity")
-                    || lower.startsWith("x-authenticated-") || lower.equals("x-principal")) {
+                    || lower.startsWith("x-authenticated-") || lower.equals("x-principal") || lower.equals("x-subject")) {
                 headers.remove(name);
             }
         }

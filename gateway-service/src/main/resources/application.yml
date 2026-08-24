@@ -11,8 +11,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus
+        include: health,info,prometheus,gateway
   endpoint:
+    gateway:
+      enabled: true
     health:
       probes:
         enabled: true
@@ -69,8 +71,48 @@ prestigeplanner:
       - id: ticket-service-event-ticket-types
         path: /api/v1/organizer/events/*/ticket-types/**
         target: ${TICKET_SERVICE_URL:http://localhost:8084}
-        enabled: ${ROUTE_TICKET_TYPES_ENABLED:false}
+        enabled: ${ROUTE_TICKET_TYPES_ENABLED:true}
         order: 8
+      - id: ticket-service-event-ticket-metrics
+        path: /api/v1/organizer/events/*/ticket-metrics
+        target: ${TICKET_SERVICE_URL:http://localhost:8084}
+        enabled: ${ROUTE_TICKET_METRICS_ENABLED:true}
+        order: 8
+      - id: ticket-service-event-ticket-report
+        path: /api/v1/organizer/events/*/ticket-report
+        target: ${TICKET_SERVICE_URL:http://localhost:8084}
+        enabled: ${ROUTE_TICKET_REPORT_ENABLED:true}
+        order: 8
+      - id: order-service-event-registrations
+        path: /api/v1/events/*/registrations/**
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_REGISTRATIONS_ENABLED:true}
+        order: 7
+      - id: order-service-attendee-registrations
+        path: /api/v1/attendee/registrations/**
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_ATTENDEE_REGISTRATIONS_ENABLED:true}
+        order: 7
+      - id: order-service-organizer-registrations
+        path: /api/v1/organizer/events/*/registrations/**
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_ORGANIZER_REGISTRATIONS_ENABLED:true}
+        order: 7
+      - id: order-service-organizer-order-metrics
+        path: /api/v1/organizer/events/*/order-metrics
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_METRICS_ENABLED:true}
+        order: 8
+      - id: order-service-organizer-order-report
+        path: /api/v1/organizer/events/*/order-report
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_REPORT_ENABLED:true}
+        order: 8
+      - id: ticket-service-public-checkin
+        path: /api/v1/tickets/**
+        target: ${TICKET_SERVICE_URL:http://localhost:8084}
+        enabled: ${ROUTE_TICKET_CHECKIN_ENABLED:true}
+        order: 7
       - id: event-service-public-events
         path: /api/v1/events/**
         target: ${EVENT_SERVICE_URL:http://localhost:8083}

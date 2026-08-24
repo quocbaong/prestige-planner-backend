@@ -1,0 +1,16 @@
+Phase 6 boundary verification
+Captured after snapshot, delta and verify on Docker PostgreSQL.
+
+Command:
+infrastructure/phase6/phase6-db-verify.ps1
+
+Result:
+PASS: Ticket Service -> ticket_db can connect
+PASS: Order Service -> order_db can connect
+PASS: Ticket Service -> order_db is denied
+PASS: Order Service -> ticket_db is denied
+PASS: Flyway history, schema ownership boundary, cross-database credential isolation and checkpoint reconciliation (5 Ticket / 3 Order)
+
+Architecture:
+infrastructure/scripts/verify-architecture.ps1
+PASS: service dependency/source and Phase 6 datasource boundary rules

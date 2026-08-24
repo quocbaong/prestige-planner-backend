@@ -20,20 +20,26 @@ public class GatewayConfiguration {
     RouteLocator gatewayRoutes(RouteLocatorBuilder builder, GatewayRouteProperties properties) {
         RouteLocatorBuilder.Builder routes = builder.routes();
 
-        // Specific routes have lower order values and are registered before the catch-all legacy route.
         enabledRouteFlags(properties).stream()
                 .forEach(route -> routes.route(route.getId(), spec -> spec
                         .order(route.getOrder())
                         .path(route.getPath())
                         .uri(route.getTarget())));
 
-        // WebSocket paths must win over /api/v1/** when a future chat route uses that prefix.
+        unavailableReadRouteFlags(properties).forEach(route -> routes.route(
+                "phase6-unavailable-" + route.getId(), spec -> spec
+                        .order(9)
+                        .path(route.getPath())
+                        .filters(filters -> filters
+                                .setPath("/internal/phase6/unavailable")
+                                .addRequestParameter("phase6Route", route.getId()))
+                        .uri("forward:/internal/phase6/unavailable")));
+
         routes.route("legacy-websocket", spec -> spec
                 .order(-100)
                 .path("/ws/**", "/api/v1/ws/**")
                 .uri(properties.getLegacyWebsocketUri()));
 
-        // Legacy remains the final fallback while Phase 5 routes are cut over explicitly.
         routes.route("legacy-api-v1", spec -> spec
                 .order(1000)
                 .path("/api/v1/**")
@@ -48,6 +54,18 @@ public class GatewayConfiguration {
                 .filter(route -> route.getPath() != null && route.getTarget() != null)
                 .sorted(Comparator.comparingInt(GatewayRouteProperties.RouteFlag::getOrder)
                         .thenComparing(route -> route.getPath().length(), Comparator.reverseOrder()))
+                .toList();
+    }
+
+    List<GatewayRouteProperties.RouteFlag> unavailableReadRouteFlags(GatewayRouteProperties properties) {
+        return properties.getRouteFlags().stream()
+                .filter(route -> !route.isEnabled())
+                .filter(route -> route.getId() != null)
+                .filter(route -> route.getId().equals("ticket-service-event-ticket-metrics")
+                        || route.getId().equals("ticket-service-event-ticket-report")
+                        || route.getId().equals("order-service-organizer-order-metrics")
+                        || route.getId().equals("order-service-organizer-order-report"))
+                .filter(route -> route.getPath() != null)
                 .toList();
     }
 

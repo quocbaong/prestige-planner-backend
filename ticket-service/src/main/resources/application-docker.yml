@@ -2,5 +2,30 @@ spring:
   config:
     activate:
       on-profile: docker
+  autoconfigure:
+    exclude: []
+  datasource:
+    url: ${TICKET_DATABASE_URL:jdbc:postgresql://core-postgres:5432/ticket_db}
+    username: ${TICKET_DB_USERNAME:ticket_owner}
+    password: ${TICKET_DB_PASSWORD:local-ticket-only}
+  flyway:
+    enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI:http://auth-service:8081/.well-known/jwks.json}
+          issuer-uri: ${AUTH_ISSUER:http://auth-service:8081}
 server:
   port: 8080
+prestigeplanner:
+  ticket:
+    persistence-enabled: true
+    event-service-url: ${EVENT_SERVICE_URL:http://event-service:8080}
+    event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-phase5-compatibility-token}
+    qr:
+      provider: ${TICKET_QR_PROVIDER:cloudinary}
+    storage:
+      cloud-name: ${TICKET_STORAGE_CLOUD_NAME:}
+      api-key: ${TICKET_STORAGE_API_KEY:}
+      api-secret: ${TICKET_STORAGE_API_SECRET:}

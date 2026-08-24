@@ -60,11 +60,17 @@ class JwtKeyService {
     }
 
     String accessToken(Credential c) {
+        return accessToken(c, null);
+    }
+
+    String accessToken(Credential c, String fullName) {
         try {
             Instant now = Instant.now();
-            JWTClaimsSet claims = new JWTClaimsSet.Builder().issuer(issuer).subject(c.email())
-                    .claim("userId", c.userId().toString()).claim("role", c.role()).claim("typ", "access")
-                    .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(accessSeconds))).build();
+            JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder().issuer(issuer).subject(c.email())
+                    .claim("userId", c.userId().toString()).claim("role", c.role()).claim("typ", "access");
+            if (fullName != null && !fullName.isBlank()) builder.claim("fullName", fullName);
+            JWTClaimsSet claims = builder.issueTime(Date.from(now))
+                    .expirationTime(Date.from(now.plusSeconds(accessSeconds))).build();
             SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(activeKey.getKeyID()).build(), claims);
             jwt.sign(new RSASSASigner(activeKey)); return jwt.serialize();
         } catch (JOSEException e) { throw new IllegalStateException("Cannot sign token", e); }

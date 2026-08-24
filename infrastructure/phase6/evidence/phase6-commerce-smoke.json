@@ -1,0 +1,705 @@
+﻿{
+    "phase":  6,
+    "capturedAt":  "2026-08-23T08:39:47.9679305Z",
+    "gitCommit":  "d2990edb1260db0b331e5bad4bc9af2b426fe338",
+    "gateway":  "http://localhost:8080",
+    "eventId":  "391e19a5-7a82-42cb-8e2a-6557a6fd4d3b",
+    "ticketTypeId":  "04770e8a-8323-43d5-b1f9-10f8e7178487",
+    "registrationId":  "49a22977-4d2b-42f4-9e8a-ae0b9cded8a5",
+    "steps":  [
+                  {
+                      "name":  "gateway-readiness",
+                      "statusCode":  200,
+                      "durationMs":  41,
+                      "correlationId":  "beff3509-4661-489a-9e95-b3a9fe343a8b",
+                      "assertions":  [
+                                         {
+                                             "name":  "Gateway readiness",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Gateway is UP",
+                                             "expected":  "UP",
+                                             "actual":  "UP",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "route-owner-probe",
+                      "statusCode":  200,
+                      "durationMs":  11,
+                      "correlationId":  "fbb016c3-de3e-422c-aa4c-0cfc7e6eedec",
+                      "assertions":  [
+                                         {
+                                             "name":  "Gateway routes",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket route exists",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket route owner",
+                                             "expected":  "ticket-service",
+                                             "actual":  "http://ticket-service:8080",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Order route exists",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Order route owner",
+                                             "expected":  "order-service",
+                                             "actual":  "http://order-service:8080",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "event-preflight",
+                      "statusCode":  200,
+                      "durationMs":  37,
+                      "correlationId":  "c39ee3f1-420f-4a6f-8012-41228ad64825",
+                      "assertions":  [
+                                         {
+                                             "name":  "Organizer event list for preflight",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Organizer owns event",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Event slug exists",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Event exists",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Event ID",
+                                             "expected":  "391e19a5-7a82-42cb-8e2a-6557a6fd4d3b",
+                                             "actual":  "391e19a5-7a82-42cb-8e2a-6557a6fd4d3b",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Event published",
+                                             "expected":  "PUBLISHED",
+                                             "actual":  "PUBLISHED",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Event sale window open",
+                                             "expected":  "True",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "ticket-and-order-readiness",
+                      "statusCode":  200,
+                      "durationMs":  34,
+                      "correlationId":  "12b80685-2f4c-48c5-ada9-66009980b648",
+                      "assertions":  [
+                                         {
+                                             "name":  "Ticket readiness",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket type exists",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket type event",
+                                             "expected":  "391e19a5-7a82-42cb-8e2a-6557a6fd4d3b",
+                                             "actual":  "391e19a5-7a82-42cb-8e2a-6557a6fd4d3b",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket type active",
+                                             "expected":  "True",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket price non-negative",
+                                             "expected":  "\u003e= 0",
+                                             "actual":  "1.00",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket max-per-order non-negative",
+                                             "expected":  "\u003e= 0",
+                                             "actual":  "2",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket capacity available",
+                                             "expected":  "\u003e= 1",
+                                             "actual":  "13",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Order readiness",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Smoke attendee has no existing registration",
+                                             "expected":  "0",
+                                             "actual":  "0",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "ownership-preflight",
+                      "statusCode":  200,
+                      "durationMs":  22,
+                      "correlationId":  "157f118b-ace8-471e-a080-821ace4c8d92",
+                      "assertions":  [
+                                         {
+                                             "name":  "Ticket owner check",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket report owner",
+                                             "expected":  "Ticket",
+                                             "actual":  "Ticket",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Order owner check",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Order report owner",
+                                             "expected":  "Order",
+                                             "actual":  "Order",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Organizer event list",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Wrong-event fixture exists",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "negative-security",
+                      "statusCode":  401,
+                      "durationMs":  0,
+                      "correlationId":  "efb1515d-99ae-4add-ab68-6df7b33c6895",
+                      "assertions":  [
+                                         {
+                                             "name":  "Anonymous attendee request",
+                                             "expected":  "401",
+                                             "actual":  "401",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Anonymous ticket type write",
+                                             "expected":  "401",
+                                             "actual":  "401",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Attendee organizer read",
+                                             "expected":  "403",
+                                             "actual":  "403",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Other organizer event read",
+                                             "expected":  "403",
+                                             "actual":  "403",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Forged identity header request",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Forged X-User-Id ignored",
+                                             "expected":  "0",
+                                             "actual":  "0",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Missing internal service token",
+                                             "expected":  "401, 403",
+                                             "actual":  "401",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "register",
+                      "statusCode":  201,
+                      "durationMs":  39,
+                      "correlationId":  "692d876b-42a0-47af-b39a-1cb635544bd5",
+                      "assertions":  [
+                                         {
+                                             "name":  "Registration created",
+                                             "expected":  "201",
+                                             "actual":  "201",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Registration ID exists",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Registration event",
+                                             "expected":  "391e19a5-7a82-42cb-8e2a-6557a6fd4d3b",
+                                             "actual":  "391e19a5-7a82-42cb-8e2a-6557a6fd4d3b",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Registration principal",
+                                             "expected":  "e9d16b46-b199-43f3-a409-f4d93fd0854c",
+                                             "actual":  "e9d16b46-b199-43f3-a409-f4d93fd0854c",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Registration ticket quantity",
+                                             "expected":  "1",
+                                             "actual":  "1",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Paid registration pending",
+                                             "expected":  "PENDING",
+                                             "actual":  "PENDING",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Mock payment URL contract",
+                                             "expected":  "True",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "register-idempotency",
+                      "statusCode":  409,
+                      "durationMs":  24,
+                      "correlationId":  "9721da36-983c-4f9e-b974-c78d9976ea4f",
+                      "assertions":  [
+                                         {
+                                             "name":  "Repeated registration conflict or same registration",
+                                             "expected":  "201, 409",
+                                             "actual":  "409",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Idempotency readback",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "No duplicate registration",
+                                             "expected":  "1",
+                                             "actual":  "1",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "confirm",
+                      "statusCode":  200,
+                      "durationMs":  1429,
+                      "correlationId":  "089b34a9-21f0-41b7-800d-2acdd0dac3b6",
+                      "assertions":  {
+                                         "name":  "Registration confirmation",
+                                         "expected":  "200",
+                                         "actual":  "200",
+                                         "result":  "PASS"
+                                     },
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "confirmed-ticket-contract",
+                      "statusCode":  200,
+                      "durationMs":  0,
+                      "correlationId":  "5ccf390d-ab25-4ead-a854-815cc63d7e36",
+                      "assertions":  [
+                                         {
+                                             "name":  "Confirmed status",
+                                             "expected":  "CONFIRMED",
+                                             "actual":  "CONFIRMED",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "confirmedAt exists",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket active",
+                                             "expected":  "ACTIVE",
+                                             "actual":  "ACTIVE",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket code exists",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Static QR token exists",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Static QR image URL exists",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "checkedInAt initially null",
+                                             "expected":  "True",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "confirm-idempotency",
+                      "statusCode":  409,
+                      "durationMs":  13,
+                      "correlationId":  "d46b0f17-8579-4aba-a790-89a7b79ad98b",
+                      "assertions":  [
+                                         {
+                                             "name":  "Metrics before confirmation retry",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Confirmation retry",
+                                             "expected":  "200, 409",
+                                             "actual":  "409",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Metrics after confirmation retry",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Sold quantity stable",
+                                             "expected":  "9",
+                                             "actual":  "9",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "static-qr-download-and-decode",
+                      "statusCode":  200,
+                      "durationMs":  439,
+                      "correlationId":  "a69309ca-be2e-412a-ac92-683ad986cc73",
+                      "assertions":  [
+                                         {
+                                             "name":  "No api.qrserver.com reference",
+                                             "expected":  "True",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "QR download",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "QR content type PNG",
+                                             "expected":  "True",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "QR content decodes correctly",
+                                             "expected":  "ticket://event/391e19a5-7a82-42cb-8e2a-6557a6fd4d3b/ticket/TKT-057F0523",
+                                             "actual":  "ticket://event/391e19a5-7a82-42cb-8e2a-6557a6fd4d3b/ticket/TKT-057F0523",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "QR second download",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "QR content remains unchanged",
+                                             "expected":  "ticket://event/391e19a5-7a82-42cb-8e2a-6557a6fd4d3b/ticket/TKT-057F0523",
+                                             "actual":  "ticket://event/391e19a5-7a82-42cb-8e2a-6557a6fd4d3b/ticket/TKT-057F0523",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "QR bytes remain unchanged",
+                                             "expected":  "oQH48zkERgwG8koPWOxl74LRXm7k5lyQclaTAxATd24=",
+                                             "actual":  "oQH48zkERgwG8koPWOxl74LRXm7k5lyQclaTAxATd24=",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "attendee-organizer-metrics-reports",
+                      "statusCode":  200,
+                      "durationMs":  18,
+                      "correlationId":  "860a00c2-4e49-437c-840c-1e4b555fe079",
+                      "assertions":  [
+                                         {
+                                             "name":  "Attendee registrations",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Created registration found by attendee",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Attendee status",
+                                             "expected":  "CONFIRMED",
+                                             "actual":  "CONFIRMED",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Organizer registrations",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Organizer registration found",
+                                             "expected":  "True",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Organizer registration detail",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket metrics",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket metric increment",
+                                             "expected":  "9",
+                                             "actual":  "9",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket report",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket report owner",
+                                             "expected":  "Ticket",
+                                             "actual":  "Ticket",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Order metrics",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Order metrics owner",
+                                             "expected":  "Order",
+                                             "actual":  "Order",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Order metric increment",
+                                             "expected":  "9",
+                                             "actual":  "9",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Order report",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Order report owner",
+                                             "expected":  "Order",
+                                             "actual":  "Order",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Order report registration found",
+                                             "expected":  "True",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "security-other-organizer-report",
+                      "statusCode":  403,
+                      "durationMs":  18,
+                      "correlationId":  "a0ef5ff7-60bb-482e-9557-cef597f90787",
+                      "assertions":  {
+                                         "name":  "Other organizer report rejected",
+                                         "expected":  "403",
+                                         "actual":  "403",
+                                         "result":  "PASS"
+                                     },
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "check-in-first",
+                      "statusCode":  200,
+                      "durationMs":  22,
+                      "correlationId":  "ccb63fc0-e13f-4a2e-a352-acf105fda20a",
+                      "assertions":  [
+                                         {
+                                             "name":  "First check-in",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Ticket USED",
+                                             "expected":  "USED",
+                                             "actual":  "USED",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "checkedInAt exists",
+                                             "expected":  "not-null",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "checkedInBy is principal-owned",
+                                             "expected":  "True",
+                                             "actual":  "True",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "check-in-retry",
+                      "statusCode":  409,
+                      "durationMs":  24,
+                      "correlationId":  "ef674f95-40ac-4528-a3ab-1deb0246ba52",
+                      "assertions":  [
+                                         {
+                                             "name":  "Duplicate check-in rejected",
+                                             "expected":  "409",
+                                             "actual":  "409",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "Read after duplicate check-in",
+                                             "expected":  "200",
+                                             "actual":  "200",
+                                             "result":  "PASS"
+                                         },
+                                         {
+                                             "name":  "checkedInAt stable",
+                                             "expected":  "2026-08-23T08:39:53.195294Z",
+                                             "actual":  "2026-08-23T08:39:53.195294Z",
+                                             "result":  "PASS"
+                                         }
+                                     ],
+                      "result":  "PASS"
+                  },
+                  {
+                      "name":  "check-in-wrong-event",
+                      "statusCode":  404,
+                      "durationMs":  25,
+                      "correlationId":  "dd2f070d-1d2b-4bf6-8144-9f0a425c90de",
+                      "assertions":  {
+                                         "name":  "Wrong event rejected",
+                                         "expected":  "404",
+                                         "actual":  "404",
+                                         "result":  "PASS"
+                                     },
+                      "result":  "PASS"
+                  }
+              ],
+    "summary":  {
+                    "passed":  93,
+                    "failed":  0
+                },
+    "paymentProvider":  "MOCK",
+    "realPaymentProviderCalled":  false,
+    "result":  "PASS"
+}

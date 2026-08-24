@@ -26,7 +26,7 @@ class EventInternalController {
     @GetMapping("/{eventId}/ownership")
     EventDtos.OwnershipSnapshot ownership(@PathVariable UUID eventId,
                                           @RequestHeader("X-Service-Token") String token) {
-        if (!MessageDigest.isEqual(expectedToken, token.getBytes(StandardCharsets.UTF_8))) {
+        if (token == null || !MessageDigest.isEqual(expectedToken, token.getBytes(StandardCharsets.UTF_8))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Invalid service credential");
         }
         Map<String,Object> e=repository.byId(eventId).orElseThrow(() ->
