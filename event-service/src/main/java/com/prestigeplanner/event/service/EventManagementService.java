@@ -1,0 +1,24 @@
+package com.prestigeplanner.event.service;
+
+import com.prestigeplanner.event.dto.request.*;
+import com.prestigeplanner.event.dto.response.*;
+
+import java.util.*;
+
+public interface EventManagementService {
+    EventResponse create(UUID owner, CreateEventRequest r);
+
+    List<EventSummaryResponse> findByOwner(UUID owner);
+
+    EventResponse findOwned(UUID id, UUID owner);
+
+    EventResponse update(UUID id, UUID owner, UpdateEventRequest r);
+
+    void delete(UUID id, UUID owner);
+
+    EventResponse publish(UUID id, UUID owner);
+
+    EventResponse submit(UUID id, UUID owner);
+
+    EventResponse toggleSales(UUID id, UUID owner);
+}

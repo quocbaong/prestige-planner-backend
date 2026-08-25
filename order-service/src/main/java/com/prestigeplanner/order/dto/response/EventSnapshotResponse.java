@@ -1,0 +1,35 @@
+package com.prestigeplanner.order.dto.response;
+
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.time.Instant;
+import java.util.UUID;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class EventSnapshotResponse {
+    private UUID eventId;
+
+    private UUID organizerId;
+
+    private String title;
+
+    private String status;
+
+    private Boolean isSalesActive;
+
+    private Instant startDate;
+
+    private Instant endDate;
+
+    private String venue;
+
+    private String category;
+
+    private String bannerUrl;
+}

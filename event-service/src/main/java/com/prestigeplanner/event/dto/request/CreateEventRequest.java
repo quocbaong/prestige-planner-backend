@@ -1,0 +1,30 @@
+package com.prestigeplanner.event.dto.request;
+
+import jakarta.validation.constraints.*;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.time.Instant;
+import java.util.List;
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class CreateEventRequest {
+    @NotBlank private String title;
+    @NotBlank private String description;
+    private String shortDesc;
+    @NotBlank private String venue;
+    @NotBlank private String address;
+    @NotBlank private String city;
+    private String bannerUrl, thumbnailUrl, timezone;
+    private String category;
+    private Double latitude, longitude;
+    @NotNull private Instant startDate;
+    @NotNull private Instant endDate;
+    private Instant registrationDeadline;
+    @Positive private Integer maxAttendees;
+    private List<String> tags;
+}
