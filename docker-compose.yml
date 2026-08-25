@@ -70,18 +70,35 @@ services:
     profiles: [commerce, all]
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: paymentdb
+      POSTGRES_DB: payment_db
       POSTGRES_USER: payment_owner
       POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-only}
+    ports: ["55433:5432"]
     volumes:
       - payment-pgdata:/var/lib/postgresql/data
       - ./infrastructure/phase2/postgres/payment-init:/docker-entrypoint-initdb.d:ro
     networks: [prestige-net]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U payment_owner -d paymentdb"]
+      test: ["CMD-SHELL", "pg_isready -U payment_owner -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 15
+
+  payment-db-bootstrap:
+    <<: *default-logging
+    profiles: [commerce, all]
+    image: postgres:16-alpine
+    environment:
+      PGHOST: payment-postgres
+      POSTGRES_USER: payment_owner
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-only}
+    volumes:
+      - ./infrastructure/phase2/postgres/bootstrap-payment-database.sh:/bootstrap/bootstrap-payment-database.sh:ro
+    command: ["sh", "/bootstrap/bootstrap-payment-database.sh"]
+    depends_on:
+      payment-postgres: {condition: service_healthy}
+    networks: [prestige-net]
+    restart: "no"
 
   kafka:
     <<: *default-logging
@@ -180,6 +197,7 @@ services:
       EVENT_SERVICE_URL: http://event-service:8080
       TICKET_SERVICE_URL: http://ticket-service:8080
       ORDER_SERVICE_URL: http://order-service:8080
+      PAYMENT_SERVICE_URL: http://payment-service:8080
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
       JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
@@ -197,6 +215,8 @@ services:
       ROUTE_ORDER_REGISTRATIONS_ENABLED: ${ROUTE_ORDER_REGISTRATIONS_ENABLED:-true}
       ROUTE_ORDER_METRICS_ENABLED: ${ROUTE_ORDER_METRICS_ENABLED:-true}
       ROUTE_ORDER_REPORT_ENABLED: ${ROUTE_ORDER_REPORT_ENABLED:-true}
+      ROUTE_PAYMENT_MOCK_ENABLED: ${ROUTE_PAYMENT_MOCK_ENABLED:-true}
+      ROUTE_PAYMENT_FINANCE_ENABLED: ${ROUTE_PAYMENT_FINANCE_ENABLED:-false}
     depends_on:
       legacy-monolith: {condition: service_healthy}
       auth-service: {condition: service_healthy}
@@ -347,6 +367,9 @@ services:
       TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-phase6-ticket-token}
       EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-phase5-compatibility-token}
       PAYMENT_MOCK_PUBLIC_URL: ${PAYMENT_MOCK_PUBLIC_URL:-http://localhost:8080}
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+      PAYMENT_PROVIDER_REMOTE: "true"
+      PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-phase7-payment-token}
       ORDER_WRITES_ENABLED: ${ORDER_WRITES_ENABLED:-true}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
@@ -362,21 +385,36 @@ services:
       core-db-bootstrap: {condition: service_completed_successfully}
       kafka-topic-bootstrap: {condition: service_completed_successfully}
       ticket-service: {condition: service_healthy}
+      payment-service: {condition: service_healthy}
   payment-service:
     <<: *service
     profiles: [commerce, all]
     build: {context: ., dockerfile: payment-service/Dockerfile}
     environment:
       SPRING_PROFILES_ACTIVE: docker
-      SPRING_DATASOURCE_URL: jdbc:postgresql://payment-postgres:5432/paymentdb
-      SPRING_DATASOURCE_USERNAME: payment_owner
-      SPRING_DATASOURCE_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-only}
+      PAYMENT_DATABASE_URL: jdbc:postgresql://payment-postgres:5432/payment_db
+      PAYMENT_DB_USERNAME: payment_owner
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-only}
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PAYMENT_PROVIDER_REMOTE: "true"
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+      PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-phase7-payment-token}
+      PAYMENT_PERSISTENCE_ENABLED: "true"
+      ROUTE_PAYMENT_FINANCE_ENABLED: ${ROUTE_PAYMENT_FINANCE_ENABLED:-false}
+      PAYMENT_FLYWAY_ENABLED: "true"
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
     depends_on:
-      payment-postgres: {condition: service_healthy}
+      payment-db-bootstrap: {condition: service_completed_successfully}
       kafka-topic-bootstrap: {condition: service_completed_successfully}
   marketplace-service:
     <<: *service
@@ -434,9 +472,9 @@ services:
     profiles: [observability, all]
     image: prometheuscommunity/postgres-exporter:v0.15.0
     environment:
-      DATA_SOURCE_NAME: postgresql://payment_owner:${PAYMENT_DB_PASSWORD:-local-payment-only}@payment-postgres:5432/paymentdb?sslmode=disable
+      DATA_SOURCE_NAME: postgresql://payment_owner:${PAYMENT_DB_PASSWORD:-local-payment-only}@payment-postgres:5432/payment_db?sslmode=disable
     depends_on:
-      payment-postgres: {condition: service_healthy}
+      payment-db-bootstrap: {condition: service_completed_successfully}
     networks: [prestige-net]
 
   loki:

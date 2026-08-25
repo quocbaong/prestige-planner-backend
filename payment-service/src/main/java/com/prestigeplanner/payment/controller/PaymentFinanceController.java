@@ -1,0 +1,96 @@
+package com.prestigeplanner.payment.controller;
+
+import com.prestigeplanner.payment.config.PaymentIdentity;
+import com.prestigeplanner.payment.dto.request.CreateWithdrawalRequest;
+import com.prestigeplanner.payment.dto.request.PaymentAuthorizationRequest;
+import com.prestigeplanner.payment.dto.response.FinanceOverviewResponse;
+import com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse;
+import com.prestigeplanner.payment.dto.response.TransactionResponse;
+import com.prestigeplanner.payment.dto.response.WithdrawalResponse;
+import com.prestigeplanner.payment.service.PaymentFinanceService;
+import com.prestigeplanner.payment.service.PaymentReportService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1")
+@ConditionalOnProperty(name = "prestigeplanner.payment.persistence-enabled", havingValue = "true")
+public class PaymentFinanceController {
+    private final PaymentFinanceService service;
+    private final PaymentReportService reports;
+    public PaymentFinanceController(PaymentFinanceService service, PaymentReportService reports) {
+        this.service = service;
+        this.reports = reports;
+    }
+
+    @PostMapping("/internal/payments/authorize")
+    public PaymentAuthorizationResponse authorize(@Valid @RequestBody PaymentAuthorizationRequest request) {
+        return service.authorize(request.getRegistrationId(), request.getUserId(), request.getEventId(), request.getOrganizerId(), request.getAmount(), request.getDescription(), request.getProvider());
+    }
+
+    @PostMapping("/internal/payments/{registrationId}/capture")
+    public ResponseEntity<Void> capture(@PathVariable UUID registrationId) { service.capture(registrationId); return ResponseEntity.noContent().build(); }
+
+    @GetMapping("/organizer/finance/overview")
+    public FinanceOverviewResponse overview(Authentication auth, HttpServletRequest request) { return service.overview(PaymentIdentity.user(auth, request)); }
+    @GetMapping("/organizer/finance/transactions")
+    public List<TransactionResponse> transactions(Authentication auth, HttpServletRequest request) { return service.transactions(PaymentIdentity.user(auth, request)); }
+    @PostMapping("/organizer/finance/withdrawals")
+    public ResponseEntity<WithdrawalResponse> createWithdrawal(Authentication auth, HttpServletRequest request, @Valid @RequestBody CreateWithdrawalRequest body) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.createWithdrawal(PaymentIdentity.user(auth, request), body));
+    }
+    @GetMapping("/organizer/finance/withdrawals")
+    public List<WithdrawalResponse> withdrawals(Authentication auth, HttpServletRequest request) { return service.withdrawals(PaymentIdentity.user(auth, request)); }
+    @GetMapping("/organizer/dashboard/finance")
+    public Map<String, Object> dashboardFinance(Authentication auth, HttpServletRequest request) {
+        UUID owner = PaymentIdentity.user(auth, request);
+        return Map.of("overview", service.overview(owner), "metrics", service.metrics(owner, "month"));
+    }
+    @GetMapping("/organizer/dashboard/revenue")
+    public List<Map<String, Object>> revenue(Authentication auth, HttpServletRequest request, @RequestParam(defaultValue = "month") String groupBy) {
+        return service.revenueMetrics(PaymentIdentity.user(auth, request), groupBy);
+    }
+    @GetMapping("/organizer/reports/financial")
+    public ResponseEntity<byte[]> financialReport(Authentication auth, HttpServletRequest request, @RequestParam(defaultValue = "excel") String format) {
+        PaymentReportService.ReportArtifact report = reports.exportFinancialReport(PaymentIdentity.user(auth, request), format);
+        return ResponseEntity.ok().contentType(report.mediaType())
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + report.filename())
+                .body(report.body());
+    }
+
+    @GetMapping("/admin/finance/overview")
+    public Map<String, Object> adminOverview() { return service.adminOverview(); }
+    @GetMapping("/admin/finance/transactions")
+    public List<TransactionResponse> adminTransactions() { return service.allTransactions(); }
+    @GetMapping("/admin/finance/withdrawals")
+    public List<WithdrawalResponse> adminWithdrawals() { return service.allWithdrawals(); }
+    @GetMapping("/admin/finance/export")
+    public ResponseEntity<byte[]> adminFinanceExport() {
+        PaymentReportService.ReportArtifact report = reports.exportAdminFinanceReport();
+        return ResponseEntity.ok().contentType(report.mediaType())
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + report.filename())
+                .body(report.body());
+    }
+    @GetMapping("/admin/dashboard/finance")
+    public Map<String, Object> adminDashboardFinance() { return service.adminOverview(); }
+    @GetMapping("/admin/settings/payment")
+    public Map<String, String> paymentSettings() { return service.paymentSettings(); }
+    @PostMapping("/admin/settings/payment")
+    public Map<String, String> updatePaymentSettings(@RequestBody Map<String, String> body) { return service.updatePaymentSettings(body); }
+}

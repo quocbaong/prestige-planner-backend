@@ -3,24 +3,22 @@ spring:
     activate:
       on-profile: prod
   datasource:
-    url: ${PAYMENT_DB_WRITE_URL}
+    url: ${PAYMENT_DATABASE_URL}
     username: ${PAYMENT_DB_USERNAME}
     password: ${PAYMENT_DB_PASSWORD}
     hikari:
       maximum-pool-size: 20
       connection-timeout: 3000
-prestigeplanner:
-  database:
-    write-url: ${PAYMENT_DB_WRITE_URL}
-    read-url: ${PAYMENT_DB_READ_URL}
-    read-after-write-policy: primary
-  kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
-    security-protocol: ${KAFKA_SECURITY_PROTOCOL}
-  redis:
-    url: ${REDIS_URL}
-  media:
-    bucket: ${MEDIA_BUCKET}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    table: payment_flyway_schema_history
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI}
+          issuer-uri: ${AUTH_ISSUER}
 management:
   endpoints:
     web:

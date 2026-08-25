@@ -23,7 +23,7 @@ management:
       probes:
         enabled: true
 prestigeplanner:
-  phase: 6
+  phase: 7
   service: order-service
   order:
     persistence-enabled: ${ORDER_PERSISTENCE_ENABLED:false}
@@ -34,5 +34,8 @@ prestigeplanner:
     event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-phase5-compatibility-token}
     payment-mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL:http://localhost:8080}
     payment-provider: ${PAYMENT_PROVIDER:MOCK}
+    payment-service-url: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+    payment-remote-enabled: ${PAYMENT_PROVIDER_REMOTE:false}
+    payment-service-token: ${PAYMENT_SERVICE_TOKEN:local-phase7-payment-token}
   sample-flow:
     enabled: ${PRESTIGEPLANNER_SAMPLE_FLOW_ENABLED:false}

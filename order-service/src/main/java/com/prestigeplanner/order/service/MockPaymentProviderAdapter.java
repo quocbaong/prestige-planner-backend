@@ -12,6 +12,7 @@ import java.util.UUID;
 
 @Service
 @ConditionalOnProperty(name = "prestigeplanner.order.persistence-enabled", havingValue = "true")
+@org.springframework.boot.autoconfigure.condition.ConditionalOnExpression("'${prestigeplanner.order.payment-remote-enabled:false}' != 'true'")
 public class MockPaymentProviderAdapter implements PaymentProvider {
     private final String publicUrl;
 

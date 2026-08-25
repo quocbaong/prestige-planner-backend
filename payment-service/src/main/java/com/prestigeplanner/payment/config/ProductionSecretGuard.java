@@ -10,8 +10,8 @@ import java.util.List;
 @Profile("prod")
 public class ProductionSecretGuard {
     private static final List<String> REQUIRED = List.of(
-            "PAYMENT_DB_WRITE_URL", "PAYMENT_DB_READ_URL", "PAYMENT_DB_USERNAME", "PAYMENT_DB_PASSWORD",
-            "KAFKA_BOOTSTRAP_SERVERS", "KAFKA_SECURITY_PROTOCOL", "REDIS_URL", "MEDIA_BUCKET",
+            "PAYMENT_DATABASE_URL", "PAYMENT_DB_USERNAME", "PAYMENT_DB_PASSWORD",
+            "AUTH_JWKS_URI", "AUTH_ISSUER", "PAYMENT_SERVICE_TOKEN",
             "MANAGEMENT_OTLP_TRACING_ENDPOINT");
 
     @PostConstruct

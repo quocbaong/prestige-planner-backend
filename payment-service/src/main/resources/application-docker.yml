@@ -2,5 +2,13 @@ spring:
   config:
     activate:
       on-profile: docker
+  datasource:
+    url: ${PAYMENT_DATABASE_URL:jdbc:postgresql://payment-postgres:5432/payment_db}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI:http://auth-service:8081/.well-known/jwks.json}
+          issuer-uri: ${AUTH_ISSUER:http://auth-service:8081}
 server:
   port: 8080

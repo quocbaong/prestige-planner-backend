@@ -152,6 +152,9 @@ public class OrderApplicationService {
                 target == Target.ISSUED
                         ? payment.authorize(
                                         id,
+                                        attendeeId,
+                                        eventId,
+                                        e.getOrganizerId(),
                                         quote.getTotalAmount(),
                                         "Ticket purchase: " + e.getTitle())
                                 .getPaymentUrl()
@@ -186,7 +189,7 @@ public class OrderApplicationService {
                 && converged(before, status)) throw conflict("REGISTRATION_ALREADY_EXISTS");
         if (noKey && target == Target.ISSUED && "PENDING".equals(status) && before.isItemsMatch()) {
             String url =
-                    payment.authorize(id, money(r.get("final_amount")), "Ticket purchase")
+                    payment.authorize(id, attendeeId, eventId, snapshot(eventId).getOrganizerId(), money(r.get("final_amount")), "Ticket purchase")
                             .getPaymentUrl();
             return detail(r, snapshot(eventId), before.getTickets(), url);
         }
@@ -198,7 +201,7 @@ public class OrderApplicationService {
                                         .equals(
                                                 String.valueOf(
                                                         store.registration(id).get("status")))
-                        ? payment.authorize(id, money(r.get("final_amount")), "Ticket purchase")
+                        ? payment.authorize(id, attendeeId, eventId, snapshot(eventId).getOrganizerId(), money(r.get("final_amount")), "Ticket purchase")
                                 .getPaymentUrl()
                         : null;
         return detail(store.registration(id), snapshot(eventId), items, url);
@@ -221,6 +224,7 @@ public class OrderApplicationService {
         if ("CANCELLED".equals(r.get("status")) || "REFUNDED".equals(r.get("status")))
             throw conflict("Registration is not payable");
         List<OrderTicketItemResponse> items = fulfill(id, eventId, Target.CONFIRMED, null);
+        payment.capture(id);
         return detail(store.registration(id), snapshot(eventId), items, null);
     }
 

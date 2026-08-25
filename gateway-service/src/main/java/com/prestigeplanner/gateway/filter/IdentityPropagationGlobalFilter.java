@@ -28,6 +28,7 @@ public class IdentityPropagationGlobalFilter implements GlobalFilter, Ordered {
             if(StringUtils.hasText(userName))h.set("X-User-Name",userName);
             if(StringUtils.hasText(userRole))h.set("X-User-Role",userRole);
             if(StringUtils.hasText(userSubject))h.set("X-Subject",userSubject);
+            if(StringUtils.hasText(userId))h.set("X-Identity-Verified","true");
         }).build()).build();
         return chain.filter(next);
     }

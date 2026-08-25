@@ -30,7 +30,7 @@ management:
     tracing:
       endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 5
+  phase: 7
   service: gateway-service
   gateway:
     legacy-uri: ${LEGACY_BASE_URL:http://localhost:8099}
@@ -193,3 +193,43 @@ prestigeplanner:
         target: ${EVENT_SERVICE_URL:http://localhost:8083}
         enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
         order: 10
+      - id: payment-service-organizer-finance
+        path: /api/v1/organizer/finance/**
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-mock-ui
+        path: /api/v1/test/payment-mock-ui
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_MOCK_ENABLED:false}
+        order: 5
+      - id: payment-service-organizer-financial-report
+        path: /api/v1/organizer/reports/financial
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-organizer-dashboard-finance
+        path: /api/v1/organizer/dashboard/finance
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-organizer-dashboard-revenue
+        path: /api/v1/organizer/dashboard/revenue
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-admin-finance
+        path: /api/v1/admin/finance/**
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-admin-dashboard-finance
+        path: /api/v1/admin/dashboard/finance
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-admin-payment-settings
+        path: /api/v1/admin/settings/payment
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6

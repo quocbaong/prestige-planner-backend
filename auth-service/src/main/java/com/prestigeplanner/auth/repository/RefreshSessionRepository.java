@@ -19,6 +19,7 @@ public interface RefreshSessionRepository extends JpaRepository<RefreshSession, 
                         .userId(userId)
                         .tokenHash(hash)
                         .expiresAt(expiresAt)
+                        .createdAt(Instant.now())
                         .build());
     }
 

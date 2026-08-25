@@ -5,6 +5,7 @@ import com.prestigeplanner.auth.entity.AuthSigningKey;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
+import java.time.Instant;
 import java.util.List;
 
 public interface SigningKeyRepository extends JpaRepository<AuthSigningKey, String> {
@@ -30,6 +31,7 @@ public interface SigningKeyRepository extends JpaRepository<AuthSigningKey, Stri
                             .privateKeyPkcs8(privateKey)
                             .publicKeyX509(publicKey)
                             .active(true)
+                            .createdAt(Instant.now())
                             .build());
         }
     }
