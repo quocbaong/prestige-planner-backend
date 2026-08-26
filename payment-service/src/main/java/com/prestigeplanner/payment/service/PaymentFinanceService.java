@@ -68,7 +68,7 @@ public class PaymentFinanceService {
     public PaymentAuthorizationResponse authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                                   BigDecimal amount, String description, String provider) {
         PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId, organizerId, amount, description);
-        authorizations.save(UUID.randomUUID(), registrationId, userId, eventId, amount,
+        authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
                 provider == null ? "MOCK" : provider, result.status(), result.paymentUrl(), result.message());
         if (userId != null) {
             transactions.savePending(UUID.randomUUID(), userId, organizerId, eventId, registrationId, amount, description);
@@ -87,19 +87,19 @@ public class PaymentFinanceService {
     @Transactional(readOnly = true)
     public FinanceOverviewResponse overview(UUID organizerId) {
         Optional<OrganizerFinanceBalance> balance = balances.findByOrganizer(organizerId);
-        BigDecimal total = balance.map(OrganizerFinanceBalance::totalRevenue).orElse(BigDecimal.ZERO.setScale(2));
+        BigDecimal total = balance.map(OrganizerFinanceBalance::getTotalRevenue).orElse(BigDecimal.ZERO.setScale(2));
         BigDecimal fee = transactions.successfulAmount(organizerId, "PLATFORM_FEE");
         BigDecimal refund = transactions.successfulAmount(organizerId, "REFUND");
         BigDecimal net = total.subtract(fee).subtract(refund);
         BigDecimal pending = withdrawals.pendingAmount(organizerId);
-        BigDecimal available = balance.map(OrganizerFinanceBalance::availableBalance).orElse(net.subtract(pending));
+        BigDecimal available = balance.map(OrganizerFinanceBalance::getAvailableBalance).orElse(net.subtract(pending));
         return new FinanceOverviewResponse(total, fee, refund, net, available, pending);
     }
 
     @Transactional(readOnly = true)
     public List<TransactionResponse> transactions(UUID organizerId) { return transactions.findByOrganizer(organizerId); }
     @Transactional(readOnly = true)
-    public List<TransactionResponse> allTransactions() { return transactions.findAll(); }
+    public List<TransactionResponse> allTransactions() { return transactions.findAllResponses(); }
 
     @Transactional
     public WithdrawalResponse createWithdrawal(UUID organizerId, CreateWithdrawalRequest request) {
@@ -110,13 +110,13 @@ public class PaymentFinanceService {
         if (balances.decrementIfSufficient(organizerId, request.getAmount()).isEmpty())
             throw new IllegalArgumentException("Insufficient balance or missing balance projection; reconciliation is required");
         withdrawals.save(id, organizerId, request.getAmount(), request.getBankAccount(), request.getBankName(), request.getAccountOwner());
-        return withdrawals.findById(id).orElseThrow();
+        return withdrawals.findResponseById(id).orElseThrow();
     }
 
     @Transactional(readOnly = true)
     public List<WithdrawalResponse> withdrawals(UUID organizerId) { return withdrawals.findByOrganizer(organizerId); }
     @Transactional(readOnly = true)
-    public List<WithdrawalResponse> allWithdrawals() { return withdrawals.findAll(); }
+    public List<WithdrawalResponse> allWithdrawals() { return withdrawals.findAllResponses(); }
 
     @Transactional
     public WithdrawalResponse processWithdrawal(UUID withdrawalId, UUID processorId, String requestedStatus,
@@ -160,7 +160,7 @@ public class PaymentFinanceService {
                         "status", status,
                         "adminNote", note));
         outbox.append(eventId, "withdrawal.processed", withdrawalId, toJson(payload));
-        return withdrawals.findById(withdrawalId).orElseThrow();
+        return withdrawals.findResponseById(withdrawalId).orElseThrow();
     }
 
     @Transactional(readOnly = true)
@@ -190,7 +190,7 @@ public class PaymentFinanceService {
         Set<String> owned = Set.of("finance.currency", "finance.commissionRate", "finance.subscriptionPlan", "api.stripeActive");
         requested.forEach((key, value) -> {
             if (!owned.contains(key)) throw new IllegalArgumentException("Setting is not owned by Payment: " + key);
-            settings.save(key, value);
+            settings.saveSetting(key, value);
         });
         return paymentSettings();
     }

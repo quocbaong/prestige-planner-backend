@@ -50,7 +50,7 @@ class WithdrawalProcessedOutboxTest {
         when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(snapshot));
         when(withdrawals.process(withdrawalId, processorId, "COMPLETED", "Transferred"))
                 .thenReturn(true);
-        when(withdrawals.findById(withdrawalId)).thenReturn(Optional.of(
+        when(withdrawals.findResponseById(withdrawalId)).thenReturn(Optional.of(
                 WithdrawalResponse.builder().id(withdrawalId).status("COMPLETED").build()));
         when(users.email(organizerId)).thenReturn("organizer@example.test");
 
@@ -75,7 +75,7 @@ class WithdrawalProcessedOutboxTest {
                         withdrawalId, organizerId, amount, "Bank", "123", "Owner", "PENDING")));
         when(withdrawals.process(withdrawalId, processorId, "REJECTED", "Invalid account"))
                 .thenReturn(true);
-        when(withdrawals.findById(withdrawalId)).thenReturn(Optional.of(
+        when(withdrawals.findResponseById(withdrawalId)).thenReturn(Optional.of(
                 WithdrawalResponse.builder().id(withdrawalId).status("REJECTED").build()));
         when(users.email(organizerId)).thenReturn("organizer@example.test");
 
