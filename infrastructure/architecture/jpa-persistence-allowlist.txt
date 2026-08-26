@@ -9,4 +9,3 @@ payment-service/src/main/java/com/prestigeplanner/payment/repository/PaymentOutb
 payment-service/src/main/java/com/prestigeplanner/payment/repository/PaymentSettingsRepository.java
 payment-service/src/main/java/com/prestigeplanner/payment/repository/PaymentTransactionRepository.java
 payment-service/src/main/java/com/prestigeplanner/payment/repository/WithdrawalRepository.java
-ticket-service/src/main/java/com/prestigeplanner/ticket/repository/TicketRepositoryCustomImpl.java

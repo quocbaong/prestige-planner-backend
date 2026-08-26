@@ -28,6 +28,7 @@ import java.util.UUID;
         properties = {
             "spring.autoconfigure.exclude=",
             "spring.flyway.enabled=true",
+            "spring.jpa.hibernate.ddl-auto=validate",
             "prestigeplanner.ticket.persistence-enabled=true"
         })
 class TicketServiceLocalPostgresIntegrationTest {

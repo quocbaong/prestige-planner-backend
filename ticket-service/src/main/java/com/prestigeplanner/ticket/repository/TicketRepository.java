@@ -3,9 +3,117 @@ package com.prestigeplanner.ticket.repository;
 import com.prestigeplanner.ticket.entity.Ticket;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRepositoryCustom {}
+public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRepositoryCustom {
+    List<Ticket> findByRegistrationIdOrderByTicketTypeIdAscCreatedAtAsc(UUID registrationId);
+
+    long countByTicketTypeId(UUID ticketTypeId);
+
+    @Query(value = """
+            select t.id as "ticketId", t.event_id as "eventId", t.ticket_code as "ticketCode"
+              from tickets t
+             where t.registration_id = :registrationId
+               and not exists (select 1 from qr_codes q where q.ticket_id = t.id)
+             order by t.ticket_type_id, t.created_at
+            """, nativeQuery = true)
+    List<PendingQrTicketProjection> findPendingQr(@Param("registrationId") UUID registrationId);
+
+    @Query(value = """
+            select t.*
+              from tickets t
+             where t.registration_id = :registrationId
+               and not exists (select 1 from qr_codes q where q.ticket_id = t.id)
+             order by t.ticket_type_id, t.created_at
+             for update
+            """, nativeQuery = true)
+    List<Ticket> findPendingQrForUpdate(@Param("registrationId") UUID registrationId);
+
+    @Query(value = """
+            select t.id as "id", t.event_id as "eventId", t.ticket_code as "ticketCode",
+                   tt.name as "ticketTypeName", tt.price as "ticketPrice", t.status as "status",
+                   q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt"
+              from tickets t
+              join ticket_types tt on tt.id = t.ticket_type_id
+              left join qr_codes q on q.ticket_id = t.id
+             where t.registration_id = :registrationId
+             order by t.ticket_type_id, t.created_at
+            """, nativeQuery = true)
+    List<TicketRowProjection> findRowsByRegistrationId(@Param("registrationId") UUID registrationId);
+
+    @Query(value = """
+            select t.id as "id", t.event_id as "eventId", t.ticket_code as "ticketCode",
+                   tt.name as "ticketTypeName", tt.price as "ticketPrice", t.status as "status",
+                   q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt"
+              from tickets t
+              join ticket_types tt on tt.id = t.ticket_type_id
+              left join qr_codes q on q.ticket_id = t.id
+             where t.event_id = :eventId
+             order by t.created_at, t.id
+            """, nativeQuery = true)
+    List<TicketRowProjection> findRowsByEventId(@Param("eventId") UUID eventId);
+
+    @Query(value = """
+            select t.id as "id", t.event_id as "eventId", t.ticket_code as "ticketCode",
+                   tt.name as "ticketTypeName", tt.price as "ticketPrice", t.status as "status",
+                   q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt"
+              from tickets t
+              join ticket_types tt on tt.id = t.ticket_type_id
+              join qr_codes q on q.ticket_id = t.id
+             where t.id = :ticketId
+            """, nativeQuery = true)
+    Optional<TicketRowProjection> findRowById(@Param("ticketId") UUID ticketId);
+
+    @Query(value = """
+            select t.id as "id", t.event_id as "eventId", t.status as "status"
+              from tickets t
+              join qr_codes q on q.ticket_id = t.id
+             where t.event_id = :eventId
+               and (q.token = cast(:token as varchar) or t.ticket_code = cast(:ticketCode as varchar))
+             limit 1
+            """, nativeQuery = true)
+    Optional<TicketLookupProjection> findCheckinCandidate(
+            @Param("eventId") UUID eventId,
+            @Param("token") String token,
+            @Param("ticketCode") String ticketCode);
+
+    @Modifying
+    @Transactional
+    @Query(value = """
+            update tickets
+               set status = 'USED', checked_in_at = now(), checked_in_by = :checkedInBy,
+                   updated_at = now()
+             where id = :ticketId and event_id = :eventId and status = 'ACTIVE'
+            """, nativeQuery = true)
+    int markUsed(
+            @Param("ticketId") UUID ticketId,
+            @Param("eventId") UUID eventId,
+            @Param("checkedInBy") UUID checkedInBy);
+
+    @Query(value = "select count(*) from tickets where registration_id = :registrationId and not exists (select 1 from qr_codes where qr_codes.ticket_id = tickets.id)", nativeQuery = true)
+    long countPendingQr(@Param("registrationId") UUID registrationId);
+
+    @Query(value = """
+            select
+              count(*) filter (where t.status = 'ACTIVE' and q.ticket_id is not null) as "active",
+              count(*) filter (where t.status = 'USED') as "checked",
+              count(*) filter (where t.status = 'CANCELLED') as "cancelled",
+              coalesce((select sum(tt.total_quantity) from ticket_types tt where tt.event_id = :eventId), 0) as "totalCapacity",
+              coalesce((select sum(tt.sold_quantity) from ticket_types tt where tt.event_id = :eventId), 0) as "typeSold",
+              (select count(*) from ticket_types tt where tt.event_id = :eventId) as "ticketTypeCount",
+              count(q.ticket_id) as "qrIssued"
+            from tickets t
+            left join qr_codes q on q.ticket_id = t.id
+           where t.event_id = :eventId
+            """, nativeQuery = true)
+    TicketMetricProjection metricsProjection(@Param("eventId") UUID eventId);
+}

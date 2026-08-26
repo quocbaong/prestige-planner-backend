@@ -32,6 +32,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(
@@ -40,6 +44,7 @@ import java.util.UUID;
         properties = {
             "spring.autoconfigure.exclude=",
             "spring.flyway.enabled=true",
+            "spring.jpa.hibernate.ddl-auto=validate",
             "prestigeplanner.ticket.persistence-enabled=true"
         })
 class TicketIntegrityIntegrationTest {
@@ -273,5 +278,105 @@ class TicketIntegrityIntegrationTest {
                                 Integer.class,
                                 registration))
                 .isZero();
+    }
+
+    @Test
+    void reportingUsesPersistedMetricsAndEventScopedTicketQuery() {
+        UUID event = UUID.randomUUID();
+        UUID registration = UUID.randomUUID();
+        UUID attendee = UUID.randomUUID();
+        TicketTypeResponse standard =
+                service.create(
+                        event,
+                        new CreateTicketTypeRequest(
+                                "Standard", null, new BigDecimal("5.00"), 4, 4, null, null));
+        TicketTypeResponse vip =
+                service.create(
+                        event,
+                        new CreateTicketTypeRequest(
+                                "VIP", null, new BigDecimal("25.00"), 2, 2, null, null));
+
+        service.issue(
+                new IssueTicketRequest(
+                        registration,
+                        event,
+                        attendee,
+                        "Holder",
+                        "holder@example.test",
+                        null,
+                        List.of(
+                                new TicketLineRequest(vip.getId(), 1),
+                                new TicketLineRequest(standard.getId(), 2)),
+                        false));
+        List<TicketItemResponse> confirmed = service.confirm(registration);
+
+        TicketMetricResponse metrics = service.metrics(event);
+        assertThat(metrics.getSoldTickets()).isEqualTo(3);
+        assertThat(metrics.getActiveTickets()).isEqualTo(3);
+        assertThat(metrics.getQrIssuedTickets()).isEqualTo(3);
+        assertThat(metrics.getTotalCapacity()).isEqualTo(6);
+        assertThat(metrics.getAvailableTickets()).isEqualTo(3);
+
+        TicketReportResponse report = service.report(event);
+        assertThat(report.getMetrics().getSoldTickets()).isEqualTo(3);
+        assertThat(report.getTickets()).hasSize(3);
+        assertThat(report.getTicketTypes()).extracting(TicketTypeResponse::getId)
+                .containsExactly(standard.getId(), vip.getId());
+        assertThat(confirmed).extracting(TicketItemResponse::getQrCodeToken)
+                .allMatch(token -> token != null && token.startsWith("QR-"));
+    }
+
+    @Test
+    void concurrentCheckinAllowsOnlyOneSuccessfulStateTransition() throws Exception {
+        UUID event = UUID.randomUUID();
+        UUID registration = UUID.randomUUID();
+        UUID attendee = UUID.randomUUID();
+        UUID organizer = UUID.randomUUID();
+        TicketTypeResponse type =
+                service.create(
+                        event,
+                        new CreateTicketTypeRequest(
+                                "Concurrent", null, BigDecimal.ONE, 2, 2, null, null));
+        service.issue(
+                new IssueTicketRequest(
+                        registration,
+                        event,
+                        attendee,
+                        "Holder",
+                        "holder@example.test",
+                        null,
+                        List.of(new TicketLineRequest(type.getId(), 1)),
+                        false));
+        String token = service.confirm(registration).get(0).getQrCodeToken();
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> concurrentCheckin(event, token, organizer, ready, start));
+            var second = executor.submit(() -> concurrentCheckin(event, token, organizer, ready, start));
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(200, 409);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private int concurrentCheckin(
+            UUID event,
+            String token,
+            UUID organizer,
+            CountDownLatch ready,
+            CountDownLatch start) throws Exception {
+        ready.countDown();
+        start.await(10, TimeUnit.SECONDS);
+        try {
+            store.checkin(new CheckInRequest(event, token, null), organizer);
+            return 200;
+        } catch (ResponseStatusException e) {
+            return e.getStatusCode().value();
+        }
     }
 }
