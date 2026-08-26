@@ -33,6 +33,12 @@ public class Registration {
     @Column(name = "attendee_id")
     private UUID attendeeId;
 
+    @Column(name = "attendee_name")
+    private String attendeeName;
+
+    @Column(name = "attendee_email")
+    private String attendeeEmail;
+
     @Column(name = "status")
     private String status;
 

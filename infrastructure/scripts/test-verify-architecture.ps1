@@ -18,8 +18,8 @@ $entries = @(
     ForEach-Object { $_.Trim() } |
     Where-Object { $_ -and -not $_.StartsWith("#") }
 )
-Assert-Condition ($entries.Count -eq 11) "Ticket Service migration must reduce the allowlist to exactly 11 production files"
-Assert-Condition (@($entries | Sort-Object -Unique).Count -eq 11) "allowlist entries must be unique"
+Assert-Condition ($entries.Count -eq 7) "Order Service migration must reduce the allowlist to exactly 7 production files"
+Assert-Condition (@($entries | Sort-Object -Unique).Count -eq 7) "allowlist entries must be unique"
 
 $forbiddenPattern = '(?m)\b(JdbcTemplate|NamedParameterJdbcTemplate|EntityManager)\b|@PersistenceContext'
 $actualForbidden = @(
@@ -34,8 +34,8 @@ $actualForbidden = @(
     Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match $forbiddenPattern } |
     ForEach-Object { Relative-RepoPath $_.FullName }
 )
-Assert-Condition ($actualForbidden.Count -eq 11) "current forbidden API baseline must contain exactly 11 files after Ticket Service migration"
-Assert-Condition (@(Compare-Object ($entries | Sort-Object) ($actualForbidden | Sort-Object) -IncludeEqual -ExcludeDifferent).Count -eq 11) "allowlist must exactly match current forbidden API files"
+Assert-Condition ($actualForbidden.Count -eq 7) "current forbidden API baseline must contain exactly 7 files after Order Service migration"
+Assert-Condition (@(Compare-Object ($entries | Sort-Object) ($actualForbidden | Sort-Object) -IncludeEqual -ExcludeDifferent).Count -eq 7) "allowlist must exactly match current forbidden API files"
 
 $nativeOutsideRepository = @(
   Get-ChildItem -LiteralPath $repoRoot -Directory |

@@ -39,7 +39,7 @@ public interface RegistrationRepositoryCustom {
 
     List<Map<String, Object>> byEvent(UUID id);
 
-    Map<String, Object> idempotency(UUID attendeeId, String key);
+    Optional<Map<String, Object>> idempotency(UUID attendeeId, String key);
 
     void markIdempotency(UUID attendeeId, String key, String status);
 

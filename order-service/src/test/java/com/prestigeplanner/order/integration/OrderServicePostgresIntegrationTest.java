@@ -1,12 +1,16 @@
 package com.prestigeplanner.order.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.prestigeplanner.order.OrderServiceApplication;
 import com.prestigeplanner.order.config.*;
 import com.prestigeplanner.order.dto.request.*;
 import com.prestigeplanner.order.dto.response.*;
 import com.prestigeplanner.order.repository.RegistrationRepository;
+import com.prestigeplanner.order.exception.DuplicateRegistrationException;
+import com.prestigeplanner.order.outbox.OrderOutboxClaimService;
+import com.prestigeplanner.order.repository.OutboxEventRepository;
 import com.prestigeplanner.order.service.*;
 
 import org.junit.jupiter.api.Test;
@@ -32,6 +36,7 @@ import java.util.UUID;
         properties = {
             "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration",
             "spring.flyway.enabled=true",
+            "spring.jpa.hibernate.ddl-auto=validate",
             "prestigeplanner.order.persistence-enabled=true",
             "prestigeplanner.sample-flow.enabled=false"
         })
@@ -55,6 +60,8 @@ class OrderServicePostgresIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired RegistrationRepository store;
+    @Autowired OrderOutboxClaimService outboxClaims;
+    @Autowired OutboxEventRepository outboxEvents;
     @MockBean KafkaTemplate<String, String> kafkaTemplate;
 
     @Test
@@ -69,11 +76,12 @@ class OrderServicePostgresIntegrationTest {
                         select count(*) from information_schema.tables
                         where table_schema = 'public'
                         and table_name in ('registrations','registration_items',
-                                             'migration_checkpoint','phase6_id_mapping','outbox_event')
+                                             'migration_checkpoint','phase6_id_mapping','outbox_event',
+                                             'inbox_event','sample_order','sample_order_side_effect')
                         """,
                         Integer.class);
-        assertThat(history).isEqualTo(5);
-        assertThat(tables).isEqualTo(5);
+        assertThat(history).isEqualTo(6);
+        assertThat(tables).isEqualTo(8);
         assertThat(
                         jdbc.queryForObject(
                                 """
@@ -162,5 +170,55 @@ class OrderServicePostgresIntegrationTest {
         assertThat(confirmed.getConfirmedCount()).isEqualTo(1);
         assertThat(confirmed.getCompletedAmount()).isEqualByComparingTo("50.00");
         assertThat(confirmed.getAverageOrderValue()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    void idempotencyClaimAndOutboxUseJpaPersistenceBoundary() {
+        UUID eventId = UUID.randomUUID();
+        UUID attendeeId = UUID.randomUUID();
+        UUID ticketTypeId = UUID.randomUUID();
+        RegisterEventRequest request = new RegisterEventRequest(
+                List.of(new TicketSelectionRequest(ticketTypeId, 1)), null, "idempotent");
+        UUID registrationId = store.insertWithIdempotency(
+                eventId, attendeeId, "Alice", "alice@example.com", request,
+                new BigDecimal("10.00"), null, "idem-1", "hash-1");
+
+        assertThat(store.idempotency(attendeeId, "idem-1").orElseThrow().get("registration_id"))
+                .isEqualTo(registrationId);
+        UUID outboxId = UUID.randomUUID();
+        store.outbox(
+                outboxId,
+                registrationId,
+                "registration.confirmed",
+                java.util.Map.of("registrationId", registrationId.toString()),
+                "corr-1",
+                "prestige-planner.order.events.v1");
+
+        assertThat(outboxClaims.claimBatch(10, 10, "test-claim"))
+                .extracting(event -> event.getEventId())
+                .contains(outboxId);
+        assertThat(outboxClaims.claimBatch(10, 10, "other-claim"))
+                .noneMatch(event -> event.getEventId().equals(outboxId));
+
+        outboxEvents.markFailed(
+                outboxId, "test-claim", "broker unavailable", java.time.OffsetDateTime.now().minusSeconds(1));
+        assertThat(outboxClaims.claimBatch(10, 10, "retry-claim"))
+                .extracting(event -> event.getEventId())
+                .contains(outboxId);
+    }
+
+    @Test
+    void failedRegistrationRollsBackTheIdempotencyClaim() {
+        UUID eventId = UUID.randomUUID();
+        UUID attendeeId = UUID.randomUUID();
+        RegisterEventRequest request = new RegisterEventRequest(
+                List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, "rollback");
+        store.insert(eventId, attendeeId, request, new BigDecimal("10.00"), "PENDING");
+
+        assertThatThrownBy(() -> store.insertWithIdempotency(
+                eventId, attendeeId, "Alice", "alice@example.com", request,
+                new BigDecimal("10.00"), null, "rollback-key", "rollback-hash"))
+                .isInstanceOf(DuplicateRegistrationException.class);
+        assertThat(store.idempotency(attendeeId, "rollback-key")).isEmpty();
     }
 }

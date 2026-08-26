@@ -14,7 +14,7 @@ import lombok.Setter;
 import java.util.UUID;
 
 @Entity
-@Table(name = "sample_orders")
+@Table(name = "sample_order")
 @Getter
 @Setter
 @Builder

@@ -28,6 +28,7 @@ import java.util.UUID;
         properties = {
             "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration",
             "spring.flyway.enabled=true",
+            "spring.jpa.hibernate.ddl-auto=validate",
             "prestigeplanner.order.persistence-enabled=true",
             "prestigeplanner.sample-flow.enabled=false"
         })

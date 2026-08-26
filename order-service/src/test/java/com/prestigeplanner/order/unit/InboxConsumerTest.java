@@ -1,29 +1,29 @@
 package com.prestigeplanner.order.unit;
 
-import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-import com.prestigeplanner.order.config.*;
-import com.prestigeplanner.order.dto.request.*;
-import com.prestigeplanner.order.dto.response.*;
+import com.prestigeplanner.order.entity.SampleOrderSideEffect;
 import com.prestigeplanner.order.kafka.consumer.InboxConsumer;
+import com.prestigeplanner.order.repository.InboxEventRepository;
+import com.prestigeplanner.order.repository.SampleOrderSideEffectRepository;
 import com.prestigeplanner.order.service.*;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 class InboxConsumerTest {
     @Test
     void duplicateDeliveryCreatesOneSideEffect() {
-        JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        when(jdbc.update(startsWith("INSERT INTO inbox_event"), any(), any(), any()))
+        InboxEventRepository inbox = mock(InboxEventRepository.class);
+        SampleOrderSideEffectRepository sideEffects = mock(SampleOrderSideEffectRepository.class);
+        when(inbox.insertIfAbsent(any(), any(), any()))
                 .thenReturn(1, 0);
-        InboxConsumer consumer = new InboxConsumer(jdbc);
+        InboxConsumer consumer = new InboxConsumer(inbox, sideEffects);
         UUID eventId = UUID.randomUUID();
         RecordHeaders headers = new RecordHeaders();
         headers.add("eventId", bytes(eventId.toString()));
@@ -43,10 +43,8 @@ class InboxConsumerTest {
         consumer.consume(record);
         consumer.consume(record);
 
-        verify(jdbc, times(1))
-                .update(startsWith("INSERT INTO sample_order_side_effect"), any(), any(), any());
-        verify(jdbc, times(1))
-                .update(startsWith("UPDATE inbox_event SET delivery_count"), eq(eventId));
+        verify(sideEffects, times(1)).save(any(SampleOrderSideEffect.class));
+        verify(inbox, times(1)).incrementDeliveryCount(eq(eventId));
     }
 
     private static byte[] bytes(String value) {

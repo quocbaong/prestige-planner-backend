@@ -82,9 +82,10 @@ public class OrderApplicationService {
             RegisterEventRequest request) {
         String hash = requestHash(attendeeId, eventId, request);
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            Map<String, Object> idem = store.idempotency(attendeeId, idempotencyKey);
-            if (idem != null) {
-                if (!hash.equals(String.valueOf(idem.get("request_hash"))))
+            Optional<Map<String, Object>> idem = store.idempotency(attendeeId, idempotencyKey);
+            if (idem.isPresent()) {
+                Map<String, Object> claim = idem.orElseThrow();
+                if (!hash.equals(String.valueOf(claim.get("request_hash"))))
                     throw conflict("IDEMPOTENCY_PAYLOAD_MISMATCH");
                 return resolveExisting(
                         eventId,
@@ -92,7 +93,7 @@ public class OrderApplicationService {
                         name,
                         email,
                         request,
-                        idem.get("registration_id"),
+                        claim.get("registration_id"),
                         idempotencyKey,
                         false);
             }
