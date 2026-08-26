@@ -29,6 +29,9 @@ public class UserInboxEvent {
     @Column(name = "event_type")
     private String eventType;
 
+    @Column(name = "correlation_id")
+    private String correlationId;
+
     @Column(name = "received_at")
     private Instant receivedAt;
 

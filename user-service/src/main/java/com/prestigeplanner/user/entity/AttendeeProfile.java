@@ -50,4 +50,17 @@ public class AttendeeProfile {
 
     @Column(name = "updated_at")
     private Instant updatedAt;
+
+    @jakarta.persistence.PrePersist
+    void applyInsertDefaults() {
+        Instant now = Instant.now();
+        if (createdAt == null) createdAt = now;
+        if (updatedAt == null) updatedAt = now;
+    }
+
+    @jakarta.persistence.PreUpdate
+    void touchUpdateTimestamp() {
+        if (createdAt == null) createdAt = Instant.now();
+        updatedAt = Instant.now();
+    }
 }

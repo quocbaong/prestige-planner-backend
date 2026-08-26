@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.time.Instant;
 import java.util.UUID;
 
 @Entity
@@ -36,6 +37,9 @@ public class UserProfile {
 
     @Column(name = "is_verified")
     private Boolean verified;
+
+    @Column(name = "updated_at")
+    private Instant updatedAt;
 
     @Transient private String phone;
 

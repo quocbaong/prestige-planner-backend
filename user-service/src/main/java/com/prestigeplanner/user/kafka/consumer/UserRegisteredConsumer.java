@@ -42,7 +42,8 @@ public class UserRegisteredConsumer {
         String type = envelope.get("eventType").asText();
         if (!"UserRegistered".equals(type) && !"UserVerificationChanged".equals(type)) return;
         JsonNode e = envelope.get("payload");
-        if (!inbox.begin(eventId, type)) return;
+        String correlationId = envelope.path("correlationId").asText(eventId.toString());
+        if (!inbox.begin(eventId, type, correlationId)) return;
         UUID userId = UUID.fromString(e.get("userId").asText());
         if ("UserRegistered".equals(type)) {
             String role = e.get("role").asText();
