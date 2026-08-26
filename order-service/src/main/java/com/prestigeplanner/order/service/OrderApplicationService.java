@@ -10,6 +10,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
@@ -61,6 +62,7 @@ public class OrderApplicationService {
                         "local-phase5-compatibility-token");
     }
 
+    @Transactional
     public RegistrationDetailResponse register(
             UUID eventId,
             UUID attendeeId,
@@ -70,6 +72,7 @@ public class OrderApplicationService {
         return register(eventId, attendeeId, name, email, null, request);
     }
 
+    @Transactional
     public RegistrationDetailResponse register(
             UUID eventId,
             UUID attendeeId,
@@ -207,10 +210,12 @@ public class OrderApplicationService {
         return detail(store.registration(id), snapshot(eventId), items, url);
     }
 
+    @Transactional
     public RegistrationDetailResponse confirm(UUID eventId, UUID id) {
         return confirmUnchecked(eventId, id, null);
     }
 
+    @Transactional
     public RegistrationDetailResponse confirm(UUID eventId, UUID id, UUID attendeeId) {
         return confirmUnchecked(eventId, id, attendeeId);
     }
@@ -266,6 +271,35 @@ public class OrderApplicationService {
         FulfillmentStateResponse done = fulfillmentState(id, eventId, lines);
         if (!converged(done, String.valueOf(store.registration(id).get("status"))))
             throw review(id, key);
+        if (affected == 1) {
+            EventSnapshotResponse eventSnapshot = snapshot(eventId);
+            Map<String, Object> attendee = new LinkedHashMap<>();
+            attendee.put("id", after.get("attendee_id"));
+            attendee.put("email", after.get("attendee_email"));
+            attendee.put("displayName", after.get("attendee_name"));
+            Map<String, Object> organizer = new LinkedHashMap<>();
+            organizer.put("id", eventSnapshot == null ? null : eventSnapshot.getOrganizerId());
+            Map<String, Object> event = new LinkedHashMap<>();
+            event.put("id", eventId);
+            event.put("title", eventSnapshot == null ? null : eventSnapshot.getTitle());
+            event.put("startDate", eventSnapshot == null ? null : eventSnapshot.getStartDate());
+            event.put("venue", eventSnapshot == null ? null : eventSnapshot.getVenue());
+            event.put("address", eventSnapshot == null ? null : eventSnapshot.getAddress());
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("registrationId", id);
+            payload.put("attendee", attendee);
+            payload.put("organizer", organizer);
+            payload.put("event", event);
+            payload.put("finalAmount", after.get("final_amount"));
+            payload.put("tickets", done.getTickets());
+            store.outbox(
+                    UUID.randomUUID(),
+                    id,
+                    "registration.confirmed",
+                    payload,
+                    UUID.randomUUID().toString(),
+                    "prestige-planner.order.events.v1");
+        }
         return done.getTickets();
     }
 

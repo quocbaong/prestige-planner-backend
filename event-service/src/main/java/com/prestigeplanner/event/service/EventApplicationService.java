@@ -12,6 +12,7 @@ import com.prestigeplanner.event.repository.EventRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -23,12 +24,17 @@ public class EventApplicationService {
     private final EventRepository repo;
     private final ObjectMapper json;
     private final TicketCatalogPort ticketCatalog;
+    private final String frontendUrl;
 
     public EventApplicationService(
-            EventRepository repo, ObjectMapper json, TicketCatalogPort ticketCatalog) {
+            EventRepository repo,
+            ObjectMapper json,
+            TicketCatalogPort ticketCatalog,
+            @Value("${prestigeplanner.event.frontend-url:http://localhost:5173}") String frontendUrl) {
         this.repo = repo;
         this.json = json;
         this.ticketCatalog = ticketCatalog;
+        this.frontendUrl = frontendUrl;
     }
 
     public List<EventSummaryResponse> publicEvents(EventFilterRequest f) {
@@ -251,12 +257,30 @@ public class EventApplicationService {
         return repo.invitations(eid).stream().map(this::invite).toList();
     }
 
+    @Transactional
     public List<InvitationResponse> createInvitations(UUID eid, UUID o, InvitationRequest r) {
         ensureOwner(eid, o);
         if (r.getEmails() == null || r.getEmails().isEmpty())
             throw bad("At least one invitation email is required");
+        Map<String, Object> e = repo.byId(eid).orElseThrow();
         return repo.insertInvites(eid, o, r).stream()
-                .map(id -> invite(repo.child("invitations", id, eid).orElseThrow()))
+                .map(id -> {
+                    Map<String, Object> invitation = repo.child("invitations", id, eid).orElseThrow();
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("invitationId", id);
+                    payload.put("token", invitation.get("token"));
+                    payload.put("invitee", Map.of("email", invitation.get("email")));
+                    payload.put("organizer", Map.of("id", o));
+                    payload.put("event", Map.of(
+                            "id", eid,
+                            "title", e.get("title"),
+                            "startDate", e.get("start_date"),
+                            "venue", e.get("venue"),
+                            "address", e.get("address")));
+                    payload.put("inviteLink", frontendUrl + "/invitations/" + invitation.get("token"));
+                    emit("invitation.created", id, payload);
+                    return invite(invitation);
+                })
                 .toList();
     }
 

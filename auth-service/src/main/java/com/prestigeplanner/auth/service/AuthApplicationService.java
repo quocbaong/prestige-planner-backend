@@ -13,8 +13,6 @@ import com.prestigeplanner.auth.repository.RefreshSessionRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,11 +38,9 @@ public class AuthApplicationService {
     private final PasswordEncoder passwords;
     private final JwtKeyService jwt;
     private final StringRedisTemplate redis;
-    private final JavaMailSender mail;
     private final ObjectMapper json;
     private final RestClient users;
     private final long refreshSeconds;
-    private final String from;
     private final SecureRandom random = new SecureRandom();
 
     public AuthApplicationService(
@@ -55,11 +51,9 @@ public class AuthApplicationService {
             PasswordEncoder passwords,
             JwtKeyService jwt,
             StringRedisTemplate redis,
-            JavaMailSender mail,
             ObjectMapper json,
             @Value("${prestigeplanner.auth.user-service-url}") String userServiceUrl,
-            @Value("${prestigeplanner.auth.refresh-token-seconds}") long refreshSeconds,
-            @Value("${prestigeplanner.auth.email-from}") String from) {
+            @Value("${prestigeplanner.auth.refresh-token-seconds}") long refreshSeconds) {
         this.credentials = credentials;
         this.sessions = sessions;
         this.audits = audits;
@@ -67,11 +61,9 @@ public class AuthApplicationService {
         this.passwords = passwords;
         this.jwt = jwt;
         this.redis = redis;
-        this.mail = mail;
         this.json = json;
         this.users = RestClient.builder().baseUrl(userServiceUrl).build();
         this.refreshSeconds = refreshSeconds;
-        this.from = from;
     }
 
     @Transactional
@@ -116,7 +108,7 @@ public class AuthApplicationService {
                                                 : request.getCompanyName(),
                                         "isVerified",
                                         false))));
-        issueOtp("otp:", request.getEmail(), "Xác thực tài khoản Prestige Planner");
+        issueOtp("otp:", request.getEmail(), "Xác thực tài khoản Prestige Planner", userId);
     }
 
     public AuthResponse login(LoginRequest request) {
@@ -181,6 +173,7 @@ public class AuthApplicationService {
         redis.delete("otp:" + request.getEmail());
     }
 
+    @Transactional
     public void resendOtp(String email) {
         Credential c =
                 credentials
@@ -191,9 +184,10 @@ public class AuthApplicationService {
                                                 HttpStatus.NOT_FOUND, "User not found"));
         if (c.isVerified())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Account already verified");
-        issueOtp("otp:", email, "Gửi lại mã xác thực Prestige Planner");
+        issueOtp("otp:", email, "Gửi lại mã xác thực Prestige Planner", c.getUserId());
     }
 
+    @Transactional
     public void forgotPassword(String email) {
         credentials
                 .byEmail(email)
@@ -272,14 +266,35 @@ public class AuthApplicationService {
     }
 
     private void issueOtp(String prefix, String email, String subject) {
+        UUID aggregateId = credentials.byEmail(email).map(Credential::getUserId).orElse(null);
+        issueOtp(prefix, email, subject, aggregateId);
+    }
+
+    private void issueOtp(String prefix, String email, String subject, UUID aggregateId) {
         String otp = String.format("%06d", random.nextInt(1_000_000));
         redis.opsForValue().set(prefix + email, otp, OTP_TTL);
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(from);
-        message.setTo(email);
-        message.setSubject(subject);
-        message.setText("Mã OTP của bạn là " + otp + ". Mã có hiệu lực trong 5 phút.");
-        mail.send(message);
+        if (aggregateId == null) throw new IllegalStateException("Credential missing for OTP request");
+        UUID eventId = UUID.randomUUID();
+        String generation = UUID.randomUUID().toString();
+        String otpType = prefix.startsWith("reset_") ? "password-reset" : "registration";
+        outbox.append(
+                eventId,
+                "auth.otp.requested",
+                aggregateId,
+                toJson(
+                        envelope(
+                                eventId,
+                                "auth.otp.requested",
+                                aggregateId,
+                                Map.of(
+                                        "email", email,
+                                        "otp", otp,
+                                        "title", subject,
+                                        "subject", subject,
+                                        "message", "Mã OTP của bạn có hiệu lực trong 5 phút.",
+                                        "expiryMinutes", OTP_TTL.toMinutes(),
+                                        "otpType", otpType,
+                                        "generation", generation))));
     }
 
     private void requireOtp(String prefix, String email, String otp) {

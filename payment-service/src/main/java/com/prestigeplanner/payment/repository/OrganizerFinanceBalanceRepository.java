@@ -40,6 +40,15 @@ public class OrganizerFinanceBalanceRepository {
                 amount, organizerId, amount);
     }
 
+    public void restoreAvailable(UUID organizerId, BigDecimal amount) {
+        int updated = db.update("UPDATE organizer_finance_balances "
+                        + "SET available_balance=available_balance+?,calculated_at=now() WHERE organizer_id=?",
+                amount, organizerId);
+        if (updated != 1) {
+            throw new IllegalStateException("Balance projection missing for organizer " + organizerId);
+        }
+    }
+
     private static BigDecimal money(BigDecimal value) {
         return value == null ? BigDecimal.ZERO.setScale(2) : value;
     }

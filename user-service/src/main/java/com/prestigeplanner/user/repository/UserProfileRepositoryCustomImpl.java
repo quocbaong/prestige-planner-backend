@@ -7,6 +7,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.List;
+import com.prestigeplanner.user.dto.response.NotificationRecipientResponse;
 
 public class UserProfileRepositoryCustomImpl implements UserProfileRepositoryCustom {
     private final JdbcTemplate jdbc;
@@ -79,5 +81,16 @@ left join organizer_profiles o on o.user_id=u.user_id where u.user_id=?
                     r.getPhone(),
                     id);
         }
+    }
+
+    @Override
+    public List<NotificationRecipientResponse> notificationRecipients(String target) {
+        String role = "ORGANIZER".equalsIgnoreCase(target) || "ATTENDEE".equalsIgnoreCase(target) ? target.toUpperCase() : null;
+        String sql = "select u.user_id,u.email,coalesce(a.display_name,o.company_name,u.email),u.role "
+                + "from user_profiles u left join attendee_profiles a on a.user_id=u.user_id "
+                + "left join organizer_profiles o on o.user_id=u.user_id "
+                + (role == null ? "" : "where u.role=? ") + "order by u.user_id";
+        return role == null ? jdbc.query(sql, (rs,n) -> new NotificationRecipientResponse(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4)))
+                : jdbc.query(sql, (rs,n) -> new NotificationRecipientResponse(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4)), role);
     }
 }

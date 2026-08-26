@@ -56,6 +56,7 @@ services:
       TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:-local-ticket-only}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local-auth-only}
       USER_DB_PASSWORD: ${USER_DB_PASSWORD:-local-user-only}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-local-notification-only}
     volumes:
       - ./infrastructure/phase2/postgres/bootstrap-core-databases.sh:/bootstrap/bootstrap-core-databases.sh:ro
       - ./infrastructure/phase2/postgres/bootstrap-phase6-commerce-v2.sh:/bootstrap/bootstrap-phase6-commerce-v2.sh:ro
@@ -140,6 +141,12 @@ services:
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.identity.user.events.v1.dlq --partitions 3 --replication-factor 1 &&
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.event.events.v1 --partitions 3 --replication-factor 1 &&
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.event.events.v1.dlq --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.order.events.v1 --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.order.events.v1.dlq --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.payment.events.v1 --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.payment.events.v1.dlq --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige.notification.commands.v1 --partitions 3 --replication-factor 1 &&
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige.notification.commands.v1.DLQ --partitions 3 --replication-factor 1 &&
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.analytics.events.v1 --partitions 3 --replication-factor 1 &&
         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.analytics.events.v1.dlq --partitions 3 --replication-factor 1
     depends_on:
@@ -194,6 +201,9 @@ services:
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
       AUTH_SERVICE_URL: http://auth-service:8081
       USER_SERVICE_URL: http://user-service:8082
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-phase8-notification-token}
+      NOTIFICATION_EVENTS_ENABLED: ${NOTIFICATION_EVENTS_ENABLED:-true}
       EVENT_SERVICE_URL: http://event-service:8080
       TICKET_SERVICE_URL: http://ticket-service:8080
       ORDER_SERVICE_URL: http://order-service:8080
@@ -205,7 +215,7 @@ services:
       ROUTE_AUTH_SERVICE_ENABLED: ${ROUTE_AUTH_SERVICE_ENABLED:-true}
       ROUTE_USER_SERVICE_ENABLED: ${ROUTE_USER_SERVICE_ENABLED:-true}
       ROUTE_USER_FEEDBACK_ENABLED: ${ROUTE_USER_FEEDBACK_ENABLED:-true}
-      ROUTE_EVENT_SERVICE_ENABLED: ${ROUTE_EVENT_SERVICE_ENABLED:-false}
+      ROUTE_EVENT_SERVICE_ENABLED: ${ROUTE_EVENT_SERVICE_ENABLED:-true}
       ROUTE_TICKET_TYPES_ENABLED: ${ROUTE_TICKET_TYPES_ENABLED:-true}
       ROUTE_TICKET_METRICS_ENABLED: ${ROUTE_TICKET_METRICS_ENABLED:-true}
       ROUTE_TICKET_REPORT_ENABLED: ${ROUTE_TICKET_REPORT_ENABLED:-true}
@@ -217,11 +227,13 @@ services:
       ROUTE_ORDER_REPORT_ENABLED: ${ROUTE_ORDER_REPORT_ENABLED:-true}
       ROUTE_PAYMENT_MOCK_ENABLED: ${ROUTE_PAYMENT_MOCK_ENABLED:-true}
       ROUTE_PAYMENT_FINANCE_ENABLED: ${ROUTE_PAYMENT_FINANCE_ENABLED:-false}
+      ROUTE_NOTIFICATION_SERVICE_ENABLED: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:-true}
     depends_on:
       legacy-monolith: {condition: service_healthy}
       auth-service: {condition: service_healthy}
       user-service: {condition: service_healthy}
       event-service: {condition: service_healthy}
+      notification-service: {condition: service_healthy}
 
   legacy-monolith:
     <<: *spring-service
@@ -229,6 +241,7 @@ services:
     build: {context: ., dockerfile: legacy-monolith/Dockerfile}
     environment:
       EVENT_SERVICE_INTERNAL_URL: http://event-service:8080
+      NOTIFICATION_EVENTS_ENABLED: "false"
       SPRING_PROFILES_ACTIVE: docker
       SERVER_PORT: 8099
       DATABASE_URL: jdbc:postgresql://core-postgres:5432/legacydb
@@ -277,16 +290,12 @@ services:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       USER_SERVICE_URL: http://user-service:8082
       AUTH_ISSUER: http://auth-service:8081
-      SMTP_HOST: mailpit
-      SMTP_PORT: 1025
-      SMTP_AUTH: "false"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health/readiness | grep -q 'UP'"]
     depends_on:
       core-db-bootstrap: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
       kafka-topic-bootstrap: {condition: service_completed_successfully}
-      mailpit: {condition: service_started}
   user-service:
     <<: *service
     build: {context: ., dockerfile: user-service/Dockerfile}
@@ -320,6 +329,7 @@ services:
       EVENT_OUTBOX_PUBLISHER_ENABLED: "true"
       EVENT_WRITES_ENABLED: ${EVENT_WRITES_ENABLED:-true}
       EVENT_METRICS_CONSUMER_ENABLED: ${EVENT_METRICS_CONSUMER_ENABLED:-false}
+      EVENT_EVENTS_TOPIC: ${EVENT_EVENTS_TOPIC:-prestige-planner.event.events.v1}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
     depends_on:
@@ -370,6 +380,7 @@ services:
       PAYMENT_SERVICE_URL: http://payment-service:8080
       PAYMENT_PROVIDER_REMOTE: "true"
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-phase7-payment-token}
+      PAYMENT_EVENTS_TOPIC: ${PAYMENT_EVENTS_TOPIC:-prestige-planner.payment.events.v1}
       ORDER_WRITES_ENABLED: ${ORDER_WRITES_ENABLED:-true}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
@@ -398,6 +409,7 @@ services:
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      USER_SERVICE_URL: http://user-service:8082
       PAYMENT_PROVIDER_REMOTE: "true"
       PAYMENT_SERVICE_URL: http://payment-service:8080
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-phase7-payment-token}
@@ -422,8 +434,30 @@ services:
     build: {context: ., dockerfile: marketplace-service/Dockerfile}
   notification-service:
     <<: *service
-    profiles: [communication, all]
+    profiles: [core, communication, all]
     build: {context: ., dockerfile: notification-service/Dockerfile}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      NOTIFICATION_DATABASE_URL: jdbc:postgresql://core-postgres:5432/notification_db
+      NOTIFICATION_DB_USER: notification_owner
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-local-notification-only}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      USER_SERVICE_URL: http://user-service:8082
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-phase8-notification-token}
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+      SMTP_STARTTLS: "false"
+    depends_on:
+      core-db-bootstrap: {condition: service_completed_successfully}
+      user-service: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      mailpit: {condition: service_started}
   chat-service:
     <<: *service
     profiles: [communication, all]

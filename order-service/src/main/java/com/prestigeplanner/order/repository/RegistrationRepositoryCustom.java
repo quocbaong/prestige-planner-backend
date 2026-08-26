@@ -49,6 +49,14 @@ public interface RegistrationRepositoryCustom {
 
     int confirm(UUID id);
 
+    void outbox(
+            UUID eventId,
+            UUID aggregateId,
+            String eventType,
+            Map<String, Object> payload,
+            String correlationId,
+            String topic);
+
     OrderMetricsResponse metrics(UUID eventId);
 
     List<OrderRegistrationReportRowResponse> reportRegistrations(UUID eventId);

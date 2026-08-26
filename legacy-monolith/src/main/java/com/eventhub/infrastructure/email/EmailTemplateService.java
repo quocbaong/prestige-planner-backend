@@ -9,7 +9,11 @@ import org.springframework.stereotype.Service;
 import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
@@ -42,18 +46,18 @@ public class EmailTemplateService {
     }
 
     public String renderOtpEmail(String title, String message, String otp, long expiryMinutes) {
-        Context context = new Context();
-        context.setVariable("title", title);
-        context.setVariable("message", message);
-        context.setVariable("otp", otp);
-        context.setVariable("expiryMinutes", expiryMinutes);
-        return templateEngine.process("email/otp-verification", context);
+        return notificationTemplate("otp-verification", title, message, otp, String.valueOf(expiryMinutes));
     }
 
     public String renderInvitation(String eventTitle, String inviteLink) {
-        Context context = new Context();
-        context.setVariable("eventTitle", eventTitle);
-        context.setVariable("inviteLink", inviteLink);
-        return templateEngine.process("email/invitation", context);
+        return notificationTemplate("invitation", eventTitle, inviteLink);
+    }
+
+    private String notificationTemplate(String template, String... values) {
+        String encoded = Stream.of(values)
+                .map(value -> Base64.getUrlEncoder().withoutPadding()
+                        .encodeToString(String.valueOf(value).getBytes(StandardCharsets.UTF_8)))
+                .collect(Collectors.joining("."));
+        return "notification-template:" + template + ":" + encoded;
     }
 }

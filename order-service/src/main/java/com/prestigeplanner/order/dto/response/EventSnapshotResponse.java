@@ -21,6 +21,8 @@ public class EventSnapshotResponse {
 
     private String status;
 
+    private String address;
+
     private Boolean isSalesActive;
 
     private Instant startDate;

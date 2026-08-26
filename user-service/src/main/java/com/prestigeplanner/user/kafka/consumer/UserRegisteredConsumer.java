@@ -40,6 +40,7 @@ public class UserRegisteredConsumer {
         JsonNode envelope = json.readTree(payload);
         UUID eventId = UUID.fromString(envelope.get("eventId").asText());
         String type = envelope.get("eventType").asText();
+        if (!"UserRegistered".equals(type) && !"UserVerificationChanged".equals(type)) return;
         JsonNode e = envelope.get("payload");
         if (!inbox.begin(eventId, type)) return;
         UUID userId = UUID.fromString(e.get("userId").asText());

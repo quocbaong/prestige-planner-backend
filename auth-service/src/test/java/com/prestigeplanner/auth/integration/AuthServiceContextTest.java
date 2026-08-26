@@ -18,7 +18,6 @@ import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.net.InetSocketAddress;
@@ -66,11 +65,9 @@ class AuthServiceContextTest {
                             passwords,
                             jwt,
                             mock(StringRedisTemplate.class),
-                            mock(JavaMailSender.class),
                             new ObjectMapper(),
                             "http://127.0.0.1:" + server.getAddress().getPort(),
-                            604800,
-                            "no-reply@localhost");
+                            604800);
             AuthResponse response = service.refresh("old-refresh");
             service.logout(userId);
             assertThat(response.getAccessToken()).isEqualTo("rsa-access");

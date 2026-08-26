@@ -37,5 +37,8 @@ prestigeplanner:
     payment-service-url: ${PAYMENT_SERVICE_URL:http://localhost:8086}
     payment-remote-enabled: ${PAYMENT_PROVIDER_REMOTE:false}
     payment-service-token: ${PAYMENT_SERVICE_TOKEN:local-phase7-payment-token}
+    events-topic: ${ORDER_EVENTS_TOPIC:prestige-planner.order.events.v1}
+    notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
+    outbox-publisher-delay-ms: ${ORDER_OUTBOX_PUBLISHER_DELAY_MS:1000}
   sample-flow:
     enabled: ${PRESTIGEPLANNER_SAMPLE_FLOW_ENABLED:false}

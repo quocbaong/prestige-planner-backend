@@ -1,0 +1,95 @@
+package com.prestigeplanner.notification.service;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import com.prestigeplanner.notification.config.ThymeleafTemporalDialect;
+import org.thymeleaf.templatemode.TemplateMode;
+import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
+import org.thymeleaf.spring6.SpringTemplateEngine;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class EmailTemplateRenderingIntegrationTest {
+    private EmailTemplateService templates;
+
+    @BeforeEach
+    void setUp() {
+        ClassLoaderTemplateResolver resolver = new ClassLoaderTemplateResolver();
+        resolver.setPrefix("templates/");
+        resolver.setSuffix(".html");
+        resolver.setTemplateMode(TemplateMode.HTML);
+        resolver.setCharacterEncoding("UTF-8");
+        resolver.setCacheable(false);
+
+        SpringTemplateEngine engine = new SpringTemplateEngine();
+        engine.setTemplateResolver(resolver);
+        engine.addDialect(new ThymeleafTemporalDialect());
+        templates = new EmailTemplateService(engine);
+    }
+
+    @Test
+    void rendersVerificationTemplateWithRealThymeleafEngine() {
+        String html = templates.render("verification", Map.of("displayName", "Alice", "verificationUrl", "https://app.test/verify/abc"));
+
+        assertThat(html).contains("Alice", "https://app.test/verify/abc");
+    }
+
+    @Test
+    void rendersOtpTemplateWithRealThymeleafEngine() {
+        String html = templates.render("otp-verification", Map.of("title", "Verify account", "message", "Enter this code", "otp", "123456", "expiryMinutes", 5));
+
+        assertThat(html).contains("Verify account", "Enter this code", "123456", ">5<");
+    }
+
+    @Test
+    void rendersInvitationTemplateWithRealThymeleafEngine() {
+        String html = templates.render("invitation", Map.of("eventTitle", "Launch event", "inviteLink", "https://app.test/invitations/token"));
+
+        assertThat(html).contains("Launch event", "https://app.test/invitations/token");
+    }
+
+    @Test
+    void rendersTicketConfirmationWithNestedTicketDtoShapeAndTemporalValue() {
+        Map<String, Object> ticket = Map.of("ticketCode", "ABC", "ticketType", Map.of("name", "VIP", "price", new BigDecimal("100000")));
+        Map<String, Object> variables = Map.of(
+                "attendee", Map.of("displayName", "Alice", "email", "alice@example.test"),
+                "organizer", Map.of("companyName", "Acme Events", "email", "organizer@example.test"),
+                "event", Map.of("title", "Launch event", "startDate", Instant.parse("2026-08-26T10:15:00Z"), "venue", "Hall A", "address", "Bangkok"),
+                "registration", Map.of("id", "registration-1", "finalAmount", new BigDecimal("100000")),
+                "tickets", List.of(ticket));
+
+        String html = templates.render("ticket-confirmation", variables);
+
+        assertThat(html).contains("Alice", "Acme Events", "Launch event", "26/08/2026 17:15", "ABC", "VIP", "100,000", "registration-1");
+    }
+
+    @Test
+    void rendersWithdrawalTemplateAndOmitsNullAdminNote() {
+        Map<String, Object> request = new java.util.LinkedHashMap<>();
+        request.put("id", "withdrawal-1");
+        request.put("amount", new BigDecimal("250000"));
+        request.put("bankName", "Bank");
+        request.put("bankAccount", "123");
+        request.put("accountOwner", "Acme");
+        request.put("adminNote", null);
+        Map<String, Object> variables = Map.of(
+                "organizer", Map.of("companyName", "Acme Events", "email", "organizer@example.test"),
+                "request", request, "status", "COMPLETED");
+
+        String html = templates.render("withdrawal-result", variables);
+
+        assertThat(html).contains("Acme Events", "withdrawal-1", "250,000", "Bank", "123").doesNotContain("adminNote");
+    }
+
+    @Test
+    void rendersRawHtmlTemplateWithoutEscapingBody() {
+        String html = templates.render("raw-html", Map.of("body", "<h1>Raw content</h1>"));
+
+        assertThat(html).contains("<h1>Raw content</h1>");
+    }
+}

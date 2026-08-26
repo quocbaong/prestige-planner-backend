@@ -90,6 +90,14 @@ paths:
       operationId: getAdminWithdrawals
       security: [{bearerAuth: []}]
       responses: {"200": {description: Admin withdrawal read}}
+  /api/v1/admin/finance/withdrawals/{withdrawalId}/process:
+    post:
+      operationId: processWithdrawal
+      security: [{bearerAuth: []}]
+      parameters: [{name: withdrawalId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProcessWithdrawal'}}}}
+      responses:
+        "200": {description: Withdrawal processed and notification event committed, content: {application/json: {schema: {$ref: '#/components/schemas/Withdrawal'}}}}
   /api/v1/admin/finance/export:
     get:
       operationId: exportAdminFinanceReport
@@ -176,3 +184,9 @@ components:
             requestedAt: {type: string, format: date-time}
             processedAt: {type: string, format: date-time, nullable: true}
             createdAt: {type: string, format: date-time}
+    ProcessWithdrawal:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [COMPLETED, REJECTED]}
+        adminNote: {type: string, nullable: true}

@@ -68,6 +68,26 @@ prestigeplanner:
         target: ${USER_SERVICE_URL:http://localhost:8082}
         enabled: ${ROUTE_USER_FEEDBACK_ENABLED:false}
         order: 7
+      - id: notification-service-notifications-root
+        path: /api/v1/notifications
+        target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+        enabled: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:false}
+        order: 5
+      - id: notification-service-notifications
+        path: /api/v1/notifications/**
+        target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+        enabled: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:false}
+        order: 5
+      - id: notification-service-admin-broadcast-root
+        path: /api/v1/admin/broadcast
+        target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+        enabled: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:false}
+        order: 5
+      - id: notification-service-admin-broadcast
+        path: /api/v1/admin/broadcast/**
+        target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+        enabled: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:false}
+        order: 5
       - id: ticket-service-event-ticket-types
         path: /api/v1/organizer/events/*/ticket-types/**
         target: ${TICKET_SERVICE_URL:http://localhost:8084}

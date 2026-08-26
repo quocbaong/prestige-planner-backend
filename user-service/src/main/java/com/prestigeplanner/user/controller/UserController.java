@@ -10,6 +10,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
+import java.util.List;
+import com.prestigeplanner.user.dto.response.NotificationRecipientResponse;
 
 @RestController
 @RequiredArgsConstructor
@@ -19,6 +21,11 @@ public class UserController {
     @GetMapping("/internal/users/{id}")
     UserResponse internal(@PathVariable UUID id) {
         return users.find(id);
+    }
+
+    @GetMapping("/internal/notification-recipients")
+    List<NotificationRecipientResponse> notificationRecipients(@RequestParam(defaultValue = "all") String target) {
+        return users.notificationRecipients(target);
     }
 
     @PutMapping("/api/v1/users/profile")

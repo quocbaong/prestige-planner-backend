@@ -48,3 +48,6 @@ prestigeplanner:
     service-token: ${PAYMENT_SERVICE_TOKEN:local-phase7-payment-token}
     mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL:http://localhost:8080}
     remote-enabled: ${PAYMENT_PROVIDER_REMOTE:false}
+    notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
+    outbox-publisher-delay-ms: ${PAYMENT_OUTBOX_PUBLISHER_DELAY_MS:1000}
+    user-service-url: ${USER_SERVICE_URL:http://localhost:8082}

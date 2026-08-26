@@ -1,10 +1,13 @@
 package com.prestigeplanner.payment.unit;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prestigeplanner.payment.client.UserDirectoryClient;
 import com.prestigeplanner.payment.provider.PaymentProviderService;
 import com.prestigeplanner.payment.repository.OrganizerFinanceBalanceRepository;
 import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
 import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
 import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
+import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import org.junit.jupiter.api.Test;
@@ -23,7 +26,10 @@ class PaymentSettingsOwnershipTest {
                 mock(WithdrawalRepository.class),
                 mock(OrganizerFinanceBalanceRepository.class),
                 mock(PaymentSettingsRepository.class),
-                mock(PaymentProviderService.class));
+                mock(PaymentProviderService.class),
+                mock(PaymentOutboxRepository.class),
+                mock(UserDirectoryClient.class),
+                new ObjectMapper());
 
         assertThatThrownBy(() -> service.updatePaymentSettings(Map.of("security.sessionTimeout", "30")))
                 .isInstanceOf(IllegalArgumentException.class)

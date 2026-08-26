@@ -1,5 +1,6 @@
 package com.prestigeplanner.order.repository;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.order.dto.request.*;
 import com.prestigeplanner.order.dto.response.*;
 import com.prestigeplanner.order.exception.DuplicateRegistrationException;
@@ -23,9 +24,11 @@ import java.util.*;
 @Transactional
 public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryCustom {
     private final JdbcTemplate jdbc;
+    private final ObjectMapper objectMapper;
 
-    public RegistrationRepositoryCustomImpl(JdbcTemplate jdbc) {
+    public RegistrationRepositoryCustomImpl(JdbcTemplate jdbc, ObjectMapper objectMapper) {
         this.jdbc = jdbc;
+        this.objectMapper = objectMapper;
     }
 
     public UUID insert(
@@ -214,6 +217,32 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
                 now,
                 now,
                 id);
+    }
+
+    @Override
+    public void outbox(
+            UUID eventId,
+            UUID aggregateId,
+            String eventType,
+            Map<String, Object> payload,
+            String correlationId,
+            String topic) {
+        try {
+            jdbc.update(
+                    """
+                    INSERT INTO outbox_event(event_id,topic,event_key,event_type,correlation_id,traceparent,payload,occurred_at)
+                    VALUES (?,?,?,?,?,NULL,?::jsonb,now())
+                    ON CONFLICT (event_id) DO NOTHING
+                    """,
+                    eventId,
+                    topic,
+                    aggregateId.toString(),
+                    eventType,
+                    correlationId,
+                    objectMapper.writeValueAsString(payload));
+        } catch (Exception ex) {
+            throw new IllegalStateException("Cannot serialize registration event", ex);
+        }
     }
 
     public OrderMetricsResponse metrics(UUID eventId) {

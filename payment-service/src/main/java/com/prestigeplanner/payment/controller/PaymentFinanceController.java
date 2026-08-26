@@ -3,6 +3,7 @@ package com.prestigeplanner.payment.controller;
 import com.prestigeplanner.payment.config.PaymentIdentity;
 import com.prestigeplanner.payment.dto.request.CreateWithdrawalRequest;
 import com.prestigeplanner.payment.dto.request.PaymentAuthorizationRequest;
+import com.prestigeplanner.payment.dto.request.ProcessWithdrawalRequest;
 import com.prestigeplanner.payment.dto.response.FinanceOverviewResponse;
 import com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse;
 import com.prestigeplanner.payment.dto.response.TransactionResponse;
@@ -80,6 +81,13 @@ public class PaymentFinanceController {
     public List<TransactionResponse> adminTransactions() { return service.allTransactions(); }
     @GetMapping("/admin/finance/withdrawals")
     public List<WithdrawalResponse> adminWithdrawals() { return service.allWithdrawals(); }
+    @PostMapping("/admin/finance/withdrawals/{withdrawalId}/process")
+    public WithdrawalResponse processWithdrawal(@PathVariable UUID withdrawalId, Authentication auth,
+                                                HttpServletRequest request,
+                                                @Valid @RequestBody ProcessWithdrawalRequest body) {
+        return service.processWithdrawal(withdrawalId, PaymentIdentity.user(auth, request),
+                body.getStatus(), body.getAdminNote());
+    }
     @GetMapping("/admin/finance/export")
     public ResponseEntity<byte[]> adminFinanceExport() {
         PaymentReportService.ReportArtifact report = reports.exportAdminFinanceReport();

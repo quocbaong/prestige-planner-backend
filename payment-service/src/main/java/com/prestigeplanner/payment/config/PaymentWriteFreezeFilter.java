@@ -44,6 +44,7 @@ public class PaymentWriteFreezeFilter extends OncePerRequestFilter {
     private boolean isPaymentWrite(String path) {
         return path.startsWith("/api/v1/internal/payments/")
                 || path.equals("/api/v1/organizer/finance/withdrawals")
+                || path.startsWith("/api/v1/admin/finance/withdrawals/")
                 || path.equals("/api/v1/admin/settings/payment");
     }
 }

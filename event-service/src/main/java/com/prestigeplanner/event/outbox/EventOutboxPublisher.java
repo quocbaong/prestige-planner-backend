@@ -5,6 +5,7 @@ import com.prestigeplanner.event.dto.response.*;
 import com.prestigeplanner.event.repository.EventRepository;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -20,14 +21,22 @@ import java.util.UUID;
 public class EventOutboxPublisher {
     private final EventRepository repository;
     private final KafkaTemplate<String, String> kafka;
+    private final String notificationCommandsTopic;
     private final String workerId = UUID.randomUUID().toString();
 
     @Value("${prestigeplanner.event.outbox.max-attempts:10}")
     int maxAttempts;
 
-    public EventOutboxPublisher(EventRepository repository, KafkaTemplate<String, String> kafka) {
+    @Autowired
+    public EventOutboxPublisher(EventRepository repository, KafkaTemplate<String, String> kafka,
+                                @Value("${prestigeplanner.event.notification-commands-topic:prestige.notification.commands.v1}") String notificationCommandsTopic) {
         this.repository = repository;
         this.kafka = kafka;
+        this.notificationCommandsTopic = notificationCommandsTopic;
+    }
+
+    public EventOutboxPublisher(EventRepository repository, KafkaTemplate<String, String> kafka) {
+        this(repository, kafka, "prestige.notification.commands.v1");
     }
 
     @Scheduled(fixedDelayString = "${prestigeplanner.event.outbox.poll-delay-ms:1000}")
@@ -43,6 +52,12 @@ public class EventOutboxPublisher {
                         .get(
                                 Duration.ofSeconds(10).toMillis(),
                                 java.util.concurrent.TimeUnit.MILLISECONDS);
+                if ("invitation.created".equals(row.get("event_type"))) {
+                    kafka.send(notificationCommandsTopic,
+                                    String.valueOf(row.get("event_key")),
+                                    String.valueOf(row.get("payload")))
+                            .get(Duration.ofSeconds(10).toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+                }
                 repository.markOutboxPublished(eventId, workerId);
             } catch (Exception ex) {
                 String message =

@@ -36,6 +36,26 @@ public class WithdrawalRepository {
         return query(SELECT_RESPONSE + " WHERE id=? ORDER BY created_at DESC", id).stream().findFirst();
     }
 
+    public Optional<WithdrawalSnapshot> findSnapshotById(UUID id) {
+        return db.query("""
+                        SELECT id,organizer_id,amount,bank_name,bank_account,account_owner,status
+                        FROM withdrawal_requests WHERE id=?
+                        """,
+                rs -> rs.next() ? Optional.of(new WithdrawalSnapshot(
+                        rs.getObject("id", UUID.class), rs.getObject("organizer_id", UUID.class),
+                        rs.getBigDecimal("amount"), rs.getString("bank_name"),
+                        rs.getString("bank_account"), rs.getString("account_owner"),
+                        rs.getString("status"))) : Optional.empty(), id);
+    }
+
+    public boolean process(UUID id, UUID processorId, String status, String adminNote) {
+        return db.update("""
+                        UPDATE withdrawal_requests
+                        SET status=?,admin_note=?,note=?,processed_by=?,processed_at=now(),updated_at=now()
+                        WHERE id=? AND status IN ('PENDING','PROCESSING')
+                        """, status, adminNote, adminNote, processorId, id) == 1;
+    }
+
     public List<WithdrawalResponse> findByOrganizer(UUID organizerId) {
         return query(SELECT_RESPONSE + " WHERE organizer_id=? ORDER BY created_at DESC", organizerId);
     }
@@ -71,4 +91,8 @@ public class WithdrawalRepository {
     private static Instant instant(Timestamp value) {
         return value == null ? null : value.toInstant();
     }
+
+    public record WithdrawalSnapshot(UUID id, UUID organizerId, BigDecimal amount,
+                                     String bankName, String bankAccount, String accountOwner,
+                                     String status) {}
 }

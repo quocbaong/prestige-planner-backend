@@ -15,12 +15,9 @@ spring:
       password: ${REDIS_PASSWORD:local-redis-only}
   kafka:
     bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
-  mail:
-    host: ${SMTP_HOST:localhost}
-    port: ${SMTP_PORT:1025}
-    username: ${SMTP_USER:}
-    password: ${SMTP_PASS:}
-    properties.mail.smtp.auth: ${SMTP_AUTH:false}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
 server:
   port: 8081
 management:
@@ -52,4 +49,4 @@ prestigeplanner:
     refresh-token-seconds: ${JWT_REFRESH_EXPIRY:604800}
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
     events-topic: ${AUTH_EVENTS_TOPIC:prestige-planner.identity.user.events.v1}
-    email-from: ${EMAIL_FROM:no-reply@localhost}
+    notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}

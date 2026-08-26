@@ -38,6 +38,7 @@ public class AuthService {
     private final JwtTokenProvider tokenProvider;
     private final AuthenticationManager authenticationManager;
     private final UserMapper userMapper;
+    // Compatibility facade: EmailServiceImpl now delegates delivery to Notification Service.
     private final com.eventhub.infrastructure.email.EmailService emailService;
     private final com.eventhub.infrastructure.email.EmailTemplateService emailTemplateService;
     private final JwtConfig jwtProperties;

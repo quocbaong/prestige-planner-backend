@@ -1,0 +1,111 @@
+package com.prestigeplanner.payment.unit;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prestigeplanner.payment.client.UserDirectoryClient;
+import com.prestigeplanner.payment.dto.response.WithdrawalResponse;
+import com.prestigeplanner.payment.provider.PaymentProviderService;
+import com.prestigeplanner.payment.repository.OrganizerFinanceBalanceRepository;
+import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
+import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
+import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
+import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
+import com.prestigeplanner.payment.repository.WithdrawalRepository;
+import com.prestigeplanner.payment.service.PaymentFinanceService;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class WithdrawalProcessedOutboxTest {
+    private final PaymentAuthorizationRepository authorizations = mock(PaymentAuthorizationRepository.class);
+    private final PaymentTransactionRepository transactions = mock(PaymentTransactionRepository.class);
+    private final WithdrawalRepository withdrawals = mock(WithdrawalRepository.class);
+    private final OrganizerFinanceBalanceRepository balances = mock(OrganizerFinanceBalanceRepository.class);
+    private final PaymentSettingsRepository settings = mock(PaymentSettingsRepository.class);
+    private final PaymentProviderService providers = mock(PaymentProviderService.class);
+    private final PaymentOutboxRepository outbox = mock(PaymentOutboxRepository.class);
+    private final UserDirectoryClient users = mock(UserDirectoryClient.class);
+    private final PaymentFinanceService service = new PaymentFinanceService(
+            authorizations, transactions, withdrawals, balances, settings, providers,
+            outbox, users, new ObjectMapper());
+
+    @Test
+    void completedWithdrawalWritesImmutableNotificationEvent() {
+        UUID withdrawalId = UUID.randomUUID();
+        UUID organizerId = UUID.randomUUID();
+        UUID processorId = UUID.randomUUID();
+        var snapshot = new WithdrawalRepository.WithdrawalSnapshot(
+                withdrawalId, organizerId, new BigDecimal("125000.00"),
+                "Bank", "123456", "Organizer", "PENDING");
+        when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(snapshot));
+        when(withdrawals.process(withdrawalId, processorId, "COMPLETED", "Transferred"))
+                .thenReturn(true);
+        when(withdrawals.findById(withdrawalId)).thenReturn(Optional.of(
+                WithdrawalResponse.builder().id(withdrawalId).status("COMPLETED").build()));
+        when(users.email(organizerId)).thenReturn("organizer@example.test");
+
+        service.processWithdrawal(withdrawalId, processorId, "completed", "Transferred");
+
+        verify(outbox).append(any(UUID.class), eq("withdrawal.processed"), eq(withdrawalId),
+                argThat(payload -> payload.contains("organizer@example.test")
+                        && payload.contains("125000.00")
+                        && payload.contains("COMPLETED")
+                        && payload.contains("Transferred")));
+        verify(balances, never()).restoreAvailable(any(), any());
+    }
+
+    @Test
+    void rejectedWithdrawalRestoresAvailableBalanceAndWritesEvent() {
+        UUID withdrawalId = UUID.randomUUID();
+        UUID organizerId = UUID.randomUUID();
+        UUID processorId = UUID.randomUUID();
+        BigDecimal amount = new BigDecimal("50000.00");
+        when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(
+                new WithdrawalRepository.WithdrawalSnapshot(
+                        withdrawalId, organizerId, amount, "Bank", "123", "Owner", "PENDING")));
+        when(withdrawals.process(withdrawalId, processorId, "REJECTED", "Invalid account"))
+                .thenReturn(true);
+        when(withdrawals.findById(withdrawalId)).thenReturn(Optional.of(
+                WithdrawalResponse.builder().id(withdrawalId).status("REJECTED").build()));
+        when(users.email(organizerId)).thenReturn("organizer@example.test");
+
+        service.processWithdrawal(withdrawalId, processorId, "REJECTED", "Invalid account");
+
+        verify(balances).restoreAvailable(organizerId, amount);
+        verify(outbox).append(any(UUID.class), eq("withdrawal.processed"), eq(withdrawalId), any());
+    }
+
+    @Test
+    void alreadyProcessedWithdrawalDoesNotCreateAnotherEvent() {
+        UUID withdrawalId = UUID.randomUUID();
+        when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(
+                new WithdrawalRepository.WithdrawalSnapshot(
+                        withdrawalId, UUID.randomUUID(), BigDecimal.ONE,
+                        "Bank", "123", "Owner", "COMPLETED")));
+
+        assertThatThrownBy(() -> service.processWithdrawal(
+                withdrawalId, UUID.randomUUID(), "COMPLETED", "again"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already processed");
+        verifyNoEventWritten();
+    }
+
+    private void verifyNoEventWritten() {
+        verify(outbox, never()).append(any(), any(), any(), any());
+        verifyNoUserLookup();
+    }
+
+    private void verifyNoUserLookup() {
+        verify(users, never()).email(any());
+    }
+}

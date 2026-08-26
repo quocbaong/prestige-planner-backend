@@ -9,6 +9,7 @@ psql -v ON_ERROR_STOP=1 \
   -v legacy_password="${LEGACY_DB_PASSWORD:-local-legacy-only}" \
   -v auth_password="${AUTH_DB_PASSWORD:-local-auth-only}" \
   -v user_password="${USER_DB_PASSWORD:-local-user-only}" \
+  -v notification_password="${NOTIFICATION_DB_PASSWORD:-local-notification-only}" \
   -v order_password="${ORDER_DB_PASSWORD:-local-order-only}" \
   -v event_password="${EVENT_DB_PASSWORD:-local-event-only}" <<'SQL'
 SELECT format('CREATE ROLE legacy_owner LOGIN PASSWORD %L', :'legacy_password') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'legacy_owner') \gexec
@@ -17,6 +18,8 @@ SELECT format('CREATE ROLE auth_owner LOGIN PASSWORD %L', :'auth_password') WHER
 SELECT format('ALTER ROLE auth_owner PASSWORD %L', :'auth_password') \gexec
 SELECT format('CREATE ROLE user_owner LOGIN PASSWORD %L', :'user_password') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'user_owner') \gexec
 SELECT format('ALTER ROLE user_owner PASSWORD %L', :'user_password') \gexec
+SELECT format('CREATE ROLE notification_owner LOGIN PASSWORD %L', :'notification_password') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'notification_owner') \gexec
+SELECT format('ALTER ROLE notification_owner PASSWORD %L', :'notification_password') \gexec
 SELECT format('CREATE ROLE order_owner LOGIN PASSWORD %L', :'order_password') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'order_owner') \gexec
 SELECT format('ALTER ROLE order_owner PASSWORD %L', :'order_password') \gexec
 SELECT format('CREATE ROLE event_owner LOGIN PASSWORD %L', :'event_password') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'event_owner') \gexec
@@ -26,8 +29,9 @@ SELECT 'CREATE DATABASE orderdb OWNER order_owner' WHERE NOT EXISTS (SELECT 1 FR
 SELECT 'CREATE DATABASE auth_db OWNER auth_owner' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'auth_db') \gexec
 SELECT 'CREATE DATABASE user_db OWNER user_owner' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'user_db') \gexec
 SELECT 'CREATE DATABASE event_db OWNER event_owner' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'event_db') \gexec
-REVOKE CONNECT ON DATABASE legacydb FROM PUBLIC; REVOKE CONNECT ON DATABASE orderdb FROM PUBLIC; REVOKE CONNECT ON DATABASE auth_db FROM PUBLIC; REVOKE CONNECT ON DATABASE user_db FROM PUBLIC; REVOKE CONNECT ON DATABASE event_db FROM PUBLIC;
-GRANT CONNECT ON DATABASE legacydb TO legacy_owner; GRANT CONNECT ON DATABASE orderdb TO order_owner; GRANT CONNECT ON DATABASE auth_db TO auth_owner; GRANT CONNECT ON DATABASE user_db TO user_owner; GRANT CONNECT ON DATABASE event_db TO event_owner;
+SELECT 'CREATE DATABASE notification_db OWNER notification_owner' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'notification_db') \gexec
+REVOKE CONNECT ON DATABASE legacydb FROM PUBLIC; REVOKE CONNECT ON DATABASE orderdb FROM PUBLIC; REVOKE CONNECT ON DATABASE auth_db FROM PUBLIC; REVOKE CONNECT ON DATABASE user_db FROM PUBLIC; REVOKE CONNECT ON DATABASE event_db FROM PUBLIC; REVOKE CONNECT ON DATABASE notification_db FROM PUBLIC;
+GRANT CONNECT ON DATABASE legacydb TO legacy_owner; GRANT CONNECT ON DATABASE orderdb TO order_owner; GRANT CONNECT ON DATABASE auth_db TO auth_owner; GRANT CONNECT ON DATABASE user_db TO user_owner; GRANT CONNECT ON DATABASE event_db TO event_owner; GRANT CONNECT ON DATABASE notification_db TO notification_owner;
 SQL
 psql -v ON_ERROR_STOP=1 -d auth_db <<'SQL'
 ALTER SCHEMA public OWNER TO auth_owner;
@@ -98,6 +102,11 @@ ALTER TABLE outbox_event OWNER TO order_owner;
 ALTER TABLE inbox_event OWNER TO order_owner;
 ALTER TABLE sample_order_side_effect OWNER TO order_owner;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO order_owner;
+SQL
+
+psql -v ON_ERROR_STOP=1 -d notification_db <<'SQL'
+ALTER SCHEMA public OWNER TO notification_owner;
+GRANT USAGE, CREATE ON SCHEMA public TO notification_owner;
 SQL
 
 echo 'PASS: legacydb, auth_db, user_db and orderdb are ready with isolated owners'

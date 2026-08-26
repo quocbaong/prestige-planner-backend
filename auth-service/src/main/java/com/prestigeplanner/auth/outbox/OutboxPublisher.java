@@ -13,31 +13,39 @@ class OutboxPublisher {
     private final JdbcTemplate jdbc;
     private final KafkaTemplate<String, String> kafka;
     private final String topic;
+    private final String notificationCommandsTopic;
 
     OutboxPublisher(
             JdbcTemplate jdbc,
             KafkaTemplate<String, String> kafka,
-            @Value("${prestigeplanner.auth.events-topic}") String topic) {
+            @Value("${prestigeplanner.auth.events-topic}") String topic,
+            @Value("${prestigeplanner.auth.notification-commands-topic:prestige.notification.commands.v1}") String notificationCommandsTopic) {
         this.jdbc = jdbc;
         this.kafka = kafka;
         this.topic = topic;
+        this.notificationCommandsTopic = notificationCommandsTopic;
     }
 
     @Scheduled(fixedDelayString = "${prestigeplanner.auth.outbox-delay-ms:1000}")
     void publish() {
         var events =
                 jdbc.query(
-                        "select event_id,aggregate_id,payload::text from auth_outbox where"
+                        "select event_id,event_type,aggregate_id,payload::text from auth_outbox where"
                                 + " published_at is null order by occurred_at limit 50",
                         (rs, n) ->
                                 new Object[] {
                                     rs.getObject(1, UUID.class),
-                                    rs.getObject(2, UUID.class),
-                                    rs.getString(3)
+                                    rs.getString(2),
+                                    rs.getObject(3, UUID.class),
+                                    rs.getString(4)
                                 });
         for (Object[] event : events) {
             try {
-                kafka.send(topic, event[1].toString(), event[2].toString()).get();
+                if ("auth.otp.requested".equals(event[1])) {
+                    kafka.send(notificationCommandsTopic, event[2].toString(), event[3].toString()).get();
+                } else {
+                    kafka.send(topic, event[2].toString(), event[3].toString()).get();
+                }
                 jdbc.update(
                         "update auth_outbox set published_at=now(),attempts=attempts+1 where"
                                 + " event_id=?",

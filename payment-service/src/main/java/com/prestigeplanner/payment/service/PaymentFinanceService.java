@@ -1,5 +1,8 @@
 package com.prestigeplanner.payment.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prestigeplanner.payment.client.UserDirectoryClient;
 import com.prestigeplanner.payment.dto.request.CreateWithdrawalRequest;
 import com.prestigeplanner.payment.dto.response.FinanceOverviewResponse;
 import com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse;
@@ -13,12 +16,15 @@ import com.prestigeplanner.payment.repository.OrganizerFinanceBalanceRepository;
 import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
 import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
 import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
+import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -34,19 +40,28 @@ public class PaymentFinanceService {
     private final OrganizerFinanceBalanceRepository balances;
     private final PaymentSettingsRepository settings;
     private final PaymentProviderService providers;
+    private final PaymentOutboxRepository outbox;
+    private final UserDirectoryClient users;
+    private final ObjectMapper json;
 
     public PaymentFinanceService(PaymentAuthorizationRepository authorizations,
                                  PaymentTransactionRepository transactions,
                                  WithdrawalRepository withdrawals,
-                                 OrganizerFinanceBalanceRepository balances,
-                                 PaymentSettingsRepository settings,
-                                 PaymentProviderService providers) {
+                                  OrganizerFinanceBalanceRepository balances,
+                                  PaymentSettingsRepository settings,
+                                  PaymentProviderService providers,
+                                  PaymentOutboxRepository outbox,
+                                  UserDirectoryClient users,
+                                  ObjectMapper json) {
         this.authorizations = authorizations;
         this.transactions = transactions;
         this.withdrawals = withdrawals;
         this.balances = balances;
         this.settings = settings;
         this.providers = providers;
+        this.outbox = outbox;
+        this.users = users;
+        this.json = json;
     }
 
     @Transactional
@@ -103,6 +118,51 @@ public class PaymentFinanceService {
     @Transactional(readOnly = true)
     public List<WithdrawalResponse> allWithdrawals() { return withdrawals.findAll(); }
 
+    @Transactional
+    public WithdrawalResponse processWithdrawal(UUID withdrawalId, UUID processorId, String requestedStatus,
+                                                String adminNote) {
+        String status = requestedStatus == null ? "" : requestedStatus.trim().toUpperCase();
+        if (!Set.of("COMPLETED", "REJECTED").contains(status)) {
+            throw new IllegalArgumentException("Withdrawal status must be COMPLETED or REJECTED");
+        }
+        var withdrawal = withdrawals.findSnapshotById(withdrawalId)
+                .orElseThrow(() -> new IllegalArgumentException("Withdrawal not found: " + withdrawalId));
+        if (!Set.of("PENDING", "PROCESSING").contains(withdrawal.status())) {
+            throw new IllegalStateException("Withdrawal was already processed: " + withdrawalId);
+        }
+        String organizerEmail = users.email(withdrawal.organizerId());
+        String note = adminNote == null ? "" : adminNote.trim();
+        if (!withdrawals.process(withdrawalId, processorId, status, note)) {
+            throw new IllegalStateException("Withdrawal was concurrently processed: " + withdrawalId);
+        }
+        if ("REJECTED".equals(status)) {
+            balances.restoreAvailable(withdrawal.organizerId(), withdrawal.amount());
+        }
+
+        UUID eventId = UUID.nameUUIDFromBytes(
+                ("withdrawal-processed:" + withdrawalId).getBytes(StandardCharsets.UTF_8));
+        Map<String, Object> payload = Map.of(
+                "eventId", eventId,
+                "eventType", "withdrawal.processed",
+                "schemaVersion", "v1",
+                "occurredAt", Instant.now().toString(),
+                "producer", "payment-service",
+                "correlationId", withdrawalId.toString(),
+                "aggregateId", withdrawalId,
+                "payload", Map.of(
+                        "requestId", withdrawalId,
+                        "organizerId", withdrawal.organizerId(),
+                        "organizerEmail", organizerEmail,
+                        "amount", withdrawal.amount(),
+                        "bankName", withdrawal.bankName(),
+                        "bankAccount", withdrawal.bankAccount(),
+                        "accountOwner", withdrawal.accountOwner(),
+                        "status", status,
+                        "adminNote", note));
+        outbox.append(eventId, "withdrawal.processed", withdrawalId, toJson(payload));
+        return withdrawals.findById(withdrawalId).orElseThrow();
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> metrics(UUID organizerId, String groupBy) {
         return Map.of("organizerId", organizerId, "groupBy", groupBy == null ? "month" : groupBy,
@@ -133,6 +193,14 @@ public class PaymentFinanceService {
             settings.save(key, value);
         });
         return paymentSettings();
+    }
+
+    private String toJson(Object value) {
+        try {
+            return json.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Cannot serialize withdrawal event", e);
+        }
     }
 
 }

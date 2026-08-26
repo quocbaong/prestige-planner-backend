@@ -16,7 +16,6 @@ import com.prestigeplanner.auth.service.JwtKeyService;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.UUID;
@@ -33,7 +32,6 @@ class AuthRegistrationTest {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
         @SuppressWarnings("unchecked")
         ValueOperations<String, String> values = mock(ValueOperations.class);
-        JavaMailSender mail = mock(JavaMailSender.class);
         when(redis.opsForValue()).thenReturn(values);
         when(passwords.encode("password123")).thenReturn("bcrypt-hash");
 
@@ -46,11 +44,9 @@ class AuthRegistrationTest {
                         passwords,
                         jwt,
                         redis,
-                        mail,
                         new ObjectMapper(),
                         "http://127.0.0.1:1",
-                        604800,
-                        "no-reply@localhost");
+                        604800);
         service.register(
                 new RegisterRequest(
                         "Nguyễn An", "new@example.test", "password123", "ATTENDEE", null));
@@ -72,6 +68,11 @@ class AuthRegistrationTest {
                                         payload.contains("new@example.test")
                                                 && payload.contains("Nguyễn An")));
         verify(values).set(startsWith("otp:new@example.test"), matches("\\d{6}"), any());
-        verify(mail).send(any(org.springframework.mail.SimpleMailMessage.class));
+        verify(outbox)
+                .append(
+                        any(UUID.class),
+                        eq("auth.otp.requested"),
+                        any(UUID.class),
+                        argThat(payload -> payload.contains("new@example.test") && payload.contains("generation")));
     }
 }

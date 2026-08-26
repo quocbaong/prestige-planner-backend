@@ -12,7 +12,9 @@ import com.prestigeplanner.order.service.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -53,6 +55,7 @@ class OrderServicePostgresIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired RegistrationRepository store;
+    @MockBean KafkaTemplate<String, String> kafkaTemplate;
 
     @Test
     void flywayCreatesOnlyOrderOwnedSchemaFromEmptyDatabase() {
@@ -65,12 +68,12 @@ class OrderServicePostgresIntegrationTest {
                         """
                         select count(*) from information_schema.tables
                         where table_schema = 'public'
-                          and table_name in ('registrations','registration_items',
-                                             'migration_checkpoint','phase6_id_mapping')
+                        and table_name in ('registrations','registration_items',
+                                             'migration_checkpoint','phase6_id_mapping','outbox_event')
                         """,
                         Integer.class);
-        assertThat(history).isEqualTo(4);
-        assertThat(tables).isEqualTo(4);
+        assertThat(history).isEqualTo(5);
+        assertThat(tables).isEqualTo(5);
         assertThat(
                         jdbc.queryForObject(
                                 """

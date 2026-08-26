@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
+import java.util.List;
+import com.prestigeplanner.user.dto.response.NotificationRecipientResponse;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +33,11 @@ public class UserServiceImpl implements UserService {
     public UserResponse update(UUID id, UpdateProfileRequest request) {
         users.update(id, request);
         return find(id);
+    }
+
+    @Override
+    public List<NotificationRecipientResponse> notificationRecipients(String target) {
+        return users.notificationRecipients(target);
     }
 
     private static UserResponse toResponse(UserProfile profile) {

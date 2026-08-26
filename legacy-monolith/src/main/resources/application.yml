@@ -109,6 +109,11 @@ event:
   compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-phase5-compatibility-token}
   service-url: ${EVENT_SERVICE_INTERNAL_URL:http://localhost:8083}
 
+notification:
+  service-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+  internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-phase8-notification-token}
+  events-enabled: ${NOTIFICATION_EVENTS_ENABLED:false}
+
 payment:
   mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL:http://localhost:8080}
 

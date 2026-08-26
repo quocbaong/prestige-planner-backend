@@ -13,6 +13,7 @@ import org.apache.kafka.common.header.internals.RecordHeader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -25,7 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 @Component
-@ConditionalOnProperty(name = "prestigeplanner.sample-flow.enabled", havingValue = "true")
+@ConditionalOnProperty(name = "prestigeplanner.order.persistence-enabled", havingValue = "true")
 public class OutboxPublisher {
     private static final Logger log = LoggerFactory.getLogger(OutboxPublisher.class);
     private final JdbcTemplate jdbc;
@@ -33,6 +34,8 @@ public class OutboxPublisher {
     private final KafkaTemplate<String, String> kafka;
     private final Tracer tracer;
     private final Propagator propagator;
+    @Value("${prestigeplanner.order.notification-commands-topic:prestige.notification.commands.v1}")
+    private String notificationCommandsTopic;
 
     public OutboxPublisher(
             JdbcTemplate jdbc,
@@ -47,7 +50,7 @@ public class OutboxPublisher {
         this.propagator = propagator;
     }
 
-    @Scheduled(fixedDelayString = "${prestigeplanner.sample-flow.publisher-delay-ms:1000}")
+    @Scheduled(fixedDelayString = "${prestigeplanner.order.outbox-publisher-delay-ms:1000}")
     public void publishBatch() {
         List<OutboxRow> rows =
                 jdbc.query(
@@ -112,6 +115,17 @@ FROM outbox_event WHERE event_id = ?
                                         "correlationId",
                                         row.correlationId().getBytes(StandardCharsets.UTF_8)));
                 var result = kafka.send(record).get(10, TimeUnit.SECONDS);
+                if ("registration.confirmed".equals(row.eventType())) {
+                    ProducerRecord<String, String> notification = new ProducerRecord<>(
+                            notificationCommandsTopic, row.key(), envelope.toString());
+                    notification.headers().add(new RecordHeader(
+                            "eventId", row.eventId().toString().getBytes(StandardCharsets.UTF_8)));
+                    notification.headers().add(new RecordHeader(
+                            "eventType", row.eventType().getBytes(StandardCharsets.UTF_8)));
+                    notification.headers().add(new RecordHeader(
+                            "correlationId", row.correlationId().getBytes(StandardCharsets.UTF_8)));
+                    kafka.send(notification).get(10, TimeUnit.SECONDS);
+                }
                 if (markPublished) {
                     jdbc.update(
                             "UPDATE outbox_event SET published_at = now(), attempts = attempts + 1,"

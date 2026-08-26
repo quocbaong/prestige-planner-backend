@@ -20,9 +20,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.math.BigDecimal;
 import java.util.UUID;
 
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(PaymentFinanceController.class)
@@ -61,5 +64,32 @@ class PaymentAuthorizationContractTest {
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ORGANIZER"))
                                 .jwt(jwt -> jwt.claim("userId", UUID.randomUUID().toString()).claim("role", "ORGANIZER"))))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void onlyAdminCanProcessWithdrawal() throws Exception {
+        UUID withdrawalId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        when(finance.processWithdrawal(withdrawalId, adminId, "COMPLETED", "Transferred"))
+                .thenReturn(com.prestigeplanner.payment.dto.response.WithdrawalResponse.builder()
+                        .id(withdrawalId).status("COMPLETED").build());
+
+        mvc.perform(post("/api/v1/admin/finance/withdrawals/{id}/process", withdrawalId)
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"status\":\"COMPLETED\",\"adminNote\":\"Transferred\"}")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ORGANIZER"))
+                                .jwt(jwt -> jwt.claim("userId", UUID.randomUUID().toString())
+                                        .claim("role", "ORGANIZER"))))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(post("/api/v1/admin/finance/withdrawals/{id}/process", withdrawalId)
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"status\":\"COMPLETED\",\"adminNote\":\"Transferred\"}")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))
+                                .jwt(jwt -> jwt.claim("userId", adminId.toString())
+                                        .claim("role", "ADMIN"))))
+                .andExpect(status().isOk());
+
+        verify(finance).processWithdrawal(withdrawalId, adminId, "COMPLETED", "Transferred");
     }
 }
