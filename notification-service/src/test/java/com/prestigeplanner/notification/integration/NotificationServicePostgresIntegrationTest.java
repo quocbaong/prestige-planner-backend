@@ -1,9 +1,14 @@
 package com.prestigeplanner.notification.integration;
 
 import com.prestigeplanner.notification.NotificationServiceApplication;
+import com.prestigeplanner.notification.dto.InternalEventRequest;
+import com.prestigeplanner.notification.repository.InboxEventRepository;
+import com.prestigeplanner.notification.service.EmailDeliveryService;
+import com.prestigeplanner.notification.service.NotificationEventService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -45,6 +50,9 @@ class NotificationServicePostgresIntegrationTest {
     }
 
     @Autowired JdbcTemplate jdbc;
+    @Autowired InboxEventRepository inboxEvents;
+    @Autowired NotificationEventService events;
+    @MockBean EmailDeliveryService emails;
 
     @Test
     void flywayCreatesNotificationOwnedSchemaAndPreservesLegacyStatePayload() {
@@ -70,11 +78,9 @@ class NotificationServicePostgresIntegrationTest {
     @Test
     void inboxAndRuntimeUniqueKeysMakeRerunAndDuplicateDeliverySafe() {
         UUID eventId = UUID.randomUUID();
-        assertThat(jdbc.update("insert into notification_inbox(event_id,event_type,correlation_id) values(?,?,?) on conflict(event_id) do nothing",
-                eventId, "registration.confirmed", "corr")).isEqualTo(1);
-        assertThat(jdbc.update("insert into notification_inbox(event_id,event_type,correlation_id) values(?,?,?) on conflict(event_id) do nothing",
-                eventId, "registration.confirmed", "corr")).isEqualTo(0);
-        assertThat(jdbc.update("update notification_inbox set delivery_count=delivery_count+1 where event_id=?", eventId)).isEqualTo(1);
+        assertThat(inboxEvents.insertIfAbsent(eventId, "registration.confirmed", "corr")).isEqualTo(1);
+        assertThat(inboxEvents.insertIfAbsent(eventId, "registration.confirmed", "corr")).isEqualTo(0);
+        assertThat(inboxEvents.incrementDelivery(eventId)).isEqualTo(1);
         assertThat(jdbc.queryForObject("select delivery_count from notification_inbox where event_id=?", Integer.class, eventId)).isEqualTo(2);
 
         UUID userId = UUID.randomUUID();
@@ -90,5 +96,56 @@ class NotificationServicePostgresIntegrationTest {
         assertThatThrownBy(() -> jdbc.update("insert into email_deliveries(id,dedupe_key,to_address,subject,template,payload) values(?,?,?,?,?,cast(? as jsonb))",
                 UUID.randomUUID(), "registration-confirmed:" + eventId, "user@example.test", "Subject", "ticket-confirmation", "{}"))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void duplicateDeliveryThroughServiceCreatesOneSideEffectAndIncrementsDeliveryCount() {
+        UUID eventId = UUID.randomUUID();
+        UUID attendeeId = UUID.randomUUID();
+        UUID registrationId = UUID.randomUUID();
+        var request = InternalEventRequest.builder()
+                .eventId(eventId)
+                .eventType("registration.confirmed")
+                .payload(java.util.Map.of(
+                        "registrationId", registrationId.toString(),
+                        "attendee", java.util.Map.of(
+                                "id", attendeeId.toString(),
+                                "email", "attendee@example.test",
+                                "displayName", "Attendee"),
+                        "event", java.util.Map.of("title", "Launch event")))
+                .build();
+
+        events.accept(request);
+        events.accept(request);
+
+        assertThat(jdbc.queryForObject("select count(*) from notification_inbox where event_id=?", Integer.class, eventId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select delivery_count from notification_inbox where event_id=?", Integer.class, eventId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from notifications where source_event_id=?", Integer.class, eventId)).isEqualTo(1);
+        org.mockito.Mockito.verify(emails).queue(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void failedNotificationSideEffectRollsBackInboxAndNotificationRows() {
+        UUID eventId = UUID.randomUUID();
+        UUID attendeeId = UUID.randomUUID();
+        var request = InternalEventRequest.builder()
+                .eventId(eventId)
+                .eventType("registration.confirmed")
+                .payload(java.util.Map.of(
+                        "registrationId", UUID.randomUUID().toString(),
+                        "attendee", java.util.Map.of(
+                                "id", attendeeId.toString(),
+                                "email", "attendee@example.test",
+                                "displayName", "Attendee"),
+                        "event", java.util.Map.of("title", "Rollback event")))
+                .build();
+        org.mockito.Mockito.doThrow(new IllegalStateException("email queue failed"))
+                .when(emails).queue(org.mockito.ArgumentMatchers.any());
+
+        assertThatThrownBy(() -> events.accept(request))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("email queue failed");
+        assertThat(jdbc.queryForObject("select count(*) from notification_inbox where event_id=?", Integer.class, eventId)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from notifications where source_event_id=?", Integer.class, eventId)).isZero();
     }
 }

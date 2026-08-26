@@ -4,6 +4,10 @@ spring:
       on-profile: docker
   datasource:
     url: ${PAYMENT_DATABASE_URL:jdbc:postgresql://payment-postgres:5432/payment_db}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
   security:
     oauth2:
       resourceserver:

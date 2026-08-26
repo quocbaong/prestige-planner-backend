@@ -2,5 +2,9 @@ spring:
   config:
     activate:
       on-profile: docker
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
 server:
   port: 8082

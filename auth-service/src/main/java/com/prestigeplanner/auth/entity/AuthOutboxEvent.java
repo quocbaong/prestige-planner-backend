@@ -49,4 +49,10 @@ public class AuthOutboxEvent {
 
     @Column(name = "last_error")
     private String lastError;
+
+    @Column(name = "claimed_at")
+    private Instant claimedAt;
+
+    @Column(name = "claimed_by")
+    private String claimedBy;
 }

@@ -1,13 +1,13 @@
 package com.prestigeplanner.notification.service;
 
 import com.prestigeplanner.notification.dto.InternalEventRequest;
+import com.prestigeplanner.notification.repository.InboxEventRepository;
 import com.prestigeplanner.notification.repository.NotificationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.jdbc.core.JdbcTemplate;
 import com.prestigeplanner.notification.entity.NotificationEntity;
 import org.mockito.ArgumentCaptor;
 
@@ -20,7 +20,7 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class NotificationEventServiceIdempotencyTest {
-    @Mock JdbcTemplate jdbc;
+    @Mock InboxEventRepository inboxEvents;
     @Mock NotificationRepository notifications;
     @Mock EmailDeliveryService emails;
     @InjectMocks NotificationEventService service;
@@ -31,7 +31,7 @@ class NotificationEventServiceIdempotencyTest {
         UUID attendeeId = UUID.randomUUID();
         UUID organizerId = UUID.randomUUID();
         UUID registrationId = UUID.randomUUID();
-        when(jdbc.update(anyString(), any(), any(), any())).thenReturn(1, 0);
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1, 0);
         var request = InternalEventRequest.builder().eventId(eventId).eventType("registration.confirmed")
                 .payload(Map.of(
                         "registrationId", registrationId.toString(),
@@ -44,7 +44,7 @@ class NotificationEventServiceIdempotencyTest {
         service.accept(request);
         service.accept(request);
 
-        verify(jdbc).update(startsWith("update notification_inbox"), eq(eventId));
+        verify(inboxEvents).incrementDelivery(eventId);
         ArgumentCaptor<NotificationEntity> saved = ArgumentCaptor.forClass(NotificationEntity.class);
         verify(notifications, times(2)).save(saved.capture());
         org.assertj.core.api.Assertions.assertThat(saved.getAllValues()).extracting(NotificationEntity::getUserId)
@@ -57,7 +57,7 @@ class NotificationEventServiceIdempotencyTest {
     @Test
     void duplicateOtpEventQueuesOneEmailAndKeepsResendGenerationInKey() {
         UUID eventId = UUID.randomUUID();
-        when(jdbc.update(anyString(), any(), any(), any())).thenReturn(1, 0);
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1, 0);
         var request = InternalEventRequest.builder().eventId(eventId).eventType("auth.otp.requested")
                 .payload(Map.of("email", "User@Example.test", "otp", "123456", "otpType", "registration", "generation", "g-2", "title", "Verify", "subject", "Verify", "expiryMinutes", 5)).build();
 
@@ -71,7 +71,7 @@ class NotificationEventServiceIdempotencyTest {
     @Test
     void invitationUsesStableBusinessKeyAndNestedSnapshot() {
         UUID eventId = UUID.randomUUID();
-        when(jdbc.update(anyString(), any(), any(), any())).thenReturn(1);
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
         var request = InternalEventRequest.builder().eventId(eventId).eventType("invitation.created")
                 .payload(Map.of(
                         "invitationId", "invite-1",
@@ -93,7 +93,7 @@ class NotificationEventServiceIdempotencyTest {
     void duplicateWithdrawalEventFromPaymentQueuesOneResultEmail() {
         UUID eventId = UUID.randomUUID();
         UUID withdrawalId = UUID.randomUUID();
-        when(jdbc.update(anyString(), any(), any(), any())).thenReturn(1, 0);
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1, 0);
         var request = InternalEventRequest.builder().eventId(eventId).eventType("withdrawal.processed")
                 .payload(Map.of(
                         "requestId", withdrawalId.toString(),

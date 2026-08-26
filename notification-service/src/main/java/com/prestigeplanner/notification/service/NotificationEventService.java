@@ -7,10 +7,9 @@ import com.prestigeplanner.notification.dto.EmailRequest;
 import com.prestigeplanner.notification.dto.InternalEventRequest;
 import com.prestigeplanner.notification.dto.email.*;
 import com.prestigeplanner.notification.entity.NotificationEntity;
+import com.prestigeplanner.notification.repository.InboxEventRepository;
 import com.prestigeplanner.notification.repository.NotificationRepository;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,20 +20,14 @@ import java.util.*;
 @Slf4j
 @Service
 public class NotificationEventService {
-    private final JdbcTemplate jdbc;
+    private final InboxEventRepository inboxEvents;
     private final NotificationRepository notifications;
     private final EmailDeliveryService emails;
     private final ObjectMapper objectMapper;
 
-    @Autowired
-    public NotificationEventService(JdbcTemplate jdbc, NotificationRepository notifications,
+    public NotificationEventService(InboxEventRepository inboxEvents, NotificationRepository notifications,
                                     EmailDeliveryService emails, ObjectMapper objectMapper) {
-        this.jdbc = jdbc; this.notifications = notifications; this.emails = emails; this.objectMapper = objectMapper;
-    }
-
-    /** Compatibility constructor for direct callers and older unit fixtures. */
-    public NotificationEventService(JdbcTemplate jdbc, NotificationRepository notifications, EmailDeliveryService emails) {
-        this(jdbc, notifications, emails, new ObjectMapper().registerModule(new JavaTimeModule()));
+        this.inboxEvents = inboxEvents; this.notifications = notifications; this.emails = emails; this.objectMapper = objectMapper;
     }
 
     @Transactional
@@ -42,10 +35,9 @@ public class NotificationEventService {
         if (request.getEventId() == null || request.getEventType() == null)
             throw new IllegalArgumentException("eventId and eventType are required");
         String correlation = request.getCorrelationId() == null ? request.getEventId().toString() : request.getCorrelationId();
-        int inserted = jdbc.update("insert into notification_inbox(event_id,event_type,correlation_id) values (?,?,?) on conflict(event_id) do nothing",
-                request.getEventId(), request.getEventType(), correlation);
+        int inserted = inboxEvents.insertIfAbsent(request.getEventId(), request.getEventType(), correlation);
         if (inserted == 0) {
-            jdbc.update("update notification_inbox set delivery_count=delivery_count+1 where event_id=?", request.getEventId());
+            inboxEvents.incrementDelivery(request.getEventId());
             log.info("duplicate notification event ignored eventId={}", request.getEventId());
             return;
         }

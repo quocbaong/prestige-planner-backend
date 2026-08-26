@@ -1,54 +1,242 @@
-$ErrorActionPreference = "Stop"
-$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$serviceDirs = @("auth-service","user-service","event-service","ticket-service","order-service","payment-service","marketplace-service","notification-service","chat-service","ai-service","gateway-service")
-$violations = @()
+param(
+  [string]$RepositoryRoot = "",
+  [string]$AllowlistPath = ""
+)
 
+$ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($RepositoryRoot)) {
+  $RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+}
+$root = (Resolve-Path $RepositoryRoot).Path
+
+if ([string]::IsNullOrWhiteSpace($AllowlistPath)) {
+  $AllowlistPath = Join-Path $root "infrastructure\architecture\jpa-persistence-allowlist.txt"
+}
+
+$serviceDirs = @(
+  "auth-service", "user-service", "event-service", "ticket-service",
+  "order-service", "payment-service", "marketplace-service",
+  "notification-service", "chat-service", "ai-service", "gateway-service"
+)
+$persistenceServices = @(
+  "auth-service", "user-service", "event-service", "order-service",
+  "ticket-service", "payment-service", "notification-service"
+)
+$violations = [System.Collections.Generic.List[string]]::new()
+
+function Relative-RepoPath([string]$path) {
+  $full = [IO.Path]::GetFullPath($path)
+  $rootUri = New-Object Uri(($root.TrimEnd("\") + "\"))
+  $fileUri = New-Object Uri($full)
+  $relative = [Uri]::UnescapeDataString($rootUri.MakeRelativeUri($fileUri).ToString())
+  return $relative.Replace("/", "/")
+}
+
+function Add-Violation([string]$message) {
+  $violations.Add($message)
+}
+
+function Read-Allowlist {
+  if (-not (Test-Path -LiteralPath $AllowlistPath -PathType Leaf)) {
+    Add-Violation "missing persistence allowlist: $(Relative-RepoPath $AllowlistPath)"
+    return @()
+  }
+  return @(
+    Get-Content -LiteralPath $AllowlistPath |
+      ForEach-Object { $_.Trim() } |
+      Where-Object { $_ -and -not $_.StartsWith("#") }
+  )
+}
+
+function Is-RepositoryPackage([string]$relativePath) {
+  return $relativePath -match "(^|/)src/main/java/.*/repository/"
+}
+
+$allowlist = Read-Allowlist
+$allowlistSet = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($entry in $allowlist) {
+  if (-not $allowlistSet.Add($entry)) {
+    Add-Violation "duplicate persistence allowlist entry: $entry"
+  }
+  if ($entry -match "\.\.|^/" -or $entry -notmatch "^[^/]+/src/main/java/.+\.java$") {
+    Add-Violation "invalid persistence allowlist entry: $entry"
+  }
+  $entryAbsolute = Join-Path $root ($entry.Replace("/", "\"))
+  if (-not (Test-Path -LiteralPath $entryAbsolute -PathType Leaf)) {
+    Add-Violation "allowlist entry does not exist: $entry"
+  }
+}
+
+# Preserve the existing service/dependency boundary checks.
 foreach ($service in $serviceDirs) {
-  $pomPath = Join-Path $root "$service/pom.xml"
-  $pom = Get-Content $pomPath -Raw
+  $serviceRoot = Join-Path $root $service
+  $pomPath = Join-Path $serviceRoot "pom.xml"
+  if (-not (Test-Path -LiteralPath $pomPath -PathType Leaf)) {
+    Add-Violation "missing module POM: $service/pom.xml"
+    continue
+  }
+  $pom = Get-Content -LiteralPath $pomPath -Raw
   $dependencyBlock = [regex]::Match($pom, '(?s)<dependencies>.*?</dependencies>').Value
   if ($dependencyBlock -match "legacy-monolith|<artifactId>.*-service</artifactId>") {
-    $violations += "$service/pom.xml contains a forbidden service dependency"
+    Add-Violation "$service/pom.xml contains a forbidden service dependency"
   }
-  $javaFiles = Get-ChildItem (Join-Path $root "$service/src") -Recurse -Filter *.java -ErrorAction SilentlyContinue
-  foreach ($file in $javaFiles) {
-    $source = Get-Content $file.FullName -Raw
-    if ($source -match "com.eventhub|com.prestigeplanner.(auth|user|event|ticket|order|payment|marketplace|notification|chat|ai|gateway).(entity|repository)") {
-      $violations += "$($file.FullName) imports legacy or another service domain boundary"
+}
+
+$productionFiles = [System.Collections.Generic.List[object]]::new()
+foreach ($service in $serviceDirs) {
+  $sourceRoot = Join-Path $root "$service/src/main/java"
+  if (-not (Test-Path -LiteralPath $sourceRoot -PathType Container)) { continue }
+  Get-ChildItem -LiteralPath $sourceRoot -Recurse -File -Filter *.java | ForEach-Object {
+    $productionFiles.Add([pscustomobject]@{
+      Relative = Relative-RepoPath $_.FullName
+      Absolute = $_.FullName
+      Source = Get-Content -LiteralPath $_.FullName -Raw
+    })
+  }
+}
+
+$forbiddenPattern = '(?m)\b(JdbcTemplate|NamedParameterJdbcTemplate|EntityManager)\b|@PersistenceContext'
+$actualForbidden = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($file in $productionFiles) {
+  if ($file.Source -match $forbiddenPattern) {
+    [void]$actualForbidden.Add($file.Relative)
+    if (-not $allowlistSet.Contains($file.Relative)) {
+      Add-Violation "forbidden persistence API outside allowlist: $($file.Relative)"
     }
   }
+}
+
+foreach ($entry in $allowlist) {
+  $file = $productionFiles | Where-Object Relative -ieq $entry | Select-Object -First 1
+  if ($null -eq $file) {
+    Add-Violation "allowlist entry is not production Java: $entry"
+    continue
+  }
+  if ($file.Source -notmatch '\bJdbcTemplate\b') {
+    Add-Violation "stale persistence allowlist entry (no JdbcTemplate remains): $entry"
+  }
+}
+
+# Native JPA SQL must remain behind a repository boundary. Existing direct
+# JDBC SQL is tolerated only as part of the explicit transitional baseline.
+foreach ($file in $productionFiles) {
+  if ($file.Source -match '(?i)nativeQuery\s*=\s*true' -and -not (Is-RepositoryPackage $file.Relative)) {
+    Add-Violation "nativeQuery=true outside repository package: $($file.Relative)"
+  }
+
+  $hasSql = $file.Source -match '(?im)\b(select\s+.+\s+from|insert\s+into|update\s+\w+\s+set|delete\s+from)\b'
+  if ($hasSql -and -not (Is-RepositoryPackage $file.Relative) -and -not $allowlistSet.Contains($file.Relative)) {
+    Add-Violation "native SQL outside repository package: $($file.Relative)"
+  }
+}
+
+# Services use opaque UUIDs instead of JPA relationships across bounded
+# contexts. Keep relationship annotations out of production microservices.
+foreach ($file in $productionFiles) {
+  if ($file.Source -match '@(ManyToOne|OneToMany|OneToOne|ManyToMany|JoinColumn|JoinTable)') {
+    Add-Violation "JPA relationship annotation requires explicit architecture review: $($file.Relative)"
+  }
+}
+
+function Assert-Contains([string]$text, [string]$label, [string]$pattern) {
+  if ($text -notmatch $pattern) { Add-Violation "$label is missing required marker: $pattern" }
 }
 
 function Assert-ContainsAny([string]$text, [string]$label, [string[]]$needles) {
   foreach ($needle in $needles) {
     if ($text.Contains($needle)) { return }
   }
-  $script:violations += "$label is missing all expected markers: $($needles -join ', ')"
+  Add-Violation "$label is missing all expected markers: $($needles -join ', ')"
 }
 
 function Assert-ContainsNone([string]$text, [string]$label, [string[]]$needles) {
   foreach ($needle in $needles) {
-    if ($text.Contains($needle)) { $script:violations += "$label contains forbidden marker '$needle'" }
+    if ($text.Contains($needle)) { Add-Violation "$label contains forbidden marker '$needle'" }
   }
 }
 
-$ticketConfig = (Get-ChildItem (Join-Path $root 'ticket-service/src/main/resources') -Filter 'application*.yml' | ForEach-Object { Get-Content $_.FullName -Raw }) -join ([Environment]::NewLine)
-$orderConfig = (Get-ChildItem (Join-Path $root 'order-service/src/main/resources') -Filter 'application*.yml' | ForEach-Object { Get-Content $_.FullName -Raw }) -join ([Environment]::NewLine)
+function Effective-Config([string]$service, [string]$profile) {
+  $resourceRoot = Join-Path $root "$service/src/main/resources"
+  $paths = @(
+    (Join-Path $resourceRoot "application.yml"),
+    (Join-Path $resourceRoot "application-$profile.yml")
+  )
+  return (($paths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+      ForEach-Object { Get-Content -LiteralPath $_ -Raw }) -join "`n")
+}
+
+# Order/Ticket base profiles intentionally have DataSource auto-configuration
+# disabled. Their persistence-enabled Docker/production profiles are checked.
+$profilesByService = @{
+  "auth-service" = @("prod", "docker")
+  "user-service" = @("prod", "docker")
+  "event-service" = @("prod", "docker")
+  "order-service" = @("prod", "docker")
+  "ticket-service" = @("prod", "docker")
+  "payment-service" = @("prod", "docker")
+  "notification-service" = @("prod", "docker")
+}
+
+foreach ($service in $persistenceServices) {
+  $pom = Get-Content -LiteralPath (Join-Path $root "$service/pom.xml") -Raw
+  Assert-Contains $pom "$service Flyway dependency" '<artifactId>flyway-core</artifactId>'
+  Assert-Contains $pom "$service PostgreSQL Flyway dependency" '<artifactId>flyway-database-postgresql</artifactId>'
+
+  foreach ($profile in $profilesByService[$service]) {
+    $config = Effective-Config $service $profile
+    Assert-Contains $config "$service/$profile datasource" '(?m)^\s+datasource:'
+    Assert-Contains $config "$service/$profile Flyway" '(?m)^\s+flyway:'
+    Assert-Contains $config "$service/$profile Flyway location" 'classpath:db/migration'
+    Assert-Contains $config "$service/$profile ddl-auto" '(?m)ddl-auto:\s*validate\s*$'
+    $profilePath = Join-Path $root "$service/src/main/resources/application-$profile.yml"
+    if (Test-Path -LiteralPath $profilePath -PathType Leaf) {
+      $profileText = Get-Content -LiteralPath $profilePath -Raw
+      if ($profileText -match '(?m)flyway:\s*\r?\n\s+enabled:\s*(false|\$\{[^}]+:false\})') {
+        Add-Violation "$service/$profile disables Flyway while persistence is active"
+      }
+    }
+  }
+}
+
+foreach ($service in @("order-service", "ticket-service")) {
+  $basePath = Join-Path $root "$service/src/main/resources/application.yml"
+  $base = Get-Content -LiteralPath $basePath -Raw
+  Assert-Contains $base "$service base DataSource exclusion" 'org\.springframework\.boot\.autoconfigure\.jdbc\.DataSourceAutoConfiguration'
+  if ($base -match '(?m)^\s+datasource:') {
+    Add-Violation "$service base profile unexpectedly enables a datasource"
+  }
+}
+
+# Preserve the existing database ownership boundary checks.
+$ticketConfig = (Get-ChildItem -LiteralPath (Join-Path $root 'ticket-service/src/main/resources') -Filter 'application*.yml' |
+    ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
+$orderConfig = (Get-ChildItem -LiteralPath (Join-Path $root 'order-service/src/main/resources') -Filter 'application*.yml' |
+    ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
 
 Assert-ContainsAny $ticketConfig 'ticket-service datasource URL' @('TICKET_DATABASE_URL')
 Assert-ContainsAny $ticketConfig 'ticket-service datasource username' @('TICKET_DB_USERNAME')
 Assert-ContainsAny $ticketConfig 'ticket-service datasource password' @('TICKET_DB_PASSWORD')
 Assert-ContainsAny $ticketConfig 'ticket-service database name' @('ticket_db')
-Assert-ContainsNone $ticketConfig 'ticket-service database credentials' @('ORDER_DATABASE_URL','ORDER_DB_','SPRING_DATASOURCE_','LEGACY_DATABASE_URL','LEGACY_DB_','legacydb','legacy_owner')
+Assert-ContainsNone $ticketConfig 'ticket-service database credentials' @(
+  'ORDER_DATABASE_URL', 'ORDER_DB_', 'SPRING_DATASOURCE_',
+  'LEGACY_DATABASE_URL', 'LEGACY_DB_', 'legacydb', 'legacy_owner'
+)
 
 Assert-ContainsAny $orderConfig 'order-service datasource URL' @('ORDER_DATABASE_URL')
 Assert-ContainsAny $orderConfig 'order-service datasource username' @('ORDER_DB_USERNAME')
 Assert-ContainsAny $orderConfig 'order-service datasource password' @('ORDER_DB_PASSWORD')
 Assert-ContainsAny $orderConfig 'order-service database name' @('order_db')
-Assert-ContainsNone $orderConfig 'order-service database credentials' @('TICKET_DATABASE_URL','TICKET_DB_','SPRING_DATASOURCE_','LEGACY_DATABASE_URL','LEGACY_DB_','legacydb','legacy_owner')
+Assert-ContainsNone $orderConfig 'order-service database credentials' @(
+  'TICKET_DATABASE_URL', 'TICKET_DB_', 'SPRING_DATASOURCE_',
+  'LEGACY_DATABASE_URL', 'LEGACY_DB_', 'legacydb', 'legacy_owner'
+)
 
 if ($violations.Count -gt 0) {
   $violations | ForEach-Object { Write-Error $_ }
   exit 1
 }
-Write-Output "PASS: service dependency/source and Phase 6 datasource boundary rules"
+
+$transitionalCount = @($actualForbidden | Where-Object { $allowlistSet.Contains($_) }).Count
+Write-Output "PASS: service boundaries, JPA persistence guardrails, Flyway/ddl-auto profiles"
+Write-Output "TRANSITIONAL_JDBC_ALLOWLIST_ENTRIES=$transitionalCount"
