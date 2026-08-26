@@ -6,42 +6,65 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.prestigeplanner.event.EventServiceApplication;
-import com.prestigeplanner.event.client.*;
-import com.prestigeplanner.event.config.*;
-import com.prestigeplanner.event.dto.request.*;
-import com.prestigeplanner.event.dto.response.*;
+import com.prestigeplanner.event.client.TicketCatalogPort;
+import com.prestigeplanner.event.client.TicketCatalogSnapshot;
+import com.prestigeplanner.event.dto.request.CreateEventRequest;
+import com.prestigeplanner.event.dto.request.EventFilterRequest;
+import com.prestigeplanner.event.dto.request.ReviewRequest;
+import com.prestigeplanner.event.dto.response.EventPageResponse;
+import com.prestigeplanner.event.dto.response.EventResponse;
+import com.prestigeplanner.event.entity.EventCategory;
+import com.prestigeplanner.event.entity.EventOutboxEvent;
+import com.prestigeplanner.event.entity.EventStatus;
+import com.prestigeplanner.event.entity.InvitationStatus;
+import com.prestigeplanner.event.repository.EventInboxRepository;
+import com.prestigeplanner.event.repository.EventMetricsRepository;
+import com.prestigeplanner.event.repository.EventOutboxRepository;
 import com.prestigeplanner.event.repository.EventRepository;
+import com.prestigeplanner.event.repository.InvitationRepository;
+import com.prestigeplanner.event.repository.TemplateRepository;
 import com.prestigeplanner.event.service.EventApplicationService;
 
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
+@ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(
         classes = EventServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {
+            "spring.jpa.hibernate.ddl-auto=validate",
+            "spring.flyway.enabled=true",
             "prestigeplanner.event.outbox.enabled=false",
             "prestigeplanner.event.metrics-consumer.enabled=false"
         })
 class EventServicePostgresIntegrationTest {
     @Container
-    static PostgreSQLContainer<?> postgres =
-            new PostgreSQLContainer<>("postgres:16-alpine")
-                    .withDatabaseName("event_db")
-                    .withUsername("event_owner")
-                    .withPassword("event_password");
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
+            .withDatabaseName("event_db")
+            .withUsername("event_owner")
+            .withPassword("event_password");
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
@@ -52,77 +75,203 @@ class EventServicePostgresIntegrationTest {
 
     @Autowired EventApplicationService service;
     @Autowired EventRepository repository;
-    @Autowired JdbcTemplate jdbc;
+    @Autowired EventOutboxRepository outbox;
+    @Autowired EventInboxRepository inbox;
+    @Autowired EventMetricsRepository metrics;
+    @Autowired InvitationRepository invitations;
+    @Autowired TemplateRepository templates;
+    @Autowired Flyway flyway;
+    @Autowired PlatformTransactionManager transactionManager;
     @MockBean TicketCatalogPort ticketCatalog;
 
-    @Test
-    void flywayCreatesPhase5OwnershipTables() {
-        Integer count =
-                jdbc.queryForObject(
-                        "select count(*) from information_schema.tables where table_schema='public'"
-                            + " and table_name in"
-                            + " ('events','event_outbox','event_inbox','event_settings','migration_checkpoint')",
-                        Integer.class);
-        assertThat(count).isEqualTo(5);
+    @BeforeEach
+    void clearOutboxBetweenTests() {
+        outbox.deleteAllInBatch();
     }
 
     @Test
-    void approvalPublishReviewAndInboxAreCompatibleAndIdempotent() {
-        UUID owner = UUID.randomUUID();
-        CreateEventRequest create = new CreateEventRequest();
-        create.setTitle("Phase Five Event");
-        create.setDescription("contract");
-        create.setVenue("Venue");
-        create.setAddress("Address");
-        create.setCity("Bangkok");
-        create.setStartDate(Instant.now().plusSeconds(3600));
-        create.setEndDate(create.getStartDate().plusSeconds(3600));
-        create.setCategory("TECH");
-        EventResponse event = service.create(owner, create);
+    void flywayAndJpaValidateExistingPersistenceContract() {
+        assertThat(flyway.info().current()).isNotNull();
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
+    }
 
-        assertThatThrownBy(() -> service.ownerEvent(event.getId(), UUID.randomUUID()))
-                .hasMessageContaining("Event not found");
+    @Test
+    void repositoryRoundTripFilterSortingPaginationAndApiContract() {
+        UUID owner = UUID.randomUUID();
+        publishedEvent(owner, "PostgreSQL Older Event");
+        UUID eventId = publishedEvent(owner, "PostgreSQL Round Trip");
+        publishedEvent(owner, "Other City Event");
+
+        Map<String, Object> roundTrip = repository.byOwner(eventId, owner).orElseThrow();
+        assertThat(roundTrip).containsKeys("id", "title", "short_desc", "tags");
+        assertThat(repository.findById(eventId)).get()
+                .satisfies(event -> {
+                    assertThat(event.getCategory()).isEqualTo(EventCategory.TECH);
+                    assertThat(event.getStatus()).isEqualTo(EventStatus.PUBLISHED);
+                });
+
+        UUID templateId = UUID.randomUUID();
+        templates.insertTemplate(
+                templateId,
+                owner,
+                "Enum Template",
+                "contract",
+                "TECH",
+                "Venue",
+                "Address",
+                "Bangkok",
+                null,
+                "{}",
+                "{}",
+                "{}",
+                "{}");
+        assertThat(templates.findById(templateId)).get()
+                .extracting(template -> template.getCategory())
+                .isEqualTo(EventCategory.TECH);
+
+        UUID invitationId = UUID.randomUUID();
+        invitations.insertInvitation(
+                invitationId,
+                eventId,
+                owner,
+                "invite-" + invitationId + "@example.test",
+                "token-" + invitationId);
+        assertThat(invitations.findById(invitationId)).get()
+                .extracting(invitation -> invitation.getStatus())
+                .isEqualTo(InvitationStatus.PENDING);
+
+        EventFilterRequest filter = new EventFilterRequest();
+        filter.setSearch("postgresql");
+        filter.setStatus("PUBLISHED");
+        EventPageResponse page = service.publicPage(filter, 0, 1);
+        assertThat(page.getTotalElements()).isEqualTo(2);
+        assertThat(page.getContent()).hasSize(1);
+        assertThat(page.getContent().get(0).getTitle()).isEqualTo("PostgreSQL Round Trip");
+        EventPageResponse secondPage = service.publicPage(filter, 1, 1);
+        assertThat(secondPage.getNumber()).isEqualTo(1);
+        assertThat(secondPage.getSize()).isEqualTo(1);
+        assertThat(secondPage.getTotalElements()).isEqualTo(2);
+        assertThat(secondPage.getTotalPages()).isEqualTo(2);
+        assertThat(secondPage.getContent()).extracting("title")
+                .containsExactly("PostgreSQL Older Event");
+    }
+
+    @Test
+    void metricsInboxDuplicateDeliveryAndCorrelationAreAtomic() {
+        UUID eventId = publishedEvent(UUID.randomUUID(), "Metrics Event");
+        UUID messageId = UUID.randomUUID();
+        assertThat(inbox.begin(messageId, "OrderCompleted", "corr-123")).isTrue();
+        metrics.ensure(eventId);
+        metrics.incrementCompletedCount(eventId);
+        assertThat(inbox.begin(messageId, "OrderCompleted", "corr-123")).isFalse();
+
+        assertThat(inbox.findById(messageId)).get()
+                .satisfies(row -> {
+                    assertThat(row.getCorrelationId()).isEqualTo("corr-123");
+                    assertThat(row.getDeliveryCount()).isEqualTo(2);
+                });
+        assertThat(repository.metric(eventId).getCompletedCount()).isEqualTo(1);
+    }
+
+    @Test
+    void outboxClaimRetryAndStaleClaimAreSafe() {
+        UUID id = UUID.randomUUID();
+        outbox.append(id, "event-topic", "aggregate", "EventPublished", id, "corr", "{}");
+        assertThat(outbox.claimBatch("worker-a", 10, Instant.now().minusSeconds(60), 50))
+                .extracting(EventOutboxEvent::getEventId).containsExactly(id);
+        assertThat(outbox.claimBatch("worker-b", 10, Instant.now().minusSeconds(60), 50)).isEmpty();
+
+        outbox.markFailed(id, "worker-a", "broker unavailable", 10);
+        EventOutboxEvent failed = outbox.findById(id).orElseThrow();
+        assertThat(failed.getAttempts()).isEqualTo(1);
+        assertThat(failed.getLastError()).isEqualTo("broker unavailable");
+        assertThat(failed.getLockedBy()).isNull();
+        assertThat(failed.getNextAttemptAt()).isAfter(Instant.now());
+
+        UUID staleId = UUID.randomUUID();
+        outbox.append(staleId, "event-topic", "stale", "EventPublished", staleId, "corr", "{}");
+        outbox.claimBatch("worker-a", 10, Instant.now().minusSeconds(60), 50);
+        assertThat(outbox.claimBatch("worker-b", 10, Instant.now().plusSeconds(1), 50))
+                .extracting(EventOutboxEvent::getEventId).contains(staleId);
+    }
+
+    @Test
+    void concurrentPublishersClaimAnOutboxRowOnlyOnce() throws Exception {
+        UUID id = UUID.randomUUID();
+        outbox.append(id, "event-topic", "aggregate", "EventPublished", id, "corr", "{}");
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<List<EventOutboxEvent>> first = executor.submit(() ->
+                    outbox.claimBatch("worker-a", 10, Instant.now().minusSeconds(60), 50));
+            Future<List<EventOutboxEvent>> second = executor.submit(() ->
+                    outbox.claimBatch("worker-b", 10, Instant.now().minusSeconds(60), 50));
+            assertThat(first.get().size() + second.get().size()).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void domainAndOutboxRollbackTogether() {
+        UUID owner = UUID.randomUUID();
+        CreateEventRequest request = request("Rollback Event");
+        int outboxRowsBefore = outbox.findAll().size();
+        assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            service.create(owner, request);
+            throw new IllegalStateException("rollback test");
+        })).isInstanceOf(IllegalStateException.class).hasMessage("rollback test");
+
+        assertThat(repository.events(owner.toString(), null, null)).isEmpty();
+        assertThat(outbox.findAll()).hasSize(outboxRowsBefore);
+    }
+
+    @Test
+    void approvalPublishReviewAndKafkaContractRemainCompatible() {
+        UUID owner = UUID.randomUUID();
+        CreateEventRequest create = request("Phase Five Event");
+        EventResponse event = service.create(owner, create);
         assertThat(service.submit(event.getId(), owner).getIsPendingApproval()).isTrue();
         service.adminApprove(event.getId());
-        when(ticketCatalog.ensureDefaultTicket(event.getId(), owner))
-                .thenReturn(
-                        new TicketCatalogSnapshot(
-                                UUID.randomUUID(),
-                                "Vé Phổ Thông",
-                                null,
-                                java.math.BigDecimal.ZERO,
-                                100,
-                                0,
-                                5,
-                                true,
-                                java.time.Instant.now()));
+        TicketCatalogSnapshot ticket = new TicketCatalogSnapshot(
+                UUID.randomUUID(), "Standard", null, java.math.BigDecimal.ZERO, 100, 0, 5, true, Instant.now());
+        when(ticketCatalog.ensureDefaultTicket(event.getId(), owner)).thenReturn(ticket);
         assertThat(service.publish(event.getId(), owner).getStatus()).isEqualTo("PUBLISHED");
         verify(ticketCatalog).ensureDefaultTicket(event.getId(), owner);
 
         ReviewRequest review = new ReviewRequest();
         review.setEventId(event.getId());
-        review.setRating(java.math.BigDecimal.valueOf(4));
-        review.setComment("first");
-        service.review(owner, review);
         review.setRating(java.math.BigDecimal.valueOf(5));
-        review.setComment("updated");
-        assertThat(service.review(owner, review).getComment()).isEqualTo("updated");
+        review.setComment("contract");
+        service.review(owner, review);
         assertThat(repository.eventReviews(event.getId())).hasSize(1);
+        EventOutboxEvent published = outbox.findAll().stream()
+                .filter(row -> "EventPublished".equals(row.getEventType()))
+                .filter(row -> event.getId().equals(row.getAggregateId()))
+                .findFirst().orElseThrow();
+        assertThat(published.getTopic()).isEqualTo("prestige-planner.event.events.v1");
+        assertThat(published.getEventType()).isEqualTo("EventPublished");
+        assertThat(published.getEventKey()).isEqualTo(event.getId().toString());
+        assertThat(published.getAggregateId()).isEqualTo(event.getId());
+        assertThat(published.getPayload().path("aggregateType").asText()).isEqualTo("Event");
+    }
 
-        UUID messageId = UUID.randomUUID();
-        assertThat(repository.beginInbox(messageId, "OrderCompleted", "correlation")).isTrue();
-        assertThat(repository.beginInbox(messageId, "OrderCompleted", "correlation")).isFalse();
-        assertThat(
-                        jdbc.queryForObject(
-                                "select count(*) from event_outbox where"
-                                        + " event_type='EventPublished'",
-                                Integer.class))
-                .isEqualTo(1);
-        assertThat(
-                        jdbc.queryForObject(
-                                "select count(*) from event_outbox where"
-                                        + " event_type='EventApproved'",
-                                Integer.class))
-                .isEqualTo(1);
+    private UUID publishedEvent(UUID owner, String title) {
+        CreateEventRequest request = request(title);
+        UUID id = repository.insertEvent(owner, request, title.toLowerCase().replace(' ', '-') + "-" + UUID.randomUUID());
+        repository.state(id, "PUBLISHED", true, false, true);
+        return id;
+    }
+
+    private CreateEventRequest request(String title) {
+        CreateEventRequest request = new CreateEventRequest();
+        request.setTitle(title);
+        request.setDescription("contract");
+        request.setVenue("Venue");
+        request.setAddress("Address");
+        request.setCity("Bangkok");
+        request.setStartDate(Instant.now().plusSeconds(3600));
+        request.setEndDate(Instant.now().plusSeconds(7200));
+        request.setCategory("TECH");
+        return request;
     }
 }

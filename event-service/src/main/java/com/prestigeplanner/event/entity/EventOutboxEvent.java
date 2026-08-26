@@ -34,6 +34,9 @@ public class EventOutboxEvent {
     @Column(name = "event_key")
     private String eventKey;
 
+    @Column(name = "aggregate_id")
+    private UUID aggregateId;
+
     @Column(name = "event_type")
     private String eventType;
 
@@ -55,4 +58,19 @@ public class EventOutboxEvent {
 
     @Column(name = "last_error")
     private String lastError;
+
+    @Column(name = "locked_at")
+    private Instant lockedAt;
+
+    @Column(name = "locked_by")
+    private String lockedBy;
+
+    @Column(name = "next_attempt_at")
+    private Instant nextAttemptAt;
+
+    @Column(name = "dead_lettered_at")
+    private Instant deadLetteredAt;
+
+    @Column(name = "dead_letter_reason")
+    private String deadLetterReason;
 }

@@ -2,9 +2,8 @@ package com.prestigeplanner.event.kafka.consumer;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.prestigeplanner.event.dto.request.*;
-import com.prestigeplanner.event.dto.response.*;
-import com.prestigeplanner.event.repository.EventRepository;
+import com.prestigeplanner.event.repository.EventInboxRepository;
+import com.prestigeplanner.event.repository.EventMetricsRepository;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -27,11 +26,13 @@ public class EventMetricConsumer {
                     "OrderCompleted", "completed_count",
                     "TicketCheckedIn", "checked_in_count");
 
-    private final EventRepository repository;
+    private final EventInboxRepository inbox;
+    private final EventMetricsRepository metrics;
     private final ObjectMapper mapper;
 
-    public EventMetricConsumer(EventRepository repository, ObjectMapper mapper) {
-        this.repository = repository;
+    public EventMetricConsumer(EventInboxRepository inbox, EventMetricsRepository metrics, ObjectMapper mapper) {
+        this.inbox = inbox;
+        this.metrics = metrics;
         this.mapper = mapper;
     }
 
@@ -46,9 +47,17 @@ public class EventMetricConsumer {
         String column = COLUMNS.get(eventType);
         if (column == null) return;
         String correlationId = envelope.path("correlationId").asText(messageId.toString());
-        if (!repository.beginInbox(messageId, eventType, correlationId)) return;
+        if (!inbox.begin(messageId, eventType, correlationId)) return;
         JsonNode payload = envelope.path("payload");
         UUID businessEventId = UUID.fromString(payload.path("eventId").asText());
-        repository.incrementMetric(businessEventId, column);
+        metrics.ensure(businessEventId);
+        switch (column) {
+            case "page_views" -> metrics.incrementPageViews(businessEventId);
+            case "ticket_clicks" -> metrics.incrementTicketClicks(businessEventId);
+            case "checkout_count" -> metrics.incrementCheckoutCount(businessEventId);
+            case "completed_count" -> metrics.incrementCompletedCount(businessEventId);
+            case "checked_in_count" -> metrics.incrementCheckedInCount(businessEventId);
+            default -> throw new IllegalArgumentException("Unsupported metric column");
+        }
     }
 }

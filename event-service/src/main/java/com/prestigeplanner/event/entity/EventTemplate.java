@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -38,8 +40,10 @@ public class EventTemplate {
     @Column(name = "description")
     private String description;
 
-    @Column(name = "category")
-    private String category;
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.NAMED_ENUM)
+    @Column(name = "category", columnDefinition = "event_category")
+    private EventCategory category;
 
     @Column(name = "venue")
     private String venue;
@@ -54,18 +58,18 @@ public class EventTemplate {
     private String bannerUrl;
 
     @Column(name = "tags")
-    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.ARRAY)
     private List<String> tags;
 
-    @Column(name = "ticket_types")
+    @Column(name = "ticket_types_json")
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     private JsonNode ticketTypes;
 
-    @Column(name = "schedules")
+    @Column(name = "schedules_json")
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     private JsonNode schedules;
 
-    @Column(name = "timelines")
+    @Column(name = "timelines_json")
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
     private JsonNode timelines;
 

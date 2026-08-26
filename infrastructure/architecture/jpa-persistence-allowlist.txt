@@ -1,4 +1,3 @@
-event-service/src/main/java/com/prestigeplanner/event/repository/EventRepositoryCustomImpl.java
 order-service/src/main/java/com/prestigeplanner/order/kafka/consumer/InboxConsumer.java
 order-service/src/main/java/com/prestigeplanner/order/outbox/OutboxPublisher.java
 order-service/src/main/java/com/prestigeplanner/order/repository/RegistrationRepositoryCustomImpl.java

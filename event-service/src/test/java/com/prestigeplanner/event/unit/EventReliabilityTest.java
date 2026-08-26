@@ -4,90 +4,98 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.prestigeplanner.event.client.*;
-import com.prestigeplanner.event.config.*;
-import com.prestigeplanner.event.dto.request.*;
-import com.prestigeplanner.event.dto.response.*;
+import com.prestigeplanner.event.entity.EventOutboxEvent;
 import com.prestigeplanner.event.kafka.consumer.EventMetricConsumer;
 import com.prestigeplanner.event.outbox.EventOutboxPublisher;
-import com.prestigeplanner.event.repository.EventRepository;
+import com.prestigeplanner.event.repository.EventInboxRepository;
+import com.prestigeplanner.event.repository.EventMetricsRepository;
+import com.prestigeplanner.event.repository.EventOutboxRepository;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 class EventReliabilityTest {
+    private final ObjectMapper mapper = new ObjectMapper();
+
     @Test
-    void inboxMakesMetricConsumptionIdempotent() throws Exception {
-        EventRepository repository = mock(EventRepository.class);
+    void inboxMakesMetricConsumptionIdempotentAndPreservesCorrelationMetadata() throws Exception {
+        EventInboxRepository inbox = mock(EventInboxRepository.class);
+        EventMetricsRepository metrics = mock(EventMetricsRepository.class);
         UUID messageId = UUID.randomUUID();
         UUID eventId = UUID.randomUUID();
-        when(repository.beginInbox(eq(messageId), eq("OrderCompleted"), anyString()))
+        when(inbox.begin(eq(messageId), eq("OrderCompleted"), eq("c-1")))
                 .thenReturn(true, false);
-        EventMetricConsumer consumer = new EventMetricConsumer(repository, new ObjectMapper());
-        String envelope =
-                "{\"eventId\":\""
-                        + messageId
-                        + "\",\"eventType\":\"OrderCompleted\",\"correlationId\":\"c-1\",\"payload\":{\"eventId\":\""
-                        + eventId
-                        + "\"}}";
+        EventMetricConsumer consumer = new EventMetricConsumer(inbox, metrics, mapper);
+        String envelope = "{\"eventId\":\"" + messageId
+                + "\",\"eventType\":\"OrderCompleted\",\"correlationId\":\"c-1\",\"payload\":{\"eventId\":\""
+                + eventId + "\"}}";
+
         consumer.consume(envelope);
         consumer.consume(envelope);
-        verify(repository, times(1)).incrementMetric(eventId, "completed_count");
+
+        verify(inbox, times(2)).begin(messageId, "OrderCompleted", "c-1");
+        verify(metrics, times(1)).incrementCompletedCount(eventId);
     }
 
     @Test
-    void outboxMarksPublishedOnlyAfterKafkaAcknowledgement() {
-        EventRepository repository = mock(EventRepository.class);
+    void outboxMarksPublishedOnlyAfterKafkaAcknowledgementAndKeepsContract() throws Exception {
+        EventOutboxRepository repository = mock(EventOutboxRepository.class);
         KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
         UUID id = UUID.randomUUID();
-        when(repository.claimOutbox(anyString(), eq(50)))
-                .thenReturn(
-                        List.of(
-                                Map.of(
-                                        "event_id",
-                                        id,
-                                        "topic",
-                                        "topic",
-                                        "event_key",
-                                        "key",
-                                        "payload",
-                                        "{}")));
-        when(kafka.send("topic", "key", "{}")).thenReturn(CompletableFuture.completedFuture(null));
-        EventOutboxPublisher publisher = new EventOutboxPublisher(repository, kafka);
-        publisher.publishBatch();
-        verify(repository).markOutboxPublished(eq(id), anyString());
-        verify(repository, never()).markOutboxFailed(eq(id), anyString(), anyString(), anyInt());
+        EventOutboxEvent event = event(id, "prestige-planner.event.events.v1", "aggregate-key", "EventPublished");
+        when(repository.claimBatch(anyString(), eq(10), any(), eq(50))).thenReturn(List.of(event));
+        when(kafka.send("prestige-planner.event.events.v1", "aggregate-key", "{}"))
+                .thenReturn(CompletableFuture.completedFuture((SendResult<String, String>) null));
+
+        new EventOutboxPublisher(repository, kafka).publishBatch();
+
+        verify(kafka).send("prestige-planner.event.events.v1", "aggregate-key", "{}");
+        verify(repository).markPublished(eq(id), anyString());
+        verify(repository, never()).markFailed(any(), anyString(), anyString(), anyInt());
     }
 
     @Test
-    void outboxRetainsFailedMessagesForRetry() {
-        EventRepository repository = mock(EventRepository.class);
+    void failedPublishIsReleasedForRetryAndIsNotMarkedPublished() {
+        EventOutboxRepository repository = mock(EventOutboxRepository.class);
         KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
         UUID id = UUID.randomUUID();
-        when(repository.claimOutbox(anyString(), eq(50)))
-                .thenReturn(
-                        List.of(
-                                Map.of(
-                                        "event_id",
-                                        id,
-                                        "topic",
-                                        "topic",
-                                        "event_key",
-                                        "key",
-                                        "payload",
-                                        "{}")));
-        CompletableFuture<org.springframework.kafka.support.SendResult<String, String>> failed =
-                new CompletableFuture<>();
+        EventOutboxEvent event = event(id, "topic", "key", "EventPublished");
+        when(repository.claimBatch(anyString(), eq(10), any(), eq(50))).thenReturn(List.of(event));
+        CompletableFuture<SendResult<String, String>> failed = new CompletableFuture<>();
         failed.completeExceptionally(new IllegalStateException("broker unavailable"));
         when(kafka.send("topic", "key", "{}")).thenReturn(failed);
+
         new EventOutboxPublisher(repository, kafka).publishBatch();
-        verify(repository)
-                .markOutboxFailed(eq(id), anyString(), contains("broker unavailable"), anyInt());
-        verify(repository, never()).markOutboxPublished(eq(id), anyString());
+
+        verify(repository).markFailed(eq(id), anyString(), contains("broker unavailable"), eq(10));
+        verify(repository, never()).markPublished(any(), anyString());
+    }
+
+    @Test
+    void invitationPublishWaitsForBothEventAndNotificationAcknowledgements() {
+        EventOutboxRepository repository = mock(EventOutboxRepository.class);
+        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+        UUID id = UUID.randomUUID();
+        EventOutboxEvent event = event(id, "event-topic", "key", "invitation.created");
+        when(repository.claimBatch(anyString(), eq(10), any(), eq(50))).thenReturn(List.of(event));
+        when(kafka.send(anyString(), eq("key"), eq("{}")))
+                .thenReturn(CompletableFuture.completedFuture((SendResult<String, String>) null));
+
+        new EventOutboxPublisher(repository, kafka).publishBatch();
+
+        verify(kafka).send("event-topic", "key", "{}");
+        verify(kafka).send("prestige.notification.commands.v1", "key", "{}");
+        verify(repository).markPublished(eq(id), anyString());
+    }
+
+    private EventOutboxEvent event(UUID id, String topic, String key, String type) {
+        return EventOutboxEvent.builder()
+                .eventId(id).topic(topic).eventKey(key).eventType(type)
+                .payload(mapper.createObjectNode()).build();
     }
 }

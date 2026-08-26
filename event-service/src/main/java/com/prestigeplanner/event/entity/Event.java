@@ -2,6 +2,8 @@ package com.prestigeplanner.event.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -39,14 +41,18 @@ public class Event {
     @Column(name = "description")
     private String description;
 
-    @Column(name = "short_description")
+    @Column(name = "short_desc")
     private String shortDescription;
 
-    @Column(name = "category")
-    private String category;
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.NAMED_ENUM)
+    @Column(name = "category", columnDefinition = "event_category")
+    private EventCategory category;
 
-    @Column(name = "status")
-    private String status;
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.NAMED_ENUM)
+    @Column(name = "status", columnDefinition = "event_status")
+    private EventStatus status;
 
     @Column(name = "is_approved")
     private boolean approved;
@@ -100,7 +106,7 @@ public class Event {
     private boolean featured;
 
     @Column(name = "tags")
-    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.ARRAY)
     private List<String> tags;
 
     @Column(name = "published_at")

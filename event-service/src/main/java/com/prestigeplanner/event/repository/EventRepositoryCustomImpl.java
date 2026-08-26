@@ -1,403 +1,345 @@
 package com.prestigeplanner.event.repository;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.event.client.TicketCatalogSnapshot;
 import com.prestigeplanner.event.dto.request.*;
-import com.prestigeplanner.event.dto.response.*;
-
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.prestigeplanner.event.entity.*;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.Timestamp;
+import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
+@Component
 public class EventRepositoryCustomImpl implements EventRepositoryCustom {
-    private final JdbcTemplate db;
+    private final EventRepository events;
+    private final TicketProjectionRepository ticketProjections;
+    private final ScheduleRepository schedules;
+    private final TimelineRepository timelines;
+    private final VenueRepository venues;
+    private final InvitationRepository invitations;
+    private final TemplateRepository templates;
+    private final ReviewRepository reviews;
+    private final EventMetricsRepository metrics;
+    private final EventInboxRepository inbox;
+    private final EventOutboxRepository outbox;
+    private final EventSettingRepository settings;
+    private final ObjectMapper json;
 
-    public EventRepositoryCustomImpl(JdbcTemplate db) {
-        this.db = db;
+    public EventRepositoryCustomImpl(
+            @Lazy EventRepository events,
+            TicketProjectionRepository ticketProjections,
+            ScheduleRepository schedules,
+            TimelineRepository timelines,
+            VenueRepository venues,
+            InvitationRepository invitations,
+            TemplateRepository templates,
+            ReviewRepository reviews,
+            EventMetricsRepository metrics,
+            EventInboxRepository inbox,
+            EventOutboxRepository outbox,
+            EventSettingRepository settings,
+            ObjectMapper json) {
+        this.events = events;
+        this.ticketProjections = ticketProjections;
+        this.schedules = schedules;
+        this.timelines = timelines;
+        this.venues = venues;
+        this.invitations = invitations;
+        this.templates = templates;
+        this.reviews = reviews;
+        this.metrics = metrics;
+        this.inbox = inbox;
+        this.outbox = outbox;
+        this.settings = settings;
+        this.json = json;
     }
 
-    public List<Map<String, Object>> events(String owner, String path, EventFilterRequest f) {
-        StringBuilder q = new StringBuilder("select * from events where 1=1 ");
-        List<Object> a = new ArrayList<>();
-        if (owner != null) {
-            q.append("and organizer_id=? ");
-            a.add(UUID.fromString(owner));
-        }
-        if (f != null) {
-            if (f.getSearch() != null && !f.getSearch().isBlank()) {
-                q.append("and (lower(title) like ? or lower(description) like ?) ");
-                String v = "%" + f.getSearch().toLowerCase() + "%";
-                a.add(v);
-                a.add(v);
-            }
-            if (f.getCategory() != null) {
-                q.append("and category=?::event_category ");
-                a.add(f.getCategory());
-            }
-            if (f.getStatus() != null) {
-                q.append("and status=?::event_status ");
-                a.add(f.getStatus());
-            }
-            if (f.getCity() != null) {
-                q.append("and lower(city)=lower(?) ");
-                a.add(f.getCity());
-            }
-            if (f.getStartDateFrom() != null) {
-                q.append("and start_date>=? ");
-                a.add(Timestamp.from(f.getStartDateFrom()));
-            }
-            if (f.getStartDateTo() != null) {
-                q.append("and start_date<=? ");
-                a.add(Timestamp.from(f.getStartDateTo()));
-            }
-            if (f.getIsFeatured() != null) {
-                q.append("and is_featured=? ");
-                a.add(f.getIsFeatured());
-            }
-        }
-        q.append("order by created_at desc");
-        return db.queryForList(q.toString(), a.toArray());
+    @Override
+    public List<Map<String, Object>> events(String owner, String path, EventFilterRequest filter) {
+        UUID ownerId = owner == null ? null : UUID.fromString(owner);
+        return events.searchEvents(
+                        ownerId,
+                        search(filter),
+                        filter == null ? null : filter.getCategory(),
+                        filter == null ? null : filter.getStatus(),
+                        filter == null ? null : filter.getCity(),
+                        filter == null ? null : filter.getStartDateFrom(),
+                        filter == null ? null : filter.getStartDateTo(),
+                        filter == null ? null : filter.getIsFeatured())
+                .stream()
+                .map(this::eventMap)
+                .toList();
     }
 
+    private static String search(EventFilterRequest filter) {
+        return filter == null || filter.getSearch() == null || filter.getSearch().isBlank()
+                ? null : filter.getSearch();
+    }
+
+    @Override
     public Optional<Map<String, Object>> byId(UUID id) {
-        return one("select * from events where id=?", id);
+        return events.findById(id).map(this::eventMap);
     }
 
+    @Override
     public Optional<Map<String, Object>> publicById(UUID id) {
-        return one("select * from events where id=? and status='PUBLISHED'::event_status", id);
+        return events.findById(id)
+                .filter(e -> EventStatus.PUBLISHED.equals(e.getStatus()))
+                .map(this::eventMap);
     }
 
+    @Override
     public Optional<Map<String, Object>> byOwner(UUID id, UUID owner) {
-        return one("select * from events where id=? and organizer_id=?", id, owner);
+        return events.findByIdAndOrganizerId(id, owner).map(this::eventMap);
     }
 
+    @Override
     public Optional<Map<String, Object>> bySlug(String slug) {
-        return one("select * from events where slug=? and status='PUBLISHED'::event_status", slug);
+        return events.findPublishedBySlug(slug).map(this::eventMap);
     }
 
-    private Optional<Map<String, Object>> one(String q, Object... a) {
-        List<Map<String, Object>> r = db.queryForList(q, a);
-        return r.stream().findFirst();
-    }
-
-    public UUID insertEvent(UUID owner, CreateEventRequest r, String slug) {
+    @Override
+    @Transactional
+    public UUID insertEvent(UUID owner, CreateEventRequest request, String slug) {
         UUID id = UUID.randomUUID();
-        db.update(
-                "insert into"
-                    + " events(id,organizer_id,title,slug,description,short_desc,category,venue,address,city,latitude,longitude,timezone,start_date,end_date,registration_deadline,max_attendees,tags,banner_url,thumbnail_url)"
-                    + " values(?,?,?,?,?,?,?::event_category,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                id,
-                owner,
-                r.getTitle(),
-                slug,
-                r.getDescription(),
-                r.getShortDesc(),
-                cat(r.getCategory()),
-                r.getVenue(),
-                r.getAddress(),
-                r.getCity(),
-                r.getLatitude(),
-                r.getLongitude(),
-                tz(r.getTimezone()),
-                ts(r.getStartDate()),
-                ts(r.getEndDate()),
-                ts(r.getRegistrationDeadline()),
-                r.getMaxAttendees(),
-                arr(r.getTags()),
-                r.getBannerUrl(),
-                r.getThumbnailUrl());
-        ensureMetric(id);
+        events.insertEvent(
+                id, owner, request.getTitle(), slug, request.getDescription(), request.getShortDesc(),
+                category(request.getCategory()), request.getVenue(), request.getAddress(), request.getCity(),
+                request.getLatitude(), request.getLongitude(), timezone(request.getTimezone()),
+                request.getStartDate(), request.getEndDate(), request.getRegistrationDeadline(),
+                request.getMaxAttendees(), pgArray(request.getTags()), request.getBannerUrl(), request.getThumbnailUrl());
+        metrics.ensure(id);
         return id;
     }
 
-    public void updateEvent(UUID id, UpdateEventRequest r, String slug) {
-        db.update(
-                "update events set"
-                    + " title=coalesce(?,title),slug=coalesce(?,slug),description=coalesce(?,description),short_desc=coalesce(?,short_desc),category=coalesce(?::event_category,category),venue=coalesce(?,venue),address=coalesce(?,address),city=coalesce(?,city),latitude=coalesce(?,latitude),longitude=coalesce(?,longitude),timezone=coalesce(?,timezone),start_date=coalesce(?,start_date),end_date=coalesce(?,end_date),registration_deadline=coalesce(?,registration_deadline),max_attendees=coalesce(?,max_attendees),tags=coalesce(?,tags),banner_url=coalesce(?,banner_url),thumbnail_url=coalesce(?,thumbnail_url),updated_at=now()"
-                    + " where id=?",
-                r.getTitle(),
-                slug,
-                r.getDescription(),
-                r.getShortDesc(),
-                catNullable(r.getCategory()),
-                r.getVenue(),
-                r.getAddress(),
-                r.getCity(),
-                r.getLatitude(),
-                r.getLongitude(),
-                r.getTimezone(),
-                ts(r.getStartDate()),
-                ts(r.getEndDate()),
-                ts(r.getRegistrationDeadline()),
-                r.getMaxAttendees(),
-                arrNullable(r.getTags()),
-                r.getBannerUrl(),
-                r.getThumbnailUrl(),
-                id);
+    @Override
+    @Transactional
+    public void updateEvent(UUID id, UpdateEventRequest request, String slug) {
+        events.updateEvent(
+                id, request.getTitle(), slug, request.getDescription(), request.getShortDesc(),
+                nullableCategory(request.getCategory()), request.getVenue(), request.getAddress(), request.getCity(),
+                request.getLatitude(), request.getLongitude(), request.getTimezone(), request.getStartDate(),
+                request.getEndDate(), request.getRegistrationDeadline(), request.getMaxAttendees(),
+                nullablePgArray(request.getTags()), request.getBannerUrl(), request.getThumbnailUrl());
     }
 
+    @Override
     public void deleteEvent(UUID id) {
-        db.update("delete from events where id=?", id);
+        events.deleteEvent(id);
     }
 
+    @Override
     public void state(UUID id, String status, Boolean approved, Boolean pending, Boolean sales) {
-        db.update(
-                "update events set"
-                    + " status=coalesce(?::event_status,status),is_approved=coalesce(?,is_approved),is_pending_approval=coalesce(?,is_pending_approval),is_sales_active=coalesce(?,is_sales_active),published_at=case"
-                    + " when ?='PUBLISHED' then coalesce(published_at,now()) else published_at"
-                    + " end,updated_at=now() where id=?",
-                status,
-                approved,
-                pending,
-                sales,
-                status,
-                id);
+        events.updateState(id, status, approved, pending, sales);
     }
 
+    @Override
     public boolean slugExists(String slug) {
-        return Boolean.TRUE.equals(
-                db.queryForObject(
-                        "select exists(select 1 from events where slug=?)", Boolean.class, slug));
+        return events.slugExists(slug);
     }
 
-    public List<Map<String, Object>> projections(UUID eid) {
-        return db.queryForList(
-                "select * from event_ticket_type_projection where event_id=? order by updated_at",
-                eid);
+    @Override
+    public List<Map<String, Object>> projections(UUID eventId) {
+        return ticketProjections.findByEventIdOrderByUpdatedAtAsc(eventId).stream()
+                .map(this::ticketMap)
+                .toList();
     }
 
-    public void upsertTicketProjection(UUID eid, TicketCatalogSnapshot t) {
-        db.update(
-                "insert into"
-                    + " event_ticket_type_projection(id,event_id,name,description,price,total_quantity,sold_quantity,max_per_order,is_active,source_event_id,updated_at)"
-                    + " values(?,?,?,?,?,?,?,?,?,?,coalesce(?,now())) on conflict(id) do update set"
-                    + " name=excluded.name,description=excluded.description,price=excluded.price,total_quantity=excluded.total_quantity,sold_quantity=excluded.sold_quantity,max_per_order=excluded.max_per_order,is_active=excluded.is_active,source_event_id=excluded.source_event_id,updated_at=excluded.updated_at",
-                t.getId(),
-                eid,
-                t.getName(),
-                t.getDescription(),
-                t.getPrice(),
-                t.getTotalQuantity(),
-                t.getSoldQuantity(),
-                t.getMaxPerOrder(),
-                t.getActive(),
-                eid,
-                ts(t.getUpdatedAt()));
+    @Override
+    public void upsertTicketProjection(UUID eventId, TicketCatalogSnapshot snapshot) {
+        ticketProjections.upsert(
+                snapshot.getId(), eventId, snapshot.getName(), snapshot.getDescription(),
+                defaultValue(snapshot.getPrice(), BigDecimal.ZERO), defaultValue(snapshot.getTotalQuantity(), 0),
+                defaultValue(snapshot.getSoldQuantity(), 0), defaultValue(snapshot.getMaxPerOrder(), 10),
+                defaultValue(snapshot.getActive(), true), eventId, snapshot.getUpdatedAt());
     }
 
-    public @Transactional void replaceTicketProjections(
-            UUID eid, List<TicketCatalogSnapshot> snapshots) {
+    @Override
+    @Transactional
+    public void replaceTicketProjections(UUID eventId, List<TicketCatalogSnapshot> snapshots) {
         if (snapshots == null) return;
-        if (snapshots.isEmpty())
-            db.update("delete from event_ticket_type_projection where event_id=?", eid);
-        else {
-            String marks = String.join(",", Collections.nCopies(snapshots.size(), "?"));
-            List<Object> args = new ArrayList<>();
-            args.add(eid);
-            snapshots.forEach(t -> args.add(t.getId()));
-            db.update(
-                    "delete from event_ticket_type_projection where event_id=? and id not in ("
-                            + marks
-                            + ")",
-                    args.toArray());
-            snapshots.forEach(t -> upsertTicketProjection(eid, t));
+        if (snapshots.isEmpty()) {
+            ticketProjections.deleteByEventId(eventId);
+            return;
+        }
+        List<UUID> ids = snapshots.stream().map(TicketCatalogSnapshot::getId).toList();
+        ticketProjections.deleteByEventIdAndIdNotIn(eventId, ids);
+        snapshots.forEach(snapshot -> upsertTicketProjection(eventId, snapshot));
+    }
+
+    @Override
+    public int acceptedInvitationCount(UUID eventId) {
+        return invitations.countAcceptedByEventId(eventId);
+    }
+
+    @Override
+    public List<Map<String, Object>> schedules(UUID eventId) {
+        return schedules.findByEventIdOrderBySortOrderAscStartTimeAsc(eventId).stream()
+                .map(this::scheduleMap)
+                .toList();
+    }
+
+    @Override
+    public List<Map<String, Object>> timelines(UUID eventId) {
+        return timelines.findByEventIdOrderBySortOrderAscDueDateAsc(eventId).stream()
+                .map(this::timelineMap)
+                .toList();
+    }
+
+    @Override
+    public Optional<Map<String, Object>> child(String table, UUID id, UUID eventId) {
+        return switch (table) {
+            case "event_schedules" -> schedules.findByIdAndEventId(id, eventId).map(this::scheduleMap);
+            case "event_timelines" -> timelines.findByIdAndEventId(id, eventId).map(this::timelineMap);
+            case "invitations" -> invitations.findByIdAndEventId(id, eventId).map(i -> invitationMap(i, eventTitle(eventId)));
+            default -> throw new IllegalArgumentException("Unsupported child table: " + table);
+        };
+    }
+
+    @Override
+    public UUID insertSchedule(UUID eventId, ScheduleRequest request) {
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.now();
+        schedules.save(EventSchedule.builder()
+                .id(id).eventId(eventId).title(request.getTitle()).description(request.getDescription())
+                .startTime(request.getStartTime()).endTime(request.getEndTime()).speaker(request.getSpeaker())
+                .location(request.getLocation()).icon(request.getIcon()).sortOrder(value(request.getSortOrder()))
+                .createdAt(now).updatedAt(now).build());
+        return id;
+    }
+
+    @Override
+    public void updateSchedule(UUID id, UUID eventId, ScheduleRequest request) {
+        schedules.findByIdAndEventId(id, eventId).ifPresent(schedule -> {
+            if (request.getTitle() != null) schedule.setTitle(request.getTitle());
+            if (request.getDescription() != null) schedule.setDescription(request.getDescription());
+            if (request.getStartTime() != null) schedule.setStartTime(request.getStartTime());
+            if (request.getEndTime() != null) schedule.setEndTime(request.getEndTime());
+            if (request.getSpeaker() != null) schedule.setSpeaker(request.getSpeaker());
+            if (request.getLocation() != null) schedule.setLocation(request.getLocation());
+            if (request.getIcon() != null) schedule.setIcon(request.getIcon());
+            if (request.getSortOrder() != null) schedule.setSortOrder(request.getSortOrder());
+            schedule.setUpdatedAt(Instant.now());
+            schedules.save(schedule);
+        });
+    }
+
+    @Override
+    public UUID insertTimeline(UUID eventId, TimelineRequest request) {
+        UUID id = UUID.randomUUID();
+        Instant now = Instant.now();
+        timelines.save(EventTimeline.builder()
+                .id(id).eventId(eventId).title(request.getTitle()).description(request.getDescription())
+                .dueDate(request.getDueDate()).status(defaultText(request.getStatus(), "PENDING"))
+                .assignee(request.getAssignee()).priority(defaultText(request.getPriority(), "NORMAL"))
+                .progress(value(request.getProgress())).sortOrder(value(request.getSortOrder()))
+                .createdAt(now).updatedAt(now).build());
+        return id;
+    }
+
+    @Override
+    public void updateTimeline(UUID id, UUID eventId, TimelineRequest request) {
+        timelines.findByIdAndEventId(id, eventId).ifPresent(timeline -> {
+            if (request.getTitle() != null) timeline.setTitle(request.getTitle());
+            if (request.getDescription() != null) timeline.setDescription(request.getDescription());
+            if (request.getDueDate() != null) timeline.setDueDate(request.getDueDate());
+            if (request.getStatus() != null) timeline.setStatus(request.getStatus());
+            if (request.getAssignee() != null) timeline.setAssignee(request.getAssignee());
+            if (request.getPriority() != null) timeline.setPriority(request.getPriority());
+            if (request.getProgress() != null) timeline.setProgress(request.getProgress());
+            if (request.getSortOrder() != null) timeline.setSortOrder(request.getSortOrder());
+            timeline.setUpdatedAt(Instant.now());
+            timelines.save(timeline);
+        });
+    }
+
+    @Override
+    public void deleteChild(String table, UUID id, UUID eventId) {
+        switch (table) {
+            case "event_schedules" -> schedules.findByIdAndEventId(id, eventId).ifPresent(schedules::delete);
+            case "event_timelines" -> timelines.findByIdAndEventId(id, eventId).ifPresent(timelines::delete);
+            case "invitations" -> invitations.findByIdAndEventId(id, eventId).ifPresent(invitations::delete);
+            default -> throw new IllegalArgumentException("Unsupported child table: " + table);
         }
     }
 
-    public int acceptedInvitationCount(UUID eid) {
-        Integer n =
-                db.queryForObject(
-                        "select count(*) from invitations where event_id=? and"
-                                + " status='ACCEPTED'::invite_status",
-                        Integer.class,
-                        eid);
-        return n == null ? 0 : n;
-    }
-
-    public List<Map<String, Object>> schedules(UUID eid) {
-        return db.queryForList(
-                "select * from event_schedules where event_id=? order by sort_order,start_time",
-                eid);
-    }
-
-    public List<Map<String, Object>> timelines(UUID eid) {
-        return db.queryForList(
-                "select * from event_timelines where event_id=? order by sort_order,due_date", eid);
-    }
-
-    public Optional<Map<String, Object>> child(String table, UUID id, UUID eid) {
-        return one("select * from " + table + " where id=? and event_id=?", id, eid);
-    }
-
-    public UUID insertSchedule(UUID eid, ScheduleRequest r) {
-        UUID id = UUID.randomUUID();
-        db.update(
-                "insert into"
-                    + " event_schedules(id,event_id,title,description,start_time,end_time,speaker,location,icon,sort_order)"
-                    + " values(?,?,?,?,?,?,?,?,?,?)",
-                id,
-                eid,
-                r.getTitle(),
-                r.getDescription(),
-                ts(r.getStartTime()),
-                ts(r.getEndTime()),
-                r.getSpeaker(),
-                r.getLocation(),
-                r.getIcon(),
-                n(r.getSortOrder()));
-        return id;
-    }
-
-    public void updateSchedule(UUID id, UUID eid, ScheduleRequest r) {
-        db.update(
-                "update event_schedules set"
-                    + " title=coalesce(?,title),description=coalesce(?,description),start_time=coalesce(?,start_time),end_time=coalesce(?,end_time),speaker=coalesce(?,speaker),location=coalesce(?,location),icon=coalesce(?,icon),sort_order=coalesce(?,sort_order),updated_at=now()"
-                    + " where id=? and event_id=?",
-                r.getTitle(),
-                r.getDescription(),
-                ts(r.getStartTime()),
-                ts(r.getEndTime()),
-                r.getSpeaker(),
-                r.getLocation(),
-                r.getIcon(),
-                r.getSortOrder(),
-                id,
-                eid);
-    }
-
-    public UUID insertTimeline(UUID eid, TimelineRequest r) {
-        UUID id = UUID.randomUUID();
-        db.update(
-                "insert into"
-                    + " event_timelines(id,event_id,title,description,due_date,status,assignee,priority,progress,sort_order)"
-                    + " values(?,?,?,?,?,?,?,?,?,?)",
-                id,
-                eid,
-                r.getTitle(),
-                r.getDescription(),
-                ts(r.getDueDate()),
-                or(r.getStatus(), "PENDING"),
-                r.getAssignee(),
-                or(r.getPriority(), "NORMAL"),
-                n(r.getProgress()),
-                n(r.getSortOrder()));
-        return id;
-    }
-
-    public void updateTimeline(UUID id, UUID eid, TimelineRequest r) {
-        db.update(
-                "update event_timelines set"
-                    + " title=coalesce(?,title),description=coalesce(?,description),due_date=coalesce(?,due_date),status=coalesce(?,status),assignee=coalesce(?,assignee),priority=coalesce(?,priority),progress=coalesce(?,progress),sort_order=coalesce(?,sort_order),updated_at=now()"
-                    + " where id=? and event_id=?",
-                r.getTitle(),
-                r.getDescription(),
-                ts(r.getDueDate()),
-                r.getStatus(),
-                r.getAssignee(),
-                r.getPriority(),
-                r.getProgress(),
-                r.getSortOrder(),
-                id,
-                eid);
-    }
-
-    public void deleteChild(String table, UUID id, UUID eid) {
-        db.update("delete from " + table + " where id=? and event_id=?", id, eid);
-    }
-
+    @Override
     public List<Map<String, Object>> venues(UUID owner) {
-        return db.queryForList("select * from venues where organizer_id=? order by name", owner);
+        return venues.findByOrganizerIdOrderByNameAsc(owner).stream().map(this::venueMap).toList();
     }
 
+    @Override
     public Optional<Map<String, Object>> venue(UUID id, UUID owner) {
-        return one("select * from venues where id=? and organizer_id=?", id, owner);
+        return venues.findByIdAndOrganizerId(id, owner).map(this::venueMap);
     }
 
-    public UUID insertVenue(UUID owner, VenueRequest r) {
+    @Override
+    public UUID insertVenue(UUID owner, VenueRequest request) {
         UUID id = UUID.randomUUID();
-        db.update(
-                "insert into venues(id,organizer_id,name,address,city,capacity,image_url)"
-                        + " values(?,?,?,?,?,?,?)",
-                id,
-                owner,
-                r.getName(),
-                r.getAddress(),
-                r.getCity(),
-                r.getCapacity(),
-                r.getImageUrl());
+        Instant now = Instant.now();
+        venues.save(Venue.builder().id(id).organizerId(owner).name(request.getName()).address(request.getAddress())
+                .city(request.getCity()).capacity(request.getCapacity()).imageUrl(request.getImageUrl())
+                .createdAt(now).updatedAt(now).build());
         return id;
     }
 
-    public void updateVenue(UUID id, UUID owner, VenueRequest r) {
-        db.update(
-                "update venues set"
-                    + " name=coalesce(?,name),address=coalesce(?,address),city=coalesce(?,city),capacity=coalesce(?,capacity),image_url=coalesce(?,image_url),updated_at=now()"
-                    + " where id=? and organizer_id=?",
-                r.getName(),
-                r.getAddress(),
-                r.getCity(),
-                r.getCapacity(),
-                r.getImageUrl(),
-                id,
-                owner);
+    @Override
+    public void updateVenue(UUID id, UUID owner, VenueRequest request) {
+        venues.findByIdAndOrganizerId(id, owner).ifPresent(venue -> {
+            if (request.getName() != null) venue.setName(request.getName());
+            if (request.getAddress() != null) venue.setAddress(request.getAddress());
+            if (request.getCity() != null) venue.setCity(request.getCity());
+            if (request.getCapacity() != null) venue.setCapacity(request.getCapacity());
+            if (request.getImageUrl() != null) venue.setImageUrl(request.getImageUrl());
+            venue.setUpdatedAt(Instant.now());
+            venues.save(venue);
+        });
     }
 
+    @Override
     public void deleteVenue(UUID id, UUID owner) {
-        db.update("delete from venues where id=? and organizer_id=?", id, owner);
+        venues.findByIdAndOrganizerId(id, owner).ifPresent(venues::delete);
     }
 
-    public List<Map<String, Object>> invitations(UUID eid) {
-        return db.queryForList(
-                "select i.*,e.title event_title from invitations i join events e on e.id=i.event_id"
-                        + " where i.event_id=? order by i.created_at desc",
-                eid);
+    @Override
+    public List<Map<String, Object>> invitations(UUID eventId) {
+        String title = eventTitle(eventId);
+        return invitations.findByEventIdOrderByCreatedAtDesc(eventId).stream()
+                .map(invitation -> invitationMap(invitation, title)).toList();
     }
 
-    public List<UUID> insertInvites(UUID eid, UUID owner, InvitationRequest r) {
+    @Override
+    @Transactional
+    public List<UUID> insertInvites(UUID eventId, UUID owner, InvitationRequest request) {
+        Set<String> existing = invitations.findByEventIdOrderByCreatedAtDesc(eventId).stream()
+                .map(Invitation::getEmail).collect(java.util.stream.Collectors.toSet());
         List<UUID> ids = new ArrayList<>();
-        for (String email : r.getEmails()) {
-            if (db.queryForObject(
-                    "select exists(select 1 from invitations where event_id=? and email=?)",
-                    Boolean.class,
-                    eid,
-                    email)) continue;
+        for (String email : request.getEmails()) {
+            if (!existing.add(email)) continue;
             UUID id = UUID.randomUUID();
-            db.update(
-                    "insert into invitations(id,event_id,invited_by,email,token) values(?,?,?,?,?)",
-                    id,
-                    eid,
-                    owner,
-                    email,
-                    UUID.randomUUID().toString());
+            invitations.insertInvitation(id, eventId, owner, email, UUID.randomUUID().toString());
             ids.add(id);
         }
         return ids;
     }
 
+    @Override
     public Optional<Map<String, Object>> invite(String token) {
-        return one(
-                "select i.*,e.title event_title from invitations i join events e on e.id=i.event_id"
-                        + " where i.token=?",
-                token);
+        return invitations.findByToken(token).map(invitation -> invitationMap(invitation, eventTitle(invitation.getEventId())));
     }
 
+    @Override
     public void acceptInvite(UUID id) {
-        db.update(
-                "update invitations set"
-                    + " status='ACCEPTED'::invite_status,responded_at=now(),updated_at=now() where"
-                    + " id=?",
-                id);
+        invitations.accept(id);
     }
 
-    public void outbox(
-            UUID id,
-            UUID aggregateId,
-            String type,
-            Map<String, Object> payload,
-            String correlationId,
-            String topic) {
+    @Override
+    public void outbox(UUID id, UUID aggregateId, String type, Map<String, Object> payload,
+                       String correlationId, String topic) {
         try {
             Map<String, Object> envelope = new LinkedHashMap<>();
             envelope.put("eventId", id);
@@ -406,256 +348,252 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
             envelope.put("schemaVersion", "v1");
             envelope.put("aggregateId", aggregateId);
             envelope.put("aggregateType", "Event");
-            envelope.put("occurredAt", java.time.Instant.now().toString());
+            envelope.put("occurredAt", Instant.now().toString());
             envelope.put("producer", "event-service");
             envelope.put("correlationId", correlationId);
             envelope.put("causationId", correlationId);
             envelope.put("userId", payload.get("organizerId"));
             envelope.put("organizationId", null);
             envelope.put("payload", payload);
-            String body =
-                    new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(envelope);
-            db.update(
-                    "insert into"
-                        + " event_outbox(event_id,topic,event_key,event_type,correlation_id,payload,occurred_at)"
-                        + " values(?,?,?,?,?,?::jsonb,now()) on conflict(event_id) do nothing",
-                    id,
-                    topic,
-                    aggregateId.toString(),
-                    type,
-                    correlationId,
-                    body);
-        } catch (Exception e) {
-            throw new IllegalStateException("Cannot serialize event outbox", e);
+            outbox.append(id, topic, aggregateId.toString(), type, aggregateId, correlationId,
+                    json.writeValueAsString(envelope));
+        } catch (Exception error) {
+            throw new IllegalStateException("Cannot serialize event outbox", error);
         }
     }
 
+    @Override
     public List<Map<String, Object>> claimOutbox(String worker, int limit) {
-        return db.queryForList(
-                "with candidates as (select event_id from event_outbox where published_at is null"
-                    + " and dead_lettered_at is null and next_attempt_at<=now() and (locked_at is"
-                    + " null or locked_at<now()-interval '5 minutes') order by occurred_at for"
-                    + " update skip locked limit ?) update event_outbox o set"
-                    + " locked_at=now(),locked_by=? from candidates c where o.event_id=c.event_id"
-                    + " returning o.*",
-                limit,
-                worker);
+        return outbox.claimBatch(worker, 10, Instant.now().minus(Duration.ofMinutes(5)), limit)
+                .stream().map(this::outboxMap).toList();
     }
 
+    @Override
     public void markOutboxPublished(UUID id, String worker) {
-        db.update(
-                "update event_outbox set"
-                        + " published_at=now(),locked_at=null,locked_by=null,last_error=null where"
-                        + " event_id=? and locked_by=?",
-                id,
-                worker);
+        outbox.markPublished(id, worker);
     }
 
+    @Override
     public void markOutboxFailed(UUID id, String worker, String error, int maxAttempts) {
-        db.update(
-                "update event_outbox set"
-                    + " attempts=attempts+1,last_error=?,next_attempt_at=now()+(least(attempts+1,10)*interval"
-                    + " '10 seconds'),dead_lettered_at=case when attempts+1>=? then now() else"
-                    + " dead_lettered_at end,dead_letter_reason=case when attempts+1>=? then ? else"
-                    + " dead_letter_reason end,locked_at=null,locked_by=null where event_id=? and"
-                    + " locked_by=?",
-                error,
-                maxAttempts,
-                maxAttempts,
-                error,
-                id,
-                worker);
+        String message = error == null ? "unknown" : error.substring(0, Math.min(2000, error.length()));
+        outbox.markFailed(id, worker, message, maxAttempts);
     }
 
+    @Override
     public boolean beginInbox(UUID messageId, String type, String correlationId) {
-        return db.update(
-                        "insert into event_inbox(event_id,event_type,correlation_id) values(?,?,?)"
-                                + " on conflict(event_id) do nothing",
-                        messageId,
-                        type,
-                        correlationId)
-                > 0;
+        return inbox.begin(messageId, type, correlationId);
     }
 
+    @Override
     public void incrementMetric(UUID eventId, String column) {
-        Set<String> allowed =
-                Set.of(
-                        "page_views",
-                        "ticket_clicks",
-                        "checkout_count",
-                        "completed_count",
-                        "checked_in_count");
-        if (!allowed.contains(column))
-            throw new IllegalArgumentException("Unsupported metric column");
-        ensureMetric(eventId);
-        db.update(
-                "update event_owned_metrics set "
-                        + column
-                        + "="
-                        + column
-                        + "+1,updated_at=now() where event_id=?",
-                eventId);
+        metrics.ensure(eventId);
+        switch (column) {
+            case "page_views" -> metrics.incrementPageViews(eventId);
+            case "ticket_clicks" -> metrics.incrementTicketClicks(eventId);
+            case "checkout_count" -> metrics.incrementCheckoutCount(eventId);
+            case "completed_count" -> metrics.incrementCompletedCount(eventId);
+            case "checked_in_count" -> metrics.incrementCheckedInCount(eventId);
+            default -> throw new IllegalArgumentException("Unsupported metric column");
+        }
     }
 
+    @Override
     public List<Map<String, Object>> templates(UUID owner) {
-        return db.queryForList(
-                "select * from event_templates where organizer_id=? order by created_at desc",
-                owner);
+        return templates.findByOrganizerIdOrderByCreatedAtDesc(owner).stream().map(this::templateMap).toList();
     }
 
-    public UUID insertTemplate(
-            UUID owner, TemplateRequest r, String json1, String json2, String json3) {
+    @Override
+    public UUID insertTemplate(UUID owner, TemplateRequest request, String json1, String json2, String json3) {
         UUID id = UUID.randomUUID();
-        db.update(
-                "insert into"
-                    + " event_templates(id,organizer_id,name,description,category,venue,address,city,banner_url,tags,ticket_types_json,schedules_json,timelines_json)"
-                    + " values(?,?,?,?,?::event_category,?,?,?,?,? ,?::jsonb,?::jsonb,?::jsonb)",
-                id,
-                owner,
-                r.getName(),
-                r.getDescription(),
-                r.getCategory(),
-                r.getVenue(),
-                r.getAddress(),
-                r.getCity(),
-                r.getBannerUrl(),
-                arr(r.getTags()),
-                json1,
-                json2,
-                json3);
+        templates.insertTemplate(id, owner, request.getName(), request.getDescription(), request.getCategory(),
+                request.getVenue(), request.getAddress(), request.getCity(), request.getBannerUrl(),
+                pgArray(request.getTags()), json1, json2, json3);
         return id;
     }
 
-    public Optional<Map<String, Object>> review(UUID eid, UUID uid) {
-        return one(
-                "select r.*,e.title event_title,e.banner_url event_banner_url from reviews r join"
-                        + " events e on e.id=r.event_id where r.event_id=? and r.user_id=?",
-                eid,
-                uid);
+    @Override
+    public Optional<Map<String, Object>> review(UUID eventId, UUID userId) {
+        return reviews.findByEventIdAndUserId(eventId, userId)
+                .map(review -> reviewMap(review, eventTitle(eventId)));
     }
 
-    public List<Map<String, Object>> reviews(UUID uid) {
-        return db.queryForList(
-                "select r.*,e.title event_title,e.banner_url event_banner_url from reviews r join"
-                    + " events e on e.id=r.event_id where r.user_id=? order by r.created_at desc",
-                uid);
+    @Override
+    public List<Map<String, Object>> reviews(UUID userId) {
+        return reviews.findByUserIdOrderByCreatedAtDesc(userId).stream()
+                .map(review -> reviewMap(review, eventTitle(review.getEventId()))).toList();
     }
 
-    public List<Map<String, Object>> eventReviews(UUID eid) {
-        return db.queryForList(
-                "select r.*,e.title event_title,e.banner_url event_banner_url from reviews r join"
-                    + " events e on e.id=r.event_id where r.event_id=? and r.is_public=true order"
-                    + " by r.created_at desc",
-                eid);
+    @Override
+    public List<Map<String, Object>> eventReviews(UUID eventId) {
+        String title = eventTitle(eventId);
+        return reviews.findByEventIdAndPublicReviewTrueOrderByCreatedAtDesc(eventId).stream()
+                .map(review -> reviewMap(review, title)).toList();
     }
 
-    public UUID upsertReview(UUID uid, ReviewRequest r) {
-        UUID id =
-                review(r.getEventId(), uid).map(x -> (UUID) x.get("id")).orElse(UUID.randomUUID());
-        db.update(
-                "insert into reviews(id,event_id,user_id,rating,comment) values(?,?,?,?,?) on"
-                        + " conflict(event_id,user_id) do update set"
-                        + " rating=excluded.rating,comment=excluded.comment,updated_at=now()",
-                id,
-                r.getEventId(),
-                uid,
-                r.getRating(),
-                r.getComment());
+    @Override
+    public UUID upsertReview(UUID userId, ReviewRequest request) {
+        UUID id = reviews.findByEventIdAndUserId(request.getEventId(), userId)
+                .map(Review::getId).orElse(UUID.randomUUID());
+        reviews.upsertReview(id, request.getEventId(), userId, request.getRating(), request.getComment());
         return id;
     }
 
+    @Override
     public List<Map<String, Object>> adminEvents(String status) {
-        return status == null
-                ? db.queryForList("select * from events order by created_at desc")
-                : db.queryForList(
-                        "select * from events where status=?::event_status order by created_at"
-                                + " desc",
-                        status);
+        return events.searchEvents(null, null, null, status, null, null, null, null).stream()
+                .map(this::eventMap).toList();
     }
 
+    @Override
     public void adminState(UUID id, String state) {
         if ("APPROVE".equals(state)) state(id, null, true, false, null);
         else state(id, "CANCELLED", false, false, null);
     }
 
-    public EventMetricResponse metric(UUID id) {
-        Map<String, Object> m =
-                one("select * from event_owned_metrics where event_id=?", id)
-                        .orElseGet(
-                                () -> {
-                                    db.update(
-                                            "insert into event_owned_metrics(event_id) values(?) on"
-                                                    + " conflict do nothing",
-                                            id);
-                                    return one(
-                                                    "select * from event_owned_metrics where"
-                                                            + " event_id=?",
-                                                    id)
-                                            .orElse(Map.of());
-                                });
-        EventMetricResponse x = new EventMetricResponse();
-        x.setEventId(id);
-        x.setPageViews(longv(m, "page_views"));
-        x.setTicketClicks(longv(m, "ticket_clicks"));
-        x.setCheckoutCount(longv(m, "checkout_count"));
-        x.setCompletedCount(longv(m, "completed_count"));
-        x.setCheckedInCount(longv(m, "checked_in_count"));
-        return x;
+    @Override
+    public com.prestigeplanner.event.dto.response.EventMetricResponse metric(UUID id) {
+        metrics.ensure(id);
+        EventOwnedMetrics metric = metrics.findById(id).orElseThrow();
+        com.prestigeplanner.event.dto.response.EventMetricResponse response =
+                new com.prestigeplanner.event.dto.response.EventMetricResponse();
+        response.setEventId(id);
+        response.setPageViews(metric.getPageViews());
+        response.setTicketClicks(metric.getTicketClicks());
+        response.setCheckoutCount(metric.getCheckoutCount());
+        response.setCompletedCount(metric.getCompletedCount());
+        response.setCheckedInCount(metric.getCheckedInCount());
+        return response;
     }
 
-    public void saveSetting(String k, String v, String type, UUID by) {
-        db.update(
-                "insert into event_settings(setting_key,setting_value,value_type,updated_by)"
-                    + " values(?,?,?,?) on conflict(setting_key) do update set"
-                    + " setting_value=excluded.setting_value,value_type=excluded.value_type,updated_by=excluded.updated_by,updated_at=now()",
-                k,
-                v,
-                type,
-                by);
+    @Override
+    public void saveSetting(String key, String value, String valueType, UUID updatedBy) {
+        EventSetting setting = settings.findById(key).orElseGet(() -> EventSetting.builder().key(key).build());
+        setting.setValue(value);
+        setting.setValueType(valueType);
+        setting.setUpdatedBy(updatedBy);
+        setting.setUpdatedAt(Instant.now());
+        settings.save(setting);
     }
 
+    @Override
     public List<Map<String, Object>> settings() {
-        return db.queryForList("select * from event_settings order by setting_key");
+        return settings.findAll(org.springframework.data.domain.Sort.by("key")).stream().map(this::settingMap).toList();
     }
 
-    private void ensureMetric(UUID id) {
-        db.update("insert into event_owned_metrics(event_id) values(?) on conflict do nothing", id);
+    private String eventTitle(UUID eventId) {
+        return events.findById(eventId).map(Event::getTitle).orElse(null);
     }
 
-    private static Object ts(Instant i) {
-        return i == null ? null : Timestamp.from(i);
+    private Map<String, Object> eventMap(Event event) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        put(map, "id", event.getId()); put(map, "organizer_id", event.getOrganizerId()); put(map, "title", event.getTitle());
+        put(map, "slug", event.getSlug()); put(map, "description", event.getDescription()); put(map, "short_desc", event.getShortDescription());
+        put(map, "category", enumName(event.getCategory())); put(map, "status", enumName(event.getStatus())); put(map, "is_approved", event.isApproved());
+        put(map, "is_pending_approval", event.isPendingApproval()); put(map, "is_sales_active", event.isSalesActive());
+        put(map, "banner_url", event.getBannerUrl()); put(map, "thumbnail_url", event.getThumbnailUrl()); put(map, "venue", event.getVenue());
+        put(map, "address", event.getAddress()); put(map, "city", event.getCity()); put(map, "latitude", event.getLatitude());
+        put(map, "longitude", event.getLongitude()); put(map, "timezone", event.getTimezone()); put(map, "start_date", event.getStartDate());
+        put(map, "end_date", event.getEndDate()); put(map, "registration_deadline", event.getRegistrationDeadline());
+        put(map, "max_attendees", event.getMaxAttendees()); put(map, "current_attendees", event.getCurrentAttendees());
+        put(map, "is_featured", event.isFeatured()); put(map, "tags", event.getTags() == null ? new String[0] : event.getTags().toArray(String[]::new));
+        put(map, "published_at", event.getPublishedAt()); put(map, "created_at", event.getCreatedAt()); put(map, "updated_at", event.getUpdatedAt());
+        return map;
     }
 
-    private static String tz(String x) {
-        return x == null || x.isBlank() ? "UTC" : x;
+    private Map<String, Object> scheduleMap(EventSchedule schedule) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        put(map, "id", schedule.getId()); put(map, "event_id", schedule.getEventId()); put(map, "title", schedule.getTitle());
+        put(map, "description", schedule.getDescription()); put(map, "start_time", schedule.getStartTime()); put(map, "end_time", schedule.getEndTime());
+        put(map, "speaker", schedule.getSpeaker()); put(map, "location", schedule.getLocation()); put(map, "icon", schedule.getIcon());
+        put(map, "sort_order", schedule.getSortOrder()); put(map, "created_at", schedule.getCreatedAt()); put(map, "updated_at", schedule.getUpdatedAt());
+        return map;
     }
 
-    private static String cat(String x) {
-        return x == null || x.isBlank() ? "OTHER" : x.toUpperCase();
+    private Map<String, Object> timelineMap(EventTimeline timeline) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        put(map, "id", timeline.getId()); put(map, "event_id", timeline.getEventId()); put(map, "title", timeline.getTitle());
+        put(map, "description", timeline.getDescription()); put(map, "due_date", timeline.getDueDate()); put(map, "status", timeline.getStatus());
+        put(map, "assignee", timeline.getAssignee()); put(map, "priority", timeline.getPriority()); put(map, "progress", timeline.getProgress());
+        put(map, "sort_order", timeline.getSortOrder()); put(map, "created_at", timeline.getCreatedAt()); put(map, "updated_at", timeline.getUpdatedAt());
+        return map;
     }
 
-    private static String catNullable(String x) {
-        return x == null || x.isBlank() ? null : x.toUpperCase();
+    private Map<String, Object> venueMap(Venue venue) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        put(map, "id", venue.getId()); put(map, "organizer_id", venue.getOrganizerId()); put(map, "name", venue.getName());
+        put(map, "address", venue.getAddress()); put(map, "city", venue.getCity()); put(map, "capacity", venue.getCapacity());
+        put(map, "image_url", venue.getImageUrl()); put(map, "created_at", venue.getCreatedAt()); put(map, "updated_at", venue.getUpdatedAt());
+        return map;
     }
 
-    private static String or(String x, String d) {
-        return x == null || x.isBlank() ? d : x;
+    private Map<String, Object> invitationMap(Invitation invitation, String eventTitle) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        put(map, "id", invitation.getId()); put(map, "event_id", invitation.getEventId()); put(map, "event_title", eventTitle);
+        put(map, "invited_by", invitation.getInvitedBy()); put(map, "email", invitation.getEmail()); put(map, "token", invitation.getToken());
+        put(map, "status", enumName(invitation.getStatus())); put(map, "sent_at", invitation.getSentAt()); put(map, "responded_at", invitation.getRespondedAt());
+        put(map, "created_at", invitation.getCreatedAt()); put(map, "updated_at", invitation.getUpdatedAt());
+        return map;
     }
 
-    private static int n(Integer x) {
-        return x == null ? 0 : x;
+    private Map<String, Object> templateMap(EventTemplate template) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        put(map, "id", template.getId()); put(map, "organizer_id", template.getOrganizerId()); put(map, "name", template.getName());
+        put(map, "description", template.getDescription()); put(map, "category", enumName(template.getCategory())); put(map, "venue", template.getVenue());
+        put(map, "address", template.getAddress()); put(map, "city", template.getCity()); put(map, "banner_url", template.getBannerUrl());
+        put(map, "tags", template.getTags() == null ? new String[0] : template.getTags().toArray(String[]::new));
+        put(map, "ticket_types_json", template.getTicketTypes()); put(map, "schedules_json", template.getSchedules());
+        put(map, "timelines_json", template.getTimelines()); put(map, "created_at", template.getCreatedAt()); put(map, "updated_at", template.getUpdatedAt());
+        return map;
     }
 
-    private static String[] arr(List<String> x) {
-        return x == null ? new String[0] : x.toArray(String[]::new);
+    private Map<String, Object> reviewMap(Review review, String eventTitle) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        put(map, "id", review.getId()); put(map, "event_id", review.getEventId()); put(map, "user_id", review.getUserId());
+        put(map, "event_title", eventTitle); put(map, "event_banner_url", events.findById(review.getEventId()).map(Event::getBannerUrl).orElse(null));
+        put(map, "rating", review.getRating()); put(map, "comment", review.getComment()); put(map, "is_public", review.isPublicReview());
+        put(map, "created_at", review.getCreatedAt()); put(map, "updated_at", review.getUpdatedAt());
+        return map;
     }
 
-    private static String[] arrNullable(List<String> x) {
-        return x == null ? null : x.toArray(String[]::new);
+    private Map<String, Object> outboxMap(EventOutboxEvent event) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        put(map, "event_id", event.getEventId()); put(map, "topic", event.getTopic()); put(map, "event_key", event.getEventKey());
+        put(map, "event_type", event.getEventType()); put(map, "aggregate_id", event.getAggregateId());
+        put(map, "correlation_id", event.getCorrelationId()); put(map, "payload", event.getPayload());
+        put(map, "occurred_at", event.getOccurredAt()); put(map, "published_at", event.getPublishedAt()); put(map, "attempts", event.getAttempts());
+        put(map, "last_error", event.getLastError()); put(map, "locked_at", event.getLockedAt()); put(map, "locked_by", event.getLockedBy());
+        put(map, "next_attempt_at", event.getNextAttemptAt()); put(map, "dead_lettered_at", event.getDeadLetteredAt());
+        put(map, "dead_letter_reason", event.getDeadLetterReason());
+        return map;
     }
 
-    private static long longv(Map<String, Object> m, String k) {
-        Object x = m.get(k);
-        return x instanceof Number n ? n.longValue() : 0;
+    private Map<String, Object> ticketMap(EventTicketTypeProjection projection) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        put(map, "id", projection.getId()); put(map, "event_id", projection.getEventId()); put(map, "name", projection.getName());
+        put(map, "description", projection.getDescription()); put(map, "price", projection.getPrice()); put(map, "total_quantity", projection.getTotalQuantity());
+        put(map, "sold_quantity", projection.getSoldQuantity()); put(map, "max_per_order", projection.getMaxPerOrder()); put(map, "is_active", projection.isActive());
+        put(map, "source_event_id", projection.getSourceEventId()); put(map, "updated_at", projection.getUpdatedAt());
+        return map;
     }
+
+    private Map<String, Object> settingMap(EventSetting setting) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        put(map, "setting_key", setting.getKey()); put(map, "setting_value", setting.getValue()); put(map, "value_type", setting.getValueType());
+        put(map, "updated_at", setting.getUpdatedAt()); put(map, "updated_by", setting.getUpdatedBy());
+        return map;
+    }
+
+    private static void put(Map<String, Object> map, String key, Object value) { map.put(key, value); }
+    private static String enumName(Enum<?> value) { return value == null ? null : value.name(); }
+    private static String category(String value) { return value == null || value.isBlank() ? "OTHER" : value.toUpperCase(Locale.ROOT); }
+    private static String nullableCategory(String value) { return value == null || value.isBlank() ? null : value.toUpperCase(Locale.ROOT); }
+    private static String timezone(String value) { return value == null || value.isBlank() ? "UTC" : value; }
+    private static String pgArray(List<String> values) {
+        if (values == null || values.isEmpty()) return "{}";
+        return "{" + values.stream().map(v -> "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\"").collect(java.util.stream.Collectors.joining(",")) + "}";
+    }
+    private static String nullablePgArray(List<String> values) { return values == null ? null : pgArray(values); }
+    private static int value(Integer value) { return value == null ? 0 : value; }
+    private static String defaultText(String value, String fallback) { return value == null || value.isBlank() ? fallback : value; }
+    private static <T> T defaultValue(T value, T fallback) { return value == null ? fallback : value; }
 }
