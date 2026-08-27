@@ -19,7 +19,6 @@
     <description>Phase 10 multi-service repository. Java services remain in the Maven reactor; Chat is Node.js and AI is Python.</description>
 
     <modules>
-        <module>legacy-monolith</module>
         <module>auth-service</module>
         <module>user-service</module>
         <module>event-service</module>

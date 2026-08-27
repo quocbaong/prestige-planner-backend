@@ -1,8 +1,6 @@
 package com.prestigeplanner.gateway.filter;
-import com.prestigeplanner.gateway.route.GatewayRouteProperties;
-import com.prestigeplanner.gateway.filter.CorrelationIdFilter;
-import com.prestigeplanner.gateway.security.JwtVerificationGlobalFilter;
 
+import com.prestigeplanner.gateway.security.JwtVerificationGlobalFilter;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
@@ -34,7 +32,6 @@ public class IdentityPropagationGlobalFilter implements GlobalFilter, Ordered {
     }
     private static String claim(Object claims,String name){
         if(claims instanceof Jwt jwt)return jwt.getClaimAsString(name);
-        if(claims instanceof io.jsonwebtoken.Claims jwt)return jwt.get(name,String.class);
         return null;
     }
 }

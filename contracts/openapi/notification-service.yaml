@@ -34,6 +34,16 @@ paths:
       security: [{bearerAuth: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BroadcastRequest'}}}}
       responses: {'200': {description: Broadcast accepted}, '401': {description: Unauthorized}, '403': {description: Admin role required}}
+  /api/v1/admin/settings/notification:
+    get:
+      operationId: getNotificationSettings
+      security: [{bearerAuth: []}]
+      responses: {'200': {description: Notification-owned adapter settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, '403': {description: Admin role required}}
+    post:
+      operationId: updateNotificationSettings
+      security: [{bearerAuth: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}
+      responses: {'200': {description: Updated Notification-owned settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, '403': {description: Admin role required}}
   /actuator/health/liveness:
     get: {operationId: notificationserviceLiveness, responses: {'200': {description: Service liveness}}}
   /actuator/health/readiness:
@@ -90,3 +100,4 @@ components:
         totalReachPercent: {type: integer}
         avgOpenRatePercent: {type: integer}
         negativeFeedbackPercent: {type: integer}
+    SettingsMap: {type: object, additionalProperties: {type: string}, description: Only api.sendGridActive is accepted.}

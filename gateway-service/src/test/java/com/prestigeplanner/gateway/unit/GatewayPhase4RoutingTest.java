@@ -17,10 +17,9 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties={"ROUTE_AUTH_SERVICE_ENABLED=true","ROUTE_USER_SERVICE_ENABLED=true","ROUTE_USER_FEEDBACK_ENABLED=true"})
 class GatewayPhase4RoutingTest {
     @Autowired RouteLocator routes;
-    @Test void phase4RoutesPrecedeRollbackFallback(){
+    @Test void phase4RoutesAreOwnedWithoutCatchAllFallback(){
         var all=routes.getRoutes().collectList().block();
-        assertThat(all).extracting(r->r.getId()).contains("auth-service-auth","user-service-users","user-service-admin-feedback","legacy-api-v1");
-        int fallback=all.stream().filter(r->r.getId().equals("legacy-api-v1")).findFirst().orElseThrow().getOrder();
-        assertThat(all.stream().filter(r->r.getId().startsWith("auth-service")||r.getId().startsWith("user-service")).allMatch(r->r.getOrder()<fallback)).isTrue();
+        assertThat(all).extracting(r->r.getId()).contains("auth-service-auth","user-service-users","user-service-admin-feedback");
+        assertThat(all).noneMatch(r -> r.getId().contains("legacy"));
     }
 }

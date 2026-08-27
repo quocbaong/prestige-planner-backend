@@ -33,8 +33,6 @@ prestigeplanner:
   phase: 10
   service: gateway-service
   gateway:
-    legacy-uri: ${LEGACY_BASE_URL:http://localhost:8099}
-    legacy-websocket-uri: ${LEGACY_WEBSOCKET_URL:ws://localhost:8099}
     max-request-size-bytes: ${GATEWAY_MAX_REQUEST_SIZE_BYTES:10485760}
     rate-limit:
       enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
@@ -44,8 +42,6 @@ prestigeplanner:
     jwt:
       jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
       issuer: ${AUTH_ISSUER:http://localhost:8081}
-      accept-legacy-hmac: ${ACCEPT_LEGACY_HMAC:true}
-      legacy-secret: ${JWT_SECRET:dev-secret-key-minimum-32-characters-long}
     # Keep disabled until the corresponding service owns the path and its contract is verified.
     route-flags:
       # Phase 9 skeleton routes. Both flags are deliberately disabled in every environment.
@@ -60,7 +56,7 @@ prestigeplanner:
         enabled: ${ROUTE_CHAT_SERVICE_ENABLED:false}
         order: 20
       # Phase 10 AI is an operational skeleton only. Keep its upstream route
-      # disabled and block the legacy fallback until a future contract is approved.
+      # disabled until a future contract is approved.
       - id: ai-service-skeleton
         path: /api/v1/ai/**
         target: ${AI_SERVICE_URL:http://localhost:8090}
@@ -68,6 +64,11 @@ prestigeplanner:
         order: 20
       - id: auth-service-auth
         path: /api/v1/auth/**
+        target: ${AUTH_SERVICE_URL:http://localhost:8081}
+        enabled: ${ROUTE_AUTH_SERVICE_ENABLED:false}
+        order: 5
+      - id: auth-service-admin-security-settings
+        path: /api/v1/admin/settings/security
         target: ${AUTH_SERVICE_URL:http://localhost:8081}
         enabled: ${ROUTE_AUTH_SERVICE_ENABLED:false}
         order: 5
@@ -86,6 +87,11 @@ prestigeplanner:
         target: ${USER_SERVICE_URL:http://localhost:8082}
         enabled: ${ROUTE_USER_FEEDBACK_ENABLED:false}
         order: 7
+      - id: user-service-admin-branding-settings
+        path: /api/v1/admin/settings/branding
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_SERVICE_ENABLED:false}
+        order: 6
       - id: notification-service-notifications-root
         path: /api/v1/notifications
         target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
@@ -103,6 +109,11 @@ prestigeplanner:
         order: 5
       - id: notification-service-admin-broadcast
         path: /api/v1/admin/broadcast/**
+        target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+        enabled: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:false}
+        order: 5
+      - id: notification-service-admin-settings
+        path: /api/v1/admin/settings/notification
         target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
         enabled: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:false}
         order: 5

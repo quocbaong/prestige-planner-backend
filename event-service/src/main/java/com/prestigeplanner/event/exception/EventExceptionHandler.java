@@ -8,6 +8,7 @@ import org.springframework.http.*;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.util.List;
 
@@ -38,6 +39,35 @@ class EventExceptionHandler {
                                 "Request validation failed",
                                 CorrelationContext.current(),
                                 details));
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<ApiError> denied(AccessDeniedException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ApiError("EVENT_ACCESS_DENIED", ex.getMessage(),
+                        CorrelationContext.current(), List.of()));
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    ResponseEntity<ApiError> invalid(IllegalArgumentException ex) {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("EVENT_INVALID_REQUEST", ex.getMessage(),
+                        CorrelationContext.current(), List.of()));
+    }
+
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
+    ResponseEntity<ApiError> malformed(Exception ex) {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("EVENT_INVALID_REQUEST", "Malformed request",
+                        CorrelationContext.current(), List.of()));
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<ApiError> unexpected(Exception ex) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(new ApiError("EVENT_INTERNAL_ERROR", "Internal server error",
+                        CorrelationContext.current(), List.of()));
     }
 
     private static String code(HttpStatusCode status) {

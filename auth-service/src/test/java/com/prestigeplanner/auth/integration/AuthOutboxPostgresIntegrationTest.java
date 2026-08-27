@@ -5,6 +5,7 @@ import com.prestigeplanner.auth.entity.AuthOutboxEvent;
 import com.prestigeplanner.auth.entity.Credential;
 import com.prestigeplanner.auth.repository.AuthOutboxRepository;
 import com.prestigeplanner.auth.repository.CredentialRepository;
+import com.prestigeplanner.auth.repository.SecuritySettingRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
@@ -57,7 +58,23 @@ class AuthOutboxPostgresIntegrationTest {
 
     @Autowired AuthOutboxRepository outbox;
     @Autowired CredentialRepository credentials;
+    @Autowired SecuritySettingRepository securitySettings;
     @Autowired PlatformTransactionManager transactionManager;
+
+    @Test
+    void securitySettingsAreOwnedByAuthSchema() {
+        UUID updatedBy = UUID.randomUUID();
+        securitySettings.save(com.prestigeplanner.auth.entity.SecuritySetting.builder()
+                .key("security.sessionTimeout")
+                .value("30")
+                .updatedBy(updatedBy)
+                .build());
+
+        assertThat(securitySettings.findById("security.sessionTimeout"))
+                .get()
+                .extracting("value", "updatedBy")
+                .containsExactly("30", updatedBy);
+    }
 
     @Test
     void claimAndRetryLifecycleTracksOwnershipAttemptsAndErrors() {

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "source": [
+    "legacy-monolith/src/main/java/com/eventhub/service/DashboardService.java",
+    "legacy-monolith/src/main/java/com/eventhub/service/impl/AdminServiceImpl.java",
+    "docs/phase-11/FRONTEND_API_OWNERSHIP.md"
+  ],
+  "rule": "A fabricated legacy fallback is not migration evidence. PASS requires an owner contract backed by owner data; frontend composition must not query another service database.",
+  "fields": [
+    {"legacyField": "organizer.totalEvents/upcomingEvents", "owner": "event-service", "ownerContract": "/api/v1/organizer/events", "status": "PASS", "remainingAction": "Production runtime/cutover evidence."},
+    {"legacyField": "organizer.totalRevenue/revenue series", "owner": "payment-service", "ownerContract": "/api/v1/organizer/dashboard/finance and /api/v1/organizer/dashboard/revenue", "status": "PASS", "remainingAction": "Production runtime/cutover evidence."},
+    {"legacyField": "organizer per-event registration/attendee/order completion/AOV", "owner": "order-service", "ownerContract": "/api/v1/organizer/events/{eventId}/order-metrics and /order-report", "status": "PASS", "remainingAction": "Production runtime/cutover evidence."},
+    {"legacyField": "organizer per-event sold/static-QR/check-in/rate", "owner": "ticket-service", "ownerContract": "/api/v1/organizer/events/{eventId}/ticket-metrics and /ticket-report", "status": "PASS", "remainingAction": "Production runtime/cutover evidence."},
+    {"legacyField": "organizer per-event conversion funnel stages", "owner": "event-service", "ownerContract": "/api/v1/organizer/events/{eventId}/metrics", "status": "PASS", "remainingAction": "Production runtime/cutover evidence for pageViews/ticketClicks/checkoutCount/completedCount."},
+    {"legacyField": "organizer aggregate totalAttendees/registrationCount/checkinCount/participationRate", "owner": "Order + Ticket projection (approval required)", "ownerContract": null, "status": "FAIL", "legacyDataQuality": "The legacy service mixed registration and ticket entities in one database.", "remainingAction": "Approve and implement an event-owner projection or explicit aggregate contracts; do not join service databases."},
+    {"legacyField": "organizer check-in density by weekday/hour/window", "owner": "ticket-service projection (approval required)", "ownerContract": null, "status": "FAIL", "legacyDataQuality": "When no observations existed, legacy returned hard-coded heatmap percentages.", "remainingAction": "Approve a real ticket-owned aggregate contract/backfill or approve removal of the fabricated visualization."},
+    {"legacyField": "organizer audience age segments", "owner": "User + Order privacy-safe projection (approval required)", "ownerContract": null, "status": "FAIL", "legacyDataQuality": "Missing birth dates were replaced by email-hash buckets and empty data returned fixed percentages.", "remainingAction": "Approve a privacy-reviewed projection/contract or approve removal; never reproduce hash-derived demographics."},
+    {"legacyField": "organizer aggregate conversion funnel", "owner": "event-service projection (approval required)", "ownerContract": null, "status": "FAIL", "legacyDataQuality": "Legacy fabricated reach/interested stages and returned fixed empty-state conversion/AOV values.", "remainingAction": "Approve a real aggregate over event_owned_metrics or approve removal of fabricated aggregate fields."},
+    {"legacyField": "admin totalRevenue/monthlyRevenue and finance export", "owner": "payment-service", "ownerContract": "/api/v1/admin/dashboard/finance and /api/v1/admin/finance/export", "status": "PASS", "remainingAction": "Production runtime/cutover evidence."},
+    {"legacyField": "admin totalEvents/eventCategories", "owner": "event-service aggregate (approval required)", "ownerContract": null, "status": "FAIL", "remainingAction": "Approve an Event aggregate contract; the current event-list contract is not a report aggregate."},
+    {"legacyField": "admin totalAttendees", "owner": "order-service aggregate (approval required)", "ownerContract": null, "status": "FAIL", "remainingAction": "Approve an Order aggregate contract/projection."},
+    {"legacyField": "admin satisfactionRate", "owner": "event-service reviews (approval required)", "ownerContract": null, "status": "FAIL", "legacyDataQuality": "Legacy always returned 4.8 and explicitly marked it as mock.", "remainingAction": "Approve a review-backed aggregate contract or approve removal of the mock field."},
+    {"legacyField": "admin composite dashboard/report export", "owner": "Event + Order + Payment report composition (approval required)", "ownerContract": null, "status": "FAIL", "legacyDataQuality": "Only the Payment-owned finance export has a current contract.", "remainingAction": "Approve a composition owner and contract; no cross-database query or legacy fallback is permitted."}
+  ]
+}

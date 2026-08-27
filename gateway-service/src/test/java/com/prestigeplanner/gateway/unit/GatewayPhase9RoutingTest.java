@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class GatewayPhase9RoutingTest {
     @Test
-    void marketplaceAndChatAreDisabledByDefaultAndFallThroughToLegacy() throws Exception {
+    void marketplaceAndChatAreDisabledByDefaultAndCannotFallThroughToLegacy() throws Exception {
         String yaml = Files.readString(Path.of("src", "main", "resources", "application.yml"));
 
         assertThat(yaml).contains(
@@ -27,10 +27,13 @@ class GatewayPhase9RoutingTest {
         GatewayRouteProperties properties = new GatewayRouteProperties();
         properties.setRouteFlags(List.of(flag("marketplace-service-skeleton", false), flag("chat-service-skeleton", false)));
         assertThat(new GatewayConfiguration().enabledRouteFlags(properties)).isEmpty();
+        assertThat(new GatewayConfiguration().unavailablePhase9RouteFlags(properties))
+                .extracting(GatewayRouteProperties.RouteFlag::getId)
+                .containsExactly("marketplace-service-skeleton", "chat-service-skeleton");
     }
 
     @Test
-    void onlyAnIntentionalFlagCreatesTheSkeletonRouteBeforeLegacyFallback() {
+    void onlyAnIntentionalFlagCreatesTheSkeletonRoute() {
         GatewayRouteProperties properties = new GatewayRouteProperties();
         properties.setRouteFlags(List.of(flag("marketplace-service-skeleton", true), flag("chat-service-skeleton", false)));
 
@@ -40,10 +43,10 @@ class GatewayPhase9RoutingTest {
     }
 
     @Test
-    void chatHasNoWebSocketRouteAndLegacyFallbackKeepsItsOrder() throws Exception {
+    void chatHasNoWebSocketOrCatchAllRoute() throws Exception {
         String config = Files.readString(Path.of("src", "main", "java", "com", "prestigeplanner", "gateway", "config", "GatewayConfiguration.java"));
         assertThat(config).doesNotContain("chat-service:8080", "ws://chat");
-        assertThat(config).contains("routes.route(\"legacy-api-v1\"", ".order(1000)");
+        assertThat(config).doesNotContain("legacy-api-v1", ".path(\"/api/v1/**\")");
     }
 
     private static GatewayRouteProperties.RouteFlag flag(String id, boolean enabled) {

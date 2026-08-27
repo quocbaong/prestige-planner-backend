@@ -3,6 +3,7 @@ package com.prestigeplanner.notification.integration;
 import com.prestigeplanner.notification.NotificationServiceApplication;
 import com.prestigeplanner.notification.dto.InternalEventRequest;
 import com.prestigeplanner.notification.repository.InboxEventRepository;
+import com.prestigeplanner.notification.repository.NotificationSettingRepository;
 import com.prestigeplanner.notification.service.EmailDeliveryService;
 import com.prestigeplanner.notification.service.NotificationEventService;
 import org.junit.jupiter.api.Test;
@@ -51,13 +52,14 @@ class NotificationServicePostgresIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired InboxEventRepository inboxEvents;
+    @Autowired NotificationSettingRepository settings;
     @Autowired NotificationEventService events;
     @MockBean EmailDeliveryService emails;
 
     @Test
     void flywayCreatesNotificationOwnedSchemaAndPreservesLegacyStatePayload() {
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success=true", Integer.class))
-                .isEqualTo(2);
+                .isEqualTo(3);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.table_constraints where table_schema='public' and constraint_type='FOREIGN KEY'", Integer.class))
                 .isZero();
 
@@ -96,6 +98,21 @@ class NotificationServicePostgresIntegrationTest {
         assertThatThrownBy(() -> jdbc.update("insert into email_deliveries(id,dedupe_key,to_address,subject,template,payload) values(?,?,?,?,?,cast(? as jsonb))",
                 UUID.randomUUID(), "registration-confirmed:" + eventId, "user@example.test", "Subject", "ticket-confirmation", "{}"))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void sendGridFlagIsOwnedByNotificationSchema() {
+        UUID updatedBy = UUID.randomUUID();
+        settings.save(com.prestigeplanner.notification.entity.NotificationSetting.builder()
+                .key("api.sendGridActive")
+                .value("false")
+                .updatedBy(updatedBy)
+                .build());
+
+        assertThat(settings.findById("api.sendGridActive"))
+                .get()
+                .extracting("value", "updatedBy")
+                .containsExactly("false", updatedBy);
     }
 
     @Test

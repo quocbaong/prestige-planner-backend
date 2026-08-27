@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 2,
+  "phase": 13,
+  "generatedAt": "2026-08-27T23:05:00+07:00",
+  "scope": "LOCAL_BACKEND_AND_SERVICE_CONTAINER_RETIREMENT",
+  "gateA": {"status": "PASS", "acceptedByUser": true},
+  "gateB": {"status": "PASS", "authorizedByUser": true},
+  "phase13Status": "LOCAL_RETIREMENT_COMPLETE",
+  "productionEvidenceAffectsLocalDecision": false,
+  "conclusion": "Gate B local source/build/deploy retirement and final Docker regression PASS. Production retirement, credential revocation and destructive database cleanup were not performed and are outside the user-approved local scope.",
+  "baseline": {
+    "backend": {"branch": "migration/microservices", "head": "ca65421dd074936447aa04d337d5d4e5e977c3f7"},
+    "frontend": {"branch": "migration/microservices", "head": "a22ca1e784222b96d8c95f3751c45139463d598b"},
+    "mobile": {"branch": "main", "head": "46c4fd6eea00b20019c2dc5076157642e3d96dd5"}
+  },
+  "criteria": [
+    {
+      "id": "legacy-source-build-deploy-removal",
+      "status": "PASS",
+      "owner": "Backend/Platform",
+      "evidence": ["legacy-monolith tracked source deleted", "pom.xml has 9 active Java modules", "docker compose --profile all config --services: 29 services and no retired monolith", "Prometheus retired target removed"],
+      "remainingAction": "None. Git history remains the recovery source."
+    },
+    {
+      "id": "gateway-route-and-credential-compatibility-removal",
+      "status": "PASS",
+      "owner": "Gateway",
+      "evidence": ["docs/phase-13/gateway-route-inventory.json: 47 explicit owner routes, retiredRouteCount 0, implicitLegacyRoutes empty", "Gateway HMAC compatibility code and JJWT dependencies removed", "Gateway tests: 32 tests, 0 failures/errors/skips"],
+      "remainingAction": "None for local code/config."
+    },
+    {
+      "id": "future-database-bootstrap-retirement",
+      "status": "PASS",
+      "owner": "Platform/DBA",
+      "evidence": ["bootstrap-core-databases.sh no longer creates or alters the retired database/login", "docker-compose.yml no longer injects the retired database credential identifier"],
+      "remainingAction": "Existing local/production database, role, schema, tables and data were intentionally not dropped or changed."
+    },
+    {
+      "id": "architecture-guardrail",
+      "status": "PASS",
+      "owner": "Backend Architecture",
+      "evidence": ["infrastructure/phase13/verify-phase13-architecture.ps1: PASS", "Phase13LegacyDependencyArchitectureTest: PASS", "JPA JDBC allowlist empty"],
+      "remainingAction": "None."
+    },
+    {
+      "id": "post-retirement-maven-regression",
+      "status": "PASS",
+      "owner": "Backend",
+      "evidence": ["Post-retirement Docker Maven reactor: BUILD SUCCESS; 195 tests, 0 failures/errors; all mandatory Testcontainers executed", "Only the two explicitly opt-in Phase 6 local URL tests skipped", "Gateway post-removal suite: 32 tests, 0 failures/errors/skips"],
+      "remainingAction": "None."
+    },
+    {
+      "id": "post-retirement-compose-runtime",
+      "status": "PASS",
+      "owner": "Local operator",
+      "evidence": ["infrastructure/phase13/evidence/local-docker/gate-a-docker-20260827T162202Z.log", "All active images rebuilt", "Retired project container removed without deleting volumes", "Every owner service healthy", "Gateway readiness/restart and terminal skeleton smoke PASS", "Chat/AI graceful shutdown/restart PASS", "Blocking runtime log scan: 0 matches"],
+      "remainingAction": "None."
+    },
+    {
+      "id": "production-backup-reconciliation-ha-canary",
+      "status": "NOT PROVEN",
+      "owner": "Production Platform/DBA/SRE",
+      "evidence": ["No production authority or evidence used under the user-selected local scope"],
+      "remainingAction": "Out of local scope; do not represent local Docker as production evidence."
+    },
+    {
+      "id": "production-credential-network-retirement",
+      "status": "BLOCKED",
+      "owner": "Authorized production operator",
+      "evidence": ["Only identifiers were inventoried; no values logged", "No production credential, route, security group or workload was changed"],
+      "remainingAction": "Out of local scope and requires separate production authority."
+    },
+    {
+      "id": "git-hygiene",
+      "status": "PASS",
+      "owner": "Repository maintainers",
+      "evidence": ["No commit or push", "Legacy tracked deletions are unstaged and recoverable from Git history"],
+      "remainingAction": "None."
+    }
+  ],
+  "credentialInventory": [
+    {"identifier": "retired database login / retired database password parameter", "localReferenceStatus": "REMOVED", "productionStatus": "NOT PROVEN"},
+    {"identifier": "Gateway legacy HMAC acceptance / shared HMAC key parameter", "localReferenceStatus": "REMOVED", "productionStatus": "NOT PROVEN"},
+    {"identifier": "event/ticket compatibility tokens", "localReferenceStatus": "ACTIVE_OWNER_SERVICE_INTEGRATION", "productionStatus": "NOT PROVEN"},
+    {"identifier": "notification internal token", "localReferenceStatus": "ACTIVE_OWNER_SERVICE_INTEGRATION", "productionStatus": "NOT PROVEN"}
+  ],
+  "gateBOperations": [
+    {"target": "legacy source module and Dockerfile", "status": "PASS"},
+    {"target": "root Maven aggregator entry", "status": "PASS"},
+    {"target": "Compose service, build, healthcheck, environment and profile membership", "status": "PASS"},
+    {"target": "future bootstrap references for retired database/login/password parameter", "status": "PASS"},
+    {"target": "Gateway HTTP/WebSocket catch-all, URI properties and route flag", "status": "PASS"},
+    {"target": "Gateway legacy HMAC verifier and JJWT dependencies", "status": "PASS"},
+    {"target": "Prometheus retired scrape target", "status": "PASS"},
+    {"target": "production workload/network/credentials", "status": "NOT EXECUTED", "reason": "outside local scope and no authority"},
+    {"target": "existing database/schema/table/data", "status": "NOT EXECUTED", "reason": "explicitly excluded; separate destructive approval required"}
+  ],
+  "definitionOfDone": [
+    {"item": "Gateway has only explicit owner-service routes and no retired fallback", "status": "PASS", "evidence": "route inventory and Gateway tests"},
+    {"item": "Retired monolith absent from active local source/build/deploy/monitoring/bootstrap", "status": "PASS", "evidence": "architecture guard, Maven module list and Compose service list"},
+    {"item": "No retired scheduler/listener/consumer can run locally", "status": "PASS", "evidence": "source module and Compose workload removed"},
+    {"item": "No shared Entity/Repository/new-service retired dependency", "status": "PASS", "evidence": "architecture tests and empty JDBC allowlist"},
+    {"item": "Local migration/persistence regression", "status": "PASS", "evidence": "Post-retirement Docker reactor: 195 tests, 0 failures/errors; mandatory Testcontainers executed"},
+    {"item": "Payment mock/static QR retained; Marketplace/Chat/AI/Mobile remain skeleton-compatible", "status": "PASS", "evidence": "scope unchanged and Gateway skeleton terminal routes"},
+    {"item": "Production reconciliation, HA, canary, backup/PITR/restore", "status": "NOT PROVEN", "evidence": "outside local scope"},
+    {"item": "Production credentials/private route revoked", "status": "BLOCKED", "evidence": "outside local scope and no authority"},
+    {"item": "Full final local Docker regression after retirement", "status": "PASS", "evidence": "gate-a-docker-20260827T162202Z.log"},
+    {"item": "Git history/audit source remains retrievable", "status": "PASS", "evidence": "no history rewrite, commit or push"}
+  ]
+}

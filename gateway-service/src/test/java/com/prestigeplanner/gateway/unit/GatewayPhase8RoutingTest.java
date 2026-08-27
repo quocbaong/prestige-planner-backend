@@ -35,13 +35,9 @@ class GatewayPhase8RoutingTest {
     }
 
     @Test
-    void disabledPhase8FlagFallsThroughToLegacyApiRoute() throws Exception {
+    void disabledPhase8FlagCannotFallThroughToCatchAll() throws Exception {
         String config = Files.readString(Path.of("src", "main", "java", "com", "prestigeplanner", "gateway", "config", "GatewayConfiguration.java"));
-        assertThat(config).contains(
-                ".filter(GatewayRouteProperties.RouteFlag::isEnabled)",
-                "routes.route(\"legacy-api-v1\"",
-                ".order(1000)",
-                ".path(\"/api/v1/**\")",
-                ".uri(properties.getLegacyUri())");
+        assertThat(config).contains(".filter(GatewayRouteProperties.RouteFlag::isEnabled)");
+        assertThat(config).doesNotContain("legacy-api-v1", ".path(\"/api/v1/**\")");
     }
 }

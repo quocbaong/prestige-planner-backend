@@ -26,7 +26,7 @@ x-spring-service: &spring-service
 services:
   core-postgres:
     <<: *default-logging
-    profiles: [core, commerce, all]
+    profiles: [core, commerce, observability, all]
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: postgres
@@ -44,14 +44,13 @@ services:
 
   core-db-bootstrap:
     <<: *default-logging
-    profiles: [core, commerce, all]
+    profiles: [core, commerce, observability, all]
     image: postgres:16-alpine
     environment:
       PGHOST: core-postgres
       POSTGRES_DB: postgres
       POSTGRES_USER: core_owner
       POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:-local-core-only}
-      LEGACY_DB_PASSWORD: ${LEGACY_DB_PASSWORD:-local-legacy-only}
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
       TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:-local-ticket-only}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local-auth-only}
@@ -68,7 +67,7 @@ services:
 
   payment-postgres:
     <<: *default-logging
-    profiles: [commerce, all]
+    profiles: [commerce, observability, all]
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: payment_db
@@ -87,7 +86,7 @@ services:
 
   payment-db-bootstrap:
     <<: *default-logging
-    profiles: [commerce, all]
+    profiles: [commerce, observability, all]
     image: postgres:16-alpine
     environment:
       PGHOST: payment-postgres
@@ -194,8 +193,6 @@ services:
     ports: ["8080:8080"]
     environment:
       SPRING_PROFILES_ACTIVE: docker
-      LEGACY_BASE_URL: http://legacy-monolith:8099
-      LEGACY_WEBSOCKET_URL: ws://legacy-monolith:8099
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus,gateway
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
@@ -210,8 +207,6 @@ services:
       PAYMENT_SERVICE_URL: http://payment-service:8080
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
-      ACCEPT_LEGACY_HMAC: "true"
       ROUTE_AUTH_SERVICE_ENABLED: ${ROUTE_AUTH_SERVICE_ENABLED:-true}
       ROUTE_USER_SERVICE_ENABLED: ${ROUTE_USER_SERVICE_ENABLED:-true}
       ROUTE_USER_FEEDBACK_ENABLED: ${ROUTE_USER_FEEDBACK_ENABLED:-true}
@@ -235,52 +230,10 @@ services:
       ROUTE_CHAT_SERVICE_ENABLED: ${ROUTE_CHAT_SERVICE_ENABLED:-false}
       ROUTE_AI_SERVICE_ENABLED: ${ROUTE_AI_SERVICE_ENABLED:-false}
     depends_on:
-      legacy-monolith: {condition: service_healthy}
       auth-service: {condition: service_healthy}
       user-service: {condition: service_healthy}
       event-service: {condition: service_healthy}
       notification-service: {condition: service_healthy}
-
-  legacy-monolith:
-    <<: *spring-service
-    profiles: [core, all]
-    build: {context: ., dockerfile: legacy-monolith/Dockerfile}
-    environment:
-      EVENT_SERVICE_INTERNAL_URL: http://event-service:8080
-      NOTIFICATION_EVENTS_ENABLED: "false"
-      SPRING_PROFILES_ACTIVE: docker
-      SERVER_PORT: 8099
-      DATABASE_URL: jdbc:postgresql://core-postgres:5432/legacydb
-      DB_USER: legacy_owner
-      DB_PASSWORD: ${LEGACY_DB_PASSWORD:-local-legacy-only}
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-local-redis-only}
-      SMTP_HOST: mailpit
-      SMTP_PORT: 1025
-      SMTP_AUTH: "false"
-      SMTP_STARTTLS: "false"
-      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
-      AUTH_ISSUER: http://auth-service:8081
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
-      LEGACY_IDENTITY_WRITES_ENABLED: ${LEGACY_IDENTITY_WRITES_ENABLED:-false}
-      LEGACY_EVENT_WRITES_ENABLED: ${LEGACY_EVENT_WRITES_ENABLED:-true}
-      LEGACY_TICKET_ORDER_WRITES_ENABLED: ${LEGACY_TICKET_ORDER_WRITES_ENABLED:-false}
-      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-phase5-compatibility-token}
-      PAYMENT_MOCK_PUBLIC_URL: ${PAYMENT_MOCK_PUBLIC_URL:-http://localhost:8080}
-      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
-      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
-      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8099/actuator/health/readiness | grep -q 'UP'"]
-      interval: 10s
-      timeout: 5s
-      retries: 15
-      start_period: 30s
-    depends_on:
-      core-db-bootstrap: {condition: service_completed_successfully}
-      redis: {condition: service_healthy}
-      mailpit: {condition: service_started}
 
   auth-service: &service
     <<: *spring-service
@@ -341,7 +294,6 @@ services:
     depends_on:
       core-db-bootstrap: {condition: service_completed_successfully}
       kafka-topic-bootstrap: {condition: service_completed_successfully}
-      legacy-monolith: {condition: service_healthy}
       auth-service: {condition: service_healthy}
       ticket-service: {condition: service_healthy}
   ticket-service:

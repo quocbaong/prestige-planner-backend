@@ -18,11 +18,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 class GatewayAuthenticationBoundaryTest {
     @Test void protectedRouteWithoutTokenIs401AndNotForwarded() {
         JwtVerificationGlobalFilter filter=new JwtVerificationGlobalFilter(new GatewayRouteProperties());
-        ServerWebExchange exchange=MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/attendee/registrations").build());
+        MockServerWebExchange exchange=MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/attendee/registrations").build());
         AtomicBoolean forwarded=new AtomicBoolean();
         filter.filter(exchange,next->{forwarded.set(true);return Mono.empty();}).block();
         assertThat(exchange.getResponse().getStatusCode().value()).isEqualTo(401);
         assertThat(forwarded).isFalse();
+        String body = exchange.getResponse().getBodyAsString().block();
+        assertThat(body).contains("\"code\":\"AUTHENTICATION_REQUIRED\"")
+                .contains("\"correlationId\":")
+                .contains("\"details\":[]");
     }
     @Test void publicRouteWithoutTokenRemainsForwardable() {
         JwtVerificationGlobalFilter filter=new JwtVerificationGlobalFilter(new GatewayRouteProperties());
@@ -31,5 +35,13 @@ class GatewayAuthenticationBoundaryTest {
         filter.filter(exchange,next->{forwarded.set(true);return Mono.empty();}).block();
         assertThat(forwarded).isTrue();
         assertThat(exchange.getResponse().getStatusCode()).isNull();
+    }
+    @Test void adminSettingRouteWithoutTokenIs401AndNotForwarded() {
+        JwtVerificationGlobalFilter filter=new JwtVerificationGlobalFilter(new GatewayRouteProperties());
+        ServerWebExchange exchange=MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/admin/settings/security").build());
+        AtomicBoolean forwarded=new AtomicBoolean();
+        filter.filter(exchange,next->{forwarded.set(true);return Mono.empty();}).block();
+        assertThat(exchange.getResponse().getStatusCode().value()).isEqualTo(401);
+        assertThat(forwarded).isFalse();
     }
 }

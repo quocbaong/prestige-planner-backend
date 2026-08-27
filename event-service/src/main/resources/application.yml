@@ -49,7 +49,7 @@ prestigeplanner:
     writes-enabled: ${EVENT_WRITES_ENABLED:true}
     events-topic: ${EVENT_EVENTS_TOPIC:prestige-planner.event.events.v1}
     notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
-    ticket-compatibility-url: ${TICKET_COMPATIBILITY_URL:http://localhost:8099}
+    ticket-compatibility-url: ${TICKET_COMPATIBILITY_URL:http://localhost:8084}
     compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-phase5-compatibility-token}
     ticket-compatibility-token: ${TICKET_COMPATIBILITY_TOKEN:local-phase6-ticket-token}
     outbox:

@@ -7,6 +7,7 @@ import com.prestigeplanner.user.entity.OrganizerProfile;
 import com.prestigeplanner.user.entity.UserInboxEvent;
 import com.prestigeplanner.user.kafka.consumer.UserRegisteredConsumer;
 import com.prestigeplanner.user.repository.AttendeeProfileRepository;
+import com.prestigeplanner.user.repository.BrandingSettingRepository;
 import com.prestigeplanner.user.repository.FeedbackRepository;
 import com.prestigeplanner.user.repository.UserInboxRepository;
 import com.prestigeplanner.user.repository.OrganizerProfileRepository;
@@ -65,7 +66,23 @@ class UserProfilePersistenceTest {
     @Autowired OrganizerProfileRepository organizers;
     @Autowired FeedbackRepository feedback;
     @Autowired UserInboxRepository inbox;
+    @Autowired BrandingSettingRepository brandingSettings;
     @Autowired PlatformTransactionManager transactionManager;
+
+    @Test
+    void brandingSettingsAreOwnedByUserSchema() {
+        UUID updatedBy = UUID.randomUUID();
+        brandingSettings.save(com.prestigeplanner.user.entity.BrandingSetting.builder()
+                .key("branding.primaryColor")
+                .value("#4f46e5")
+                .updatedBy(updatedBy)
+                .build());
+
+        assertThat(brandingSettings.findById("branding.primaryColor"))
+                .get()
+                .extracting("value", "updatedBy")
+                .containsExactly("#4f46e5", updatedBy);
+    }
 
     @Test
     void profileRoundTripAndUpdatePreserveJoinedResponseFields() {

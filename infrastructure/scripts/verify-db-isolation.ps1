@@ -33,19 +33,17 @@ function Assert-Denied([string]$database, [string]$user, [string]$password) {
 try {
     $ticketPassword = Value-OrDefault $env:TICKET_DB_PASSWORD 'local-ticket-only'
     $orderPassword = Value-OrDefault $env:ORDER_DB_PASSWORD 'local-order-only'
-    $legacyPassword = Value-OrDefault $env:LEGACY_DB_PASSWORD 'local-legacy-only'
     $paymentPassword = Value-OrDefault $env:PAYMENT_DB_PASSWORD 'local-payment-only'
 
     Assert-Allowed 'ticket_db' 'ticket_owner' $ticketPassword
     Assert-Allowed 'order_db' 'order_owner' $orderPassword
     Assert-Denied 'order_db' 'ticket_owner' $ticketPassword
     Assert-Denied 'ticket_db' 'order_owner' $orderPassword
-    Assert-Denied 'ticket_db' 'legacy_owner' $legacyPassword
-    Assert-Denied 'order_db' 'legacy_owner' $legacyPassword
-    Assert-Denied 'legacydb' 'order_owner' $orderPassword
-    Assert-Denied 'legacydb' 'payment_owner' $paymentPassword
-    Assert-Denied 'paymentdb' 'legacy_owner' $legacyPassword
-    Write-Output 'PASS: Ticket, Order, legacy and Payment database ownership isolation'
+    Assert-Denied 'paymentdb' 'order_owner' $orderPassword
+    Assert-Denied 'paymentdb' 'ticket_owner' $ticketPassword
+    Assert-Denied 'order_db' 'payment_owner' $paymentPassword
+    Assert-Denied 'ticket_db' 'payment_owner' $paymentPassword
+    Write-Output 'PASS: Ticket, Order and Payment database ownership isolation'
 } finally {
     Pop-Location
 }

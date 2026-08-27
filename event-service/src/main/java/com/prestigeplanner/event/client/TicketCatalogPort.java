@@ -21,13 +21,13 @@ public interface TicketCatalogPort {
 }
 
 @Component
-class LegacyTicketCatalogClient implements TicketCatalogPort {
+class TicketServiceCatalogClient implements TicketCatalogPort {
     private final RestClient client;
     private final String serviceToken;
 
-    LegacyTicketCatalogClient(
+    TicketServiceCatalogClient(
             RestClient.Builder builder,
-            @Value("${prestigeplanner.event.ticket-compatibility-url:http://localhost:8099}")
+            @Value("${prestigeplanner.event.ticket-compatibility-url:http://localhost:8084}")
                     String baseUrl,
             @Value("${prestigeplanner.event.ticket-compatibility-token:local-phase6-ticket-token}")
                     String serviceToken) {

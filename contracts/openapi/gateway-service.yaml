@@ -1,11 +1,11 @@
 openapi: 3.0.3
 info:
   title: Gateway Service Contract
-  version: 1.0.0-phase6
+  version: 1.0.0-phase13
   description: >-
-    Gateway cutover contract for Phase 6 Ticket and Order paths. The gateway
-    preserves the legacy FE paths, request fields, response fields and
-    statuses while routing each path to one writer.
+    Public HTTP contract exposed by the Gateway after the Phase 13 local
+    microservice cutover. Internal service endpoints and disabled skeleton
+    routes are intentionally excluded.
 servers:
   - url: http://localhost:8080
 security:
@@ -205,6 +205,165 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/admin/settings/security:
+    get: {operationId: gatewayGetSecuritySettings, responses: {'200': {description: Auth-owned security settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, '403': {$ref: '#/components/responses/Forbidden'}}}
+    post: {operationId: gatewayUpdateSecuritySettings, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, responses: {'200': {description: Updated Auth-owned security settings}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/admin/settings/branding:
+    get: {operationId: gatewayGetBrandingSettings, responses: {'200': {description: User-owned branding settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, '403': {$ref: '#/components/responses/Forbidden'}}}
+    post: {operationId: gatewayUpdateBrandingSettings, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, responses: {'200': {description: Updated User-owned branding settings}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/admin/settings/notification:
+    get: {operationId: gatewayGetNotificationSettings, responses: {'200': {description: Notification-owned adapter settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, '403': {$ref: '#/components/responses/Forbidden'}}}
+    post: {operationId: gatewayUpdateNotificationSettings, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, responses: {'200': {description: Updated Notification-owned settings}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/auth/login:
+    post: {operationId: gatewayLogin, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}, '401': {$ref: '#/components/responses/Unauthorized'}}}
+  /api/v1/auth/logout:
+    post: {operationId: gatewayLogout, responses: {'200': {$ref: '#/components/responses/Ok'}, '401': {$ref: '#/components/responses/Unauthorized'}}}
+  /api/v1/auth/register:
+    post: {operationId: gatewayRegisterAccount, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}, '400': {$ref: '#/components/responses/BadRequest'}, '409': {$ref: '#/components/responses/Conflict'}}}
+  /api/v1/auth/verify-otp:
+    post: {operationId: gatewayVerifyRegistrationOtp, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/auth/resend-otp:
+    post: {operationId: gatewayResendRegistrationOtp, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/auth/forgot-password:
+    post: {operationId: gatewayForgotPassword, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/auth/verify-reset-otp:
+    post: {operationId: gatewayVerifyResetOtp, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/auth/reset-password:
+    post: {operationId: gatewayResetPassword, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/auth/refresh:
+    post: {operationId: gatewayRefreshToken, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '401': {$ref: '#/components/responses/Unauthorized'}}}
+  /api/v1/users/profile:
+    put: {operationId: gatewayUpdateUserProfile, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}, '401': {$ref: '#/components/responses/Unauthorized'}}}
+  /api/v1/admin/feedback:
+    get: {operationId: gatewayListFeedback, responses: {'200': {$ref: '#/components/responses/Ok'}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/admin/feedback/action:
+    post: {operationId: gatewayActOnFeedback, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/events:
+    get: {operationId: gatewayListPublicEvents, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/events/featured:
+    get: {operationId: gatewayListFeaturedEvents, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/events/upcoming:
+    get: {operationId: gatewayListUpcomingEvents, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/events/{eventKey}:
+    parameters: [{$ref: '#/components/parameters/EventKey'}]
+    get: {operationId: gatewayGetPublicEvent, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}, '404': {$ref: '#/components/responses/NotFound'}}}
+  /api/v1/events/{id}/schedules:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get: {operationId: gatewayGetPublicEventSchedules, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}, '404': {$ref: '#/components/responses/NotFound'}}}
+  /api/v1/events/{id}/timeline:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get: {operationId: gatewayGetPublicEventTimeline, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}, '404': {$ref: '#/components/responses/NotFound'}}}
+  /api/v1/organizer/events:
+    get: {operationId: gatewayListOrganizerEvents, responses: {'200': {$ref: '#/components/responses/Ok'}, '403': {$ref: '#/components/responses/Forbidden'}}}
+    post: {operationId: gatewayCreateEvent, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}, '400': {$ref: '#/components/responses/BadRequest'}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/organizer/events/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get: {operationId: gatewayGetOrganizerEvent, responses: {'200': {$ref: '#/components/responses/Ok'}, '404': {$ref: '#/components/responses/NotFound'}}}
+    put: {operationId: gatewayUpdateEvent, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+    delete: {operationId: gatewayDeleteEvent, responses: {'204': {$ref: '#/components/responses/NoContent'}, '404': {$ref: '#/components/responses/NotFound'}}}
+  /api/v1/organizer/events/{id}/publish:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch: {operationId: gatewayPublishEvent, responses: {'200': {$ref: '#/components/responses/Ok'}, '409': {$ref: '#/components/responses/Conflict'}}}
+  /api/v1/organizer/events/{id}/submit-approval:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch: {operationId: gatewaySubmitEventApproval, responses: {'200': {$ref: '#/components/responses/Ok'}, '409': {$ref: '#/components/responses/Conflict'}}}
+  /api/v1/organizer/events/{id}/toggle-sales:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch: {operationId: gatewayToggleEventSales, responses: {'200': {$ref: '#/components/responses/Ok'}, '409': {$ref: '#/components/responses/Conflict'}}}
+  /api/v1/organizer/events/{eventId}/schedules:
+    parameters: [{$ref: '#/components/parameters/EventId'}]
+    get: {operationId: gatewayListEventSchedules, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateEventSchedule, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/organizer/events/{eventId}/schedules/{id}:
+    parameters: [{$ref: '#/components/parameters/EventId'}, {$ref: '#/components/parameters/Id'}]
+    put: {operationId: gatewayUpdateEventSchedule, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    delete: {operationId: gatewayDeleteEventSchedule, responses: {'204': {$ref: '#/components/responses/NoContent'}}}
+  /api/v1/organizer/events/{eventId}/timelines:
+    parameters: [{$ref: '#/components/parameters/EventId'}]
+    get: {operationId: gatewayListEventTimelines, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateEventTimeline, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/organizer/events/{eventId}/timelines/{id}:
+    parameters: [{$ref: '#/components/parameters/EventId'}, {$ref: '#/components/parameters/Id'}]
+    put: {operationId: gatewayUpdateEventTimeline, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    delete: {operationId: gatewayDeleteEventTimeline, responses: {'204': {$ref: '#/components/responses/NoContent'}}}
+  /api/v1/organizer/events/{eventId}/invitations:
+    parameters: [{$ref: '#/components/parameters/EventId'}]
+    get: {operationId: gatewayListEventInvitations, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateEventInvitation, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/invitations/{token}/accept:
+    parameters: [{$ref: '#/components/parameters/InvitationToken'}]
+    get: {operationId: gatewayAcceptInvitation, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}, '404': {$ref: '#/components/responses/NotFound'}}}
+  /api/v1/organizer/templates:
+    get: {operationId: gatewayListEventTemplates, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateEventTemplate, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/organizer/venues:
+    get: {operationId: gatewayListVenues, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateVenue, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/organizer/venues/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put: {operationId: gatewayUpdateVenue, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    delete: {operationId: gatewayDeleteVenue, responses: {'204': {$ref: '#/components/responses/NoContent'}}}
+  /api/v1/attendee/reviews:
+    get: {operationId: gatewayListAttendeeReviews, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateReview, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/attendee/reviews/events:
+    get: {operationId: gatewayListReviewableEvents, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/events:
+    get: {operationId: gatewayListAdminEvents, responses: {'200': {$ref: '#/components/responses/Ok'}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/admin/events/{id}/approve:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post: {operationId: gatewayApproveEvent, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/events/{id}/suspend:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post: {operationId: gatewaySuspendEvent, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/events/bulk-approve:
+    post: {operationId: gatewayBulkApproveEvents, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/events/bulk-suspend:
+    post: {operationId: gatewayBulkSuspendEvents, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/settings/event:
+    get: {operationId: gatewayGetEventSettings, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayUpdateEventSettings, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/organizer/finance/overview:
+    get: {operationId: gatewayOrganizerFinanceOverview, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/organizer/finance/transactions:
+    get: {operationId: gatewayOrganizerFinanceTransactions, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/organizer/finance/withdrawals:
+    get: {operationId: gatewayOrganizerWithdrawals, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateWithdrawal, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/organizer/dashboard/finance:
+    get: {operationId: gatewayOrganizerDashboardFinance, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/organizer/dashboard/revenue:
+    get: {operationId: gatewayOrganizerDashboardRevenue, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/organizer/reports/financial:
+    get: {operationId: gatewayOrganizerFinancialReport, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/finance/overview:
+    get: {operationId: gatewayAdminFinanceOverview, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/finance/transactions:
+    get: {operationId: gatewayAdminFinanceTransactions, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/finance/withdrawals:
+    get: {operationId: gatewayAdminWithdrawals, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/finance/withdrawals/{withdrawalId}/process:
+    parameters: [{$ref: '#/components/parameters/WithdrawalId'}]
+    post: {operationId: gatewayProcessWithdrawal, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/finance/export:
+    get: {operationId: gatewayExportAdminFinance, responses: {'200': {description: Finance export}}}
+  /api/v1/admin/dashboard/finance:
+    get: {operationId: gatewayAdminDashboardFinance, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/settings/payment:
+    get: {operationId: gatewayGetPaymentSettings, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayUpdatePaymentSettings, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/test/payment-mock-ui:
+    get: {operationId: gatewayPaymentMockUi, security: [], responses: {'200': {description: Local mock payment HTML}}}
+  /api/v1/notifications:
+    get: {operationId: gatewayListNotifications, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/notifications/{id}/read:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post: {operationId: gatewayMarkNotificationRead, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/notifications/read-all:
+    post: {operationId: gatewayMarkAllNotificationsRead, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/broadcast:
+    get: {operationId: gatewayListBroadcasts, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewaySendBroadcast, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'202': {description: Broadcast accepted}}}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -212,7 +371,16 @@ components:
     EventId: {name: eventId, in: path, required: true, schema: {type: string, format: uuid}}
     TicketTypeId: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
     RegistrationId: {name: registrationId, in: path, required: true, schema: {type: string, format: uuid}}
+    Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    EventKey: {name: eventKey, in: path, required: true, schema: {type: string}}
+    InvitationToken: {name: token, in: path, required: true, schema: {type: string}}
+    WithdrawalId: {name: withdrawalId, in: path, required: true, schema: {type: string, format: uuid}}
+  requestBodies:
+    JsonBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/JsonValue'}}}}
   responses:
+    Ok: {description: Successful response, content: {application/json: {schema: {$ref: '#/components/schemas/JsonValue'}}}}
+    Created: {description: Resource created, content: {application/json: {schema: {$ref: '#/components/schemas/JsonValue'}}}}
+    NoContent: {description: Successful response with no content}
     BadRequest: {description: Invalid request or validation failure, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
     Unauthorized: {description: Authentication required, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
     Forbidden: {description: Caller is not allowed, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
@@ -222,13 +390,15 @@ components:
   schemas:
     ErrorResponse:
       type: object
+      required: [code, message, correlationId, details]
       properties:
-        timestamp: {type: string, format: date-time}
-        status: {type: integer, format: int32}
-        error: {type: string}
+        code: {type: string}
         message: {type: string}
-        path: {type: string}
-      additionalProperties: true
+        correlationId: {type: string}
+        details: {type: array, items: {type: string}}
+      additionalProperties: false
+    JsonValue: {type: object, additionalProperties: true}
+    SettingsMap: {type: object, additionalProperties: {type: string}}
     CreateTicketTypeRequest:
       type: object
       required: [name, price, totalQuantity]

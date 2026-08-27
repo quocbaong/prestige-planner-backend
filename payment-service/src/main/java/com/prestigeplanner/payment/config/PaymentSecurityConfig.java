@@ -1,9 +1,11 @@
 package com.prestigeplanner.payment.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
@@ -17,7 +19,8 @@ import org.springframework.context.annotation.Profile;
 @Profile("!test")
 public class PaymentSecurityConfig {
     @Bean
-    SecurityFilterChain paymentSecurity(HttpSecurity http, PaymentServiceTokenFilter serviceTokenFilter) throws Exception {
+    SecurityFilterChain paymentSecurity(HttpSecurity http, PaymentServiceTokenFilter serviceTokenFilter,
+                                        ObjectMapper objectMapper) throws Exception {
         return http.csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
@@ -28,6 +31,13 @@ public class PaymentSecurityConfig {
                         .requestMatchers("/api/v1/organizer/**").hasRole("ORGANIZER")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, exception) ->
+                                SecurityErrorResponse.write(objectMapper, request, response,
+                                        HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED", "Authentication required"))
+                        .accessDeniedHandler((request, response, exception) ->
+                                SecurityErrorResponse.write(objectMapper, request, response,
+                                        HttpStatus.FORBIDDEN, "PAYMENT_ACCESS_DENIED", "Access denied")))
                 .addFilterBefore(serviceTokenFilter, BearerTokenAuthenticationFilter.class)
                 .build();
     }

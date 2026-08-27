@@ -38,7 +38,7 @@ class GatewayPhase6CutoverToggleTest {
     }
 
     @Test
-    void routeOffRemovesEveryPhase6SpecificRouteForLegacyFallback() {
+    void routeOffRemovesEveryPhase6SpecificRouteWithoutFallback() {
         GatewayRouteProperties properties = properties(false);
         assertThat(new GatewayConfiguration().enabledRouteFlags(properties)).isEmpty();
     }

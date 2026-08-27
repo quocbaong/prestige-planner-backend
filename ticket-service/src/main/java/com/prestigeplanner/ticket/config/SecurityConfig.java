@@ -1,5 +1,6 @@
 package com.prestigeplanner.ticket.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.ticket.dto.request.*;
 import com.prestigeplanner.ticket.dto.response.*;
 
@@ -13,6 +14,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.http.HttpStatus;
 
 import java.util.ArrayList;
 import java.util.Locale;
@@ -41,7 +43,8 @@ public class SecurityConfig {
     SecurityFilterChain security(
             HttpSecurity http,
             JwtAuthenticationConverter converter,
-            ServiceTokenFilter serviceTokenFilter)
+            ServiceTokenFilter serviceTokenFilter,
+            ObjectMapper objectMapper)
             throws Exception {
         return http.csrf(csrf -> csrf.disable())
                 .sessionManagement(
@@ -64,6 +67,13 @@ public class SecurityConfig {
                                         .authenticated())
                 .oauth2ResourceServer(
                         oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(converter)))
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, exception) ->
+                                SecurityErrorResponse.write(objectMapper, request, response,
+                                        HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED", "Authentication required"))
+                        .accessDeniedHandler((request, response, exception) ->
+                                SecurityErrorResponse.write(objectMapper, request, response,
+                                        HttpStatus.FORBIDDEN, "TICKET_ACCESS_DENIED", "Access denied")))
                 .addFilterBefore(
                         serviceTokenFilter,
                         org.springframework.security.oauth2.server.resource.web.authentication

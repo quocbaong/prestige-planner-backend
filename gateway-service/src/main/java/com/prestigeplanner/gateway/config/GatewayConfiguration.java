@@ -1,8 +1,7 @@
 package com.prestigeplanner.gateway.config;
-import com.prestigeplanner.gateway.route.GatewayRouteProperties;
-import com.prestigeplanner.gateway.filter.CorrelationIdFilter;
-import com.prestigeplanner.gateway.security.JwtVerificationGlobalFilter;
 
+import com.prestigeplanner.gateway.filter.CorrelationIdFilter;
+import com.prestigeplanner.gateway.route.GatewayRouteProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.cloud.gateway.route.builder.RouteLocatorBuilder;
@@ -47,15 +46,14 @@ public class GatewayConfiguration {
                                 .addRequestParameter("aiRoute", route.getId()))
                         .uri("forward:/internal/phase10/ai-unavailable")));
 
-        routes.route("legacy-websocket", spec -> spec
-                .order(-100)
-                .path("/ws/**", "/api/v1/ws/**")
-                .uri(properties.getLegacyWebsocketUri()));
-
-        routes.route("legacy-api-v1", spec -> spec
-                .order(1000)
-                .path("/api/v1/**")
-                .uri(properties.getLegacyUri()));
+        unavailablePhase9RouteFlags(properties).forEach(route -> routes.route(
+                "phase9-skeleton-disabled-" + route.getId(), spec -> spec
+                        .order(9)
+                        .path(route.getPath())
+                        .filters(filters -> filters
+                                .setPath("/internal/phase9/skeleton-unavailable")
+                                .addRequestParameter("skeletonRoute", route.getId()))
+                        .uri("forward:/internal/phase9/skeleton-unavailable")));
 
         return routes.build();
     }
@@ -85,6 +83,16 @@ public class GatewayConfiguration {
         return properties.getRouteFlags().stream()
                 .filter(route -> !route.isEnabled())
                 .filter(route -> "ai-service-skeleton".equals(route.getId()))
+                .filter(route -> route.getPath() != null)
+                .toList();
+    }
+
+    public List<GatewayRouteProperties.RouteFlag> unavailablePhase9RouteFlags(GatewayRouteProperties properties) {
+        return properties.getRouteFlags().stream()
+                .filter(route -> !route.isEnabled())
+                .filter(route -> route.getId() != null)
+                .filter(route -> route.getId().equals("marketplace-service-skeleton")
+                        || route.getId().equals("chat-service-skeleton"))
                 .filter(route -> route.getPath() != null)
                 .toList();
     }

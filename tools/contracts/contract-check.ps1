@@ -15,6 +15,44 @@ foreach ($file in Get-ChildItem (Join-Path $contracts 'openapi') -Filter *.yaml)
     Require-Text $file.FullName 'info:'
     Require-Text $file.FullName 'paths:'
 }
+$gatewayOpenapi = Join-Path $contracts 'openapi\gateway-service.yaml'
+$gatewayText = Get-Content $gatewayOpenapi -Raw
+$gatewayPaths = [regex]::Matches($gatewayText, '(?m)^  (?<path>/[^:]+):\s*$') |
+    ForEach-Object { $_.Groups['path'].Value }
+if ($gatewayPaths.Count -lt 76) {
+    $lintErrors.Add("Gateway OpenAPI exposes only $($gatewayPaths.Count) paths; expected the 76-path Phase 13 public surface")
+}
+foreach ($requiredPath in @(
+    '/api/v1/auth/login',
+    '/api/v1/auth/register',
+    '/api/v1/users/profile',
+    '/api/v1/events',
+    '/api/v1/organizer/events',
+    '/api/v1/organizer/events/{eventId}/ticket-types',
+    '/api/v1/events/{eventId}/registrations/register',
+    '/api/v1/organizer/finance/overview',
+    '/api/v1/notifications',
+    '/api/v1/admin/broadcast',
+    '/api/v1/admin/settings/security',
+    '/api/v1/admin/settings/branding',
+    '/api/v1/admin/settings/event',
+    '/api/v1/admin/settings/payment',
+    '/api/v1/admin/settings/notification'
+)) {
+    if ($gatewayPaths -notcontains $requiredPath) {
+        $lintErrors.Add("Gateway OpenAPI is missing public path '$requiredPath'")
+    }
+}
+$operationIds = [regex]::Matches($gatewayText, 'operationId:\s*(?<id>[A-Za-z0-9_-]+)') |
+    ForEach-Object { $_.Groups['id'].Value }
+foreach ($duplicate in $operationIds | Group-Object | Where-Object Count -gt 1) {
+    $lintErrors.Add("Gateway OpenAPI has duplicate operationId '$($duplicate.Name)'")
+}
+foreach ($errorField in @('required: [code, message, correlationId, details]',
+        'code: {type: string}', 'correlationId: {type: string}',
+        'details: {type: array, items: {type: string}}')) {
+    Require-Text $gatewayOpenapi $errorField
+}
 $asyncapi = Join-Path $contracts 'asyncapi\prestige-planner-events.yaml'
 Require-Text $asyncapi 'asyncapi: 2.6.0'
 Require-Text $asyncapi 'prestige-planner.order-created.events.v1:'

@@ -32,16 +32,16 @@ class GatewayRoutingTest {
     private RouteLocator routeLocator;
 
     @Test
-    void enabledSpecificRoutePrecedesLegacyCatchAll() {
+    void enabledSpecificRouteIsMaterializedWithoutCatchAll() {
         List<Route> routes = routeLocator.getRoutes().collectList().block();
         assertThat(routes).isNotNull();
         Route selected = routes.stream().filter(route -> route.getId().equals("events-new")).findFirst().orElseThrow();
-        Route fallback = routes.stream().filter(route -> route.getId().equals("legacy-api-v1")).findFirst().orElseThrow();
-        assertThat(selected.getOrder()).isLessThan(fallback.getOrder());
+        assertThat(selected.getOrder()).isEqualTo(10);
+        assertThat(routes).noneMatch(route -> route.getId().contains("legacy"));
     }
 
     @Test
-    void disabledSpecificRouteRollsBackToLegacyCatchAll() {
+    void disabledSpecificRouteCannotCreateAnImplicitFallback() {
         GatewayRouteProperties properties = new GatewayRouteProperties();
         GatewayRouteProperties.RouteFlag flag = new GatewayRouteProperties.RouteFlag();
         flag.setPath("/api/v1/events/**");
@@ -49,10 +49,9 @@ class GatewayRoutingTest {
         flag.setEnabled(false);
         properties.setRouteFlags(List.of(flag));
 
-        // Rollback is a config-only operation: disabling the flag removes the specific route.
         assertThat(new GatewayConfiguration().enabledRouteFlags(properties)).isEmpty();
         List<Route> routes = routeLocator.getRoutes().collectList().block();
         assertThat(routes).isNotNull();
-        assertThat(routes).anyMatch(route -> route.getId().equals("legacy-api-v1"));
+        assertThat(routes).noneMatch(route -> route.getId().contains("legacy"));
     }
 }

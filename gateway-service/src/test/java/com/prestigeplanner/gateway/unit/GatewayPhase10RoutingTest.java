@@ -26,7 +26,7 @@ class GatewayPhase10RoutingTest {
         assertThat(routes).isNotNull();
         assertThat(routes).noneMatch(route -> route.getId().equals("ai-service-skeleton"));
         assertThat(routes).anyMatch(route -> route.getId().equals("phase10-ai-disabled-ai-service-skeleton"));
-        assertThat(routes).anyMatch(route -> route.getId().equals("legacy-api-v1"));
+        assertThat(routes).noneMatch(route -> route.getId().contains("legacy"));
     }
 
     @Test
@@ -47,7 +47,7 @@ class GatewayPhase10RoutingTest {
     }
 
     @Test
-    void aiRouteHasHigherPriorityThanLegacyFallbackWhenEnabled() {
+    void aiRouteRetainsItsExplicitPriorityWhenEnabled() {
         GatewayRouteProperties properties = new GatewayRouteProperties();
         GatewayRouteProperties.RouteFlag flag = new GatewayRouteProperties.RouteFlag();
         flag.setId("ai-service-skeleton");
@@ -58,6 +58,6 @@ class GatewayPhase10RoutingTest {
         properties.setRouteFlags(List.of(flag));
 
         assertThat(new GatewayConfiguration().enabledRouteFlags(properties).getFirst().getOrder())
-                .isLessThan(1000);
+                .isEqualTo(20);
     }
 }

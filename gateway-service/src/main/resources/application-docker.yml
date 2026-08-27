@@ -6,8 +6,6 @@ server:
   port: 8080
 prestigeplanner:
   gateway:
-    legacy-uri: ${LEGACY_BASE_URL:http://legacy-monolith:8099}
-    legacy-websocket-uri: ${LEGACY_WEBSOCKET_URL:ws://legacy-monolith:8099}
     # Service URLs are explicit so the same route contract works in Docker and local runs.
     cors:
       allowed-origins: ${GATEWAY_CORS_ALLOWED_ORIGINS:http://localhost:5173}
