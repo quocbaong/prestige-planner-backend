@@ -62,6 +62,54 @@ Assert-Condition ($chatText -notmatch "org\.springframework|spring\.application|
 Assert-Condition (-not (Get-ChildItem -LiteralPath $chatRoot -Recurse -File -ErrorAction SilentlyContinue |
   Where-Object { $_.Extension -in @('.java', '.class', '.jar') })) "Chat must not contain Java artifacts"
 
+# Regression coverage for the independent Python AI boundary. The mutation is
+# restored in finally, so this test does not leave a repository change behind.
+$aiRoot = Join-Path $repoRoot "ai-service"
+$aiRequired = @(
+  "requirements.txt", "requirements-dev.txt", "pyproject.toml", "Dockerfile", "README.md",
+  "app\main.py", "app\config.py", "app\api\health.py",
+  "app\middleware\correlation_id.py", "app\observability\logging.py", "tests\test_config.py",
+  "tests\test_health.py", "tests\test_logging.py"
+)
+foreach ($relative in $aiRequired) {
+  Assert-Condition (Test-Path -LiteralPath (Join-Path $aiRoot $relative) -PathType Leaf) "AI Python skeleton must contain $relative"
+}
+Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $aiRoot "pom.xml") -PathType Leaf)) "AI must not contain pom.xml"
+Assert-Condition (-not (Get-ChildItem -LiteralPath $aiRoot -Recurse -File -ErrorAction SilentlyContinue |
+  Where-Object { $_.FullName -notmatch "[\\/]target[\\/]" -and $_.Extension -in @('.java', '.class', '.jar') })) "AI must not contain Java artifacts"
+$aiDockerfile = Get-Content -LiteralPath (Join-Path $aiRoot "Dockerfile") -Raw
+Assert-Condition ($aiDockerfile -match 'python:3\.12-slim') "AI must use Python 3.12 slim"
+Assert-Condition ($aiDockerfile -match '(?m)^USER ai\s*$') "AI must run as non-root ai user"
+Assert-Condition ($aiDockerfile -match '/actuator/health/readiness') "AI Dockerfile must define readiness healthcheck"
+$aiProductionFiles = Get-ChildItem -LiteralPath $aiRoot -Recurse -File -Force -ErrorAction SilentlyContinue |
+  Where-Object { $_.FullName -notmatch "[\\/](target|\.venv|__pycache__|\.pytest_cache|\.ruff_cache|\.git)[\\/]" }
+$aiText = ($aiProductionFiles | Where-Object { $_.Name -ne 'README.md' -and $_.FullName -notmatch "[\\/]tests[\\/]" } |
+  ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
+Assert-Condition ($aiText -notmatch '(?i)sqlalchemy|sqlmodel|psycopg|asyncpg|alembic|pymongo|motor|boto3|redis|kafka|openai|anthropic|langchain|transformers|tensorflow|\bembedding\b|\brag\b|\bcopilot\b|\bagent\b|org\.springframework|<project\b') "AI must not contain forbidden persistence/provider/framework markers"
+
+$composeText = Get-Content -LiteralPath (Join-Path $repoRoot "docker-compose.yml") -Raw
+Assert-Condition ($composeText -match 'AI_SERVICE_URL:\s*\$\{AI_SERVICE_URL:-http://ai-service:8080\}') "Gateway Compose must target the AI container when explicitly enabled"
+Assert-Condition ($composeText -match 'ROUTE_AI_SERVICE_ENABLED:\s*\$\{ROUTE_AI_SERVICE_ENABLED:-false\}') "Gateway Compose must keep the AI route disabled by default"
+
+$phase2Verifier = Get-Content -LiteralPath (Join-Path $repoRoot "infrastructure\scripts\verify-phase2.ps1") -Raw
+Assert-Condition ($phase2Verifier -match "ai-service\\\.venv") "Phase 2 verification must use the AI virtual environment"
+Assert-Condition ($phase2Verifier -notmatch '(?m)AI (Ruff|pytest|dependency audit).*\{\s*py\s+-3\.12') "AI verification tools must not run from global Python"
+
+$aiMainPath = Join-Path $aiRoot "app\main.py"
+$aiMainOriginal = [IO.File]::ReadAllText($aiMainPath)
+try {
+  [IO.File]::WriteAllText($aiMainPath, $aiMainOriginal + "`nimport sqlalchemy`n", [Text.UTF8Encoding]::new($false))
+  $verifyCommand = if (Get-Command pwsh -ErrorAction SilentlyContinue) { "pwsh" } else { "powershell" }
+  $previousErrorAction = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  & $verifyCommand -NoProfile -ExecutionPolicy Bypass -File $verifyScript *> $null
+  $mutationExitCode = $LASTEXITCODE
+  $ErrorActionPreference = $previousErrorAction
+  Assert-Condition ($mutationExitCode -ne 0) "architecture verification must reject an AI forbidden dependency"
+} finally {
+  [IO.File]::WriteAllText($aiMainPath, $aiMainOriginal, [Text.UTF8Encoding]::new($false))
+}
+
 $nativeOutsideRepository = @(
   Get-ChildItem -LiteralPath $repoRoot -Directory |
     Where-Object { $_.Name -ne "legacy-monolith" } |

@@ -30,7 +30,7 @@ management:
     tracing:
       endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 7
+  phase: 10
   service: gateway-service
   gateway:
     legacy-uri: ${LEGACY_BASE_URL:http://localhost:8099}
@@ -58,6 +58,13 @@ prestigeplanner:
         path: /api/v1/chat/**
         target: ${CHAT_SERVICE_URL:http://localhost:8089}
         enabled: ${ROUTE_CHAT_SERVICE_ENABLED:false}
+        order: 20
+      # Phase 10 AI is an operational skeleton only. Keep its upstream route
+      # disabled and block the legacy fallback until a future contract is approved.
+      - id: ai-service-skeleton
+        path: /api/v1/ai/**
+        target: ${AI_SERVICE_URL:http://localhost:8090}
+        enabled: ${ROUTE_AI_SERVICE_ENABLED:false}
         order: 20
       - id: auth-service-auth
         path: /api/v1/auth/**

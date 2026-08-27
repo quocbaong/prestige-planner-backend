@@ -230,8 +230,10 @@ services:
       ROUTE_NOTIFICATION_SERVICE_ENABLED: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:-true}
       MARKETPLACE_SERVICE_URL: http://marketplace-service:8080
       CHAT_SERVICE_URL: http://chat-service:8080
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8080}
       ROUTE_MARKETPLACE_SERVICE_ENABLED: ${ROUTE_MARKETPLACE_SERVICE_ENABLED:-false}
       ROUTE_CHAT_SERVICE_ENABLED: ${ROUTE_CHAT_SERVICE_ENABLED:-false}
+      ROUTE_AI_SERVICE_ENABLED: ${ROUTE_AI_SERVICE_ENABLED:-false}
     depends_on:
       legacy-monolith: {condition: service_healthy}
       auth-service: {condition: service_healthy}
@@ -484,9 +486,20 @@ services:
       retries: 15
       start_period: 10s
   ai-service:
-    <<: *service
+    <<: *default-logging
     profiles: [ai, all]
-    build: {context: ., dockerfile: ai-service/Dockerfile}
+    build: {context: ./ai-service, dockerfile: Dockerfile}
+    environment:
+      APP_ENV: production
+      PORT: "8080"
+      LOG_LEVEL: ${AI_LOG_LEVEL:-INFO}
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/actuator/health/readiness', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
 
   prometheus:
     <<: *default-logging

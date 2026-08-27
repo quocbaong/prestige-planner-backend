@@ -38,6 +38,15 @@ public class GatewayConfiguration {
                                 .addRequestParameter("phase6Route", route.getId()))
                         .uri("forward:/internal/phase6/unavailable")));
 
+        unavailableAiRouteFlags(properties).forEach(route -> routes.route(
+                "phase10-ai-disabled-" + route.getId(), spec -> spec
+                        .order(9)
+                        .path(route.getPath())
+                        .filters(filters -> filters
+                                .setPath("/internal/phase10/ai-unavailable")
+                                .addRequestParameter("aiRoute", route.getId()))
+                        .uri("forward:/internal/phase10/ai-unavailable")));
+
         routes.route("legacy-websocket", spec -> spec
                 .order(-100)
                 .path("/ws/**", "/api/v1/ws/**")
@@ -68,6 +77,14 @@ public class GatewayConfiguration {
                         || route.getId().equals("ticket-service-event-ticket-report")
                         || route.getId().equals("order-service-organizer-order-metrics")
                         || route.getId().equals("order-service-organizer-order-report"))
+                .filter(route -> route.getPath() != null)
+                .toList();
+    }
+
+    public List<GatewayRouteProperties.RouteFlag> unavailableAiRouteFlags(GatewayRouteProperties properties) {
+        return properties.getRouteFlags().stream()
+                .filter(route -> !route.isEnabled())
+                .filter(route -> "ai-service-skeleton".equals(route.getId()))
                 .filter(route -> route.getPath() != null)
                 .toList();
     }

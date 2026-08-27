@@ -2,7 +2,7 @@ groups:
   - name: phase2-minimum-alerts
     rules:
       - alert: ServiceHealthDown
-        expr: up{job="spring-services"} == 0
+        expr: up{job=~"spring-services|chat-service|ai-service"} == 0
         for: 2m
         labels: {severity: critical}
         annotations: {summary: 'Phase 2 service health is down'}

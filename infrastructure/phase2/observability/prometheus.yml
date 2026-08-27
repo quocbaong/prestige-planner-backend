@@ -16,9 +16,15 @@ scrape_configs:
           - payment-service:8080
           - marketplace-service:8080
           - notification-service:8080
-          - chat-service:8080
-          - ai-service:8080
           - legacy-monolith:8080
+  - job_name: chat-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [chat-service:8080]
+  - job_name: ai-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [ai-service:8080]
   - job_name: kafka
     static_configs: [{targets: ['kafka-exporter:9308']}]
   - job_name: core-postgres

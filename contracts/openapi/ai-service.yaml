@@ -1,8 +1,11 @@
 openapi: 3.0.3
 info:
   title: AI Service Contract
-  version: 1.0.0-phase1
-  description: Phase 1 boundary contract; business extraction is deferred.
+  version: 10.0.0-skeleton
+  description: >-
+    Draft, not public. Phase 10 Python/FastAPI operational skeleton only;
+    there is no business AI implementation, persistence, model provider, RAG,
+    or AI traffic contract.
 servers:
   - url: http://localhost:8090
 paths:
@@ -12,9 +15,38 @@ paths:
       responses:
         "200":
           description: Service liveness
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
   /actuator/health/readiness:
     get:
       operationId: aiserviceReadiness
       responses:
         "200":
           description: Service readiness
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /actuator/prometheus:
+    get:
+      operationId: aiservicePrometheus
+      description: Prometheus exposition for operational metrics only.
+      responses:
+        "200":
+          description: Prometheus text exposition
+          content:
+            text/plain:
+              schema:
+                type: string
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [UP]

@@ -1,14 +1,18 @@
-FROM maven:3.9-eclipse-temurin-21-alpine AS build
-WORKDIR /workspace
-COPY pom.xml ./pom.xml
-COPY ai-service/pom.xml ai-service/pom.xml
-COPY ai-service/src ai-service/src
-RUN mvn -f ai-service/pom.xml package -DskipTests
-FROM eclipse-temurin:21-jre-alpine
-RUN apk add --no-cache wget
+FROM python:3.12-slim
+
 WORKDIR /app
-RUN addgroup -S spring && adduser -S spring -G spring
-USER spring:spring
-COPY --from=build /workspace/ai-service/target/ai-service-1.0.0-SNAPSHOT.jar app.jar
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8080
+
+COPY requirements.txt ./requirements.txt
+RUN python -m pip install --no-cache-dir --disable-pip-version-check -r requirements.txt \
+    && addgroup --system ai \
+    && adduser --system --ingroup ai ai
+
+COPY --chown=ai:ai app ./app
+USER ai
 EXPOSE 8080
-ENTRYPOINT ["java","-jar","app.jar"]
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=5 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/actuator/health/readiness', timeout=2)"]
+ENTRYPOINT ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]

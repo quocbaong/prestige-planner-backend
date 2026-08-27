@@ -17,9 +17,10 @@ if ([string]::IsNullOrWhiteSpace($AllowlistPath)) {
 $serviceDirs = @(
   "auth-service", "user-service", "event-service", "ticket-service",
   "order-service", "payment-service", "marketplace-service",
-  "notification-service", "ai-service", "gateway-service"
+  "notification-service", "gateway-service"
 )
 $polyglotServiceDirs = @("chat-service")
+$pythonServiceDirs = @("ai-service")
 $persistenceServices = @(
   "auth-service", "user-service", "event-service", "order-service",
   "ticket-service", "payment-service", "notification-service"
@@ -139,6 +140,84 @@ foreach ($service in $polyglotServiceDirs) {
     Assert-ChatContains $dockerfile "Chat container port" 'EXPOSE 8080'
     Assert-ChatContains $dockerfile "Chat healthcheck" '/actuator/health/readiness'
   }
+}
+
+# AI is a separate Python runtime boundary. Keep this check independent from
+# Chat so each polyglot service retains its own dependency and security rules.
+function Assert-PythonContains([string]$text, [string]$label, [string]$pattern) {
+  if ($text -notmatch $pattern) { Add-Violation "$label is missing required marker: $pattern" }
+}
+
+foreach ($service in $pythonServiceDirs) {
+  $serviceRoot = Join-Path $root $service
+  $required = @(
+    "Dockerfile", ".dockerignore", ".gitignore", ".env.example", "README.md",
+    "requirements.txt", "requirements-dev.txt", "pyproject.toml",
+    "app\__init__.py", "app\main.py", "app\config.py",
+    "app\api\__init__.py", "app\api\health.py",
+    "app\middleware\__init__.py", "app\middleware\correlation_id.py",
+    "app\observability\__init__.py", "app\observability\logging.py",
+    "app\observability\metrics.py", "tests\__init__.py", "tests\test_config.py",
+    "tests\test_health.py", "tests\test_logging.py"
+  )
+  foreach ($relative in $required) {
+    if (-not (Test-Path -LiteralPath (Join-Path $serviceRoot $relative) -PathType Leaf)) {
+      Add-Violation "AI Python skeleton is missing: $service/$relative"
+    }
+  }
+
+  if (Test-Path -LiteralPath $serviceRoot -PathType Container) {
+    $pythonFiles = Get-ChildItem -LiteralPath $serviceRoot -Recurse -File -Force -ErrorAction SilentlyContinue |
+      Where-Object {
+        $_.FullName -notmatch "[\\/](target|\.venv|__pycache__|\.pytest_cache|\.ruff_cache|\.git)[\\/]" -and
+        $_.Extension -notin @('.pyc', '.pyo')
+      }
+    foreach ($file in $pythonFiles) {
+      $relative = Relative-RepoPath $file.FullName
+      if ($file.Name -eq '.env' -or $file.Extension -in @('.java', '.class', '.jar') -or $file.Name -eq 'pom.xml') {
+        Add-Violation "AI must not contain generated secrets or Java/Maven artifacts: $relative"
+      }
+      $text = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction SilentlyContinue
+      if ($file.Name -ne 'README.md' -and $text -match '(?i)org\.springframework|spring\.application|SpringBootTest|<project\b|sqlalchemy|sqlmodel|psycopg|asyncpg|alembic|pymongo|motor|boto3|botocore|redis|kafka|openai|anthropic|google-generativeai|langchain|llama[-_]index|transformers|pytorch|tensorflow|Socket\.IO|socket\.io') {
+        Add-Violation "AI contains a forbidden Phase 10 dependency or feature marker: $relative"
+      }
+      if ($file.Name -ne 'README.md' -and $relative -notmatch '^ai-service/tests/' -and $text -match '(?i)\bembedding\b|\bvector(store)?\b|\brag\b|\brecommend(ation)?\b|\bforecast(ing)?\b|\bsentiment\b|\bcopilot\b|\bagent\b') {
+        Add-Violation "AI contains a forbidden Phase 10 feature marker: $relative"
+      }
+      if ($file.Name -ne 'README.md' -and $text -match '(?i)legacy-monolith|auth-service|user-service|event-service|ticket-service|order-service|payment-service|notification-service|marketplace-service|chat-service|DATABASE_URL|DB_PASSWORD|KAFKA_|REDIS_|AWS_|MODEL_API_KEY|OPENAI_API_KEY') {
+        Add-Violation "AI contains a legacy/service dependency or business credential marker: $relative"
+      }
+    }
+  }
+
+  $requirements = Join-Path $serviceRoot 'requirements.txt'
+  if (Test-Path -LiteralPath $requirements -PathType Leaf) {
+    $requirementLines = Get-Content -LiteralPath $requirements |
+      Where-Object { $_.Trim() -and -not $_.Trim().StartsWith('#') }
+    foreach ($line in $requirementLines) {
+      if ($line.Trim() -notmatch '^[A-Za-z0-9_.-]+==\d+(\.\d+){1,3}$') {
+        Add-Violation "AI production requirement is not exactly pinned: $service/requirements.txt: $line"
+      }
+    }
+  }
+
+  $dockerfilePath = Join-Path $serviceRoot 'Dockerfile'
+  if (Test-Path -LiteralPath $dockerfilePath -PathType Leaf) {
+    $dockerfile = Get-Content -LiteralPath $dockerfilePath -Raw
+    Assert-PythonContains $dockerfile 'AI Python 3.12 runtime' 'python:3\.12-slim'
+    Assert-PythonContains $dockerfile 'AI production dependency install' 'pip install.*requirements\.txt'
+    Assert-PythonContains $dockerfile 'AI non-root runtime' '(?m)^USER ai\s*$'
+    Assert-PythonContains $dockerfile 'AI container port' '(?m)^EXPOSE 8080\s*$'
+    Assert-PythonContains $dockerfile 'AI readiness healthcheck' '/actuator/health/readiness'
+    Assert-PythonContains $dockerfile 'AI direct Uvicorn entrypoint' '"uvicorn"'
+  }
+}
+
+$composePath = Join-Path $root 'docker-compose.yml'
+if (Test-Path -LiteralPath $composePath -PathType Leaf) {
+  $compose = Get-Content -LiteralPath $composePath -Raw
+  Assert-PythonContains $compose 'Gateway AI service URL' 'AI_SERVICE_URL:\s*\$\{AI_SERVICE_URL:-http://ai-service:8080\}'
+  Assert-PythonContains $compose 'Gateway AI route disabled default' 'ROUTE_AI_SERVICE_ENABLED:\s*\$\{ROUTE_AI_SERVICE_ENABLED:-false\}'
 }
 
 $productionFiles = [System.Collections.Generic.List[object]]::new()
