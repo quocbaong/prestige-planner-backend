@@ -228,6 +228,10 @@ services:
       ROUTE_PAYMENT_MOCK_ENABLED: ${ROUTE_PAYMENT_MOCK_ENABLED:-true}
       ROUTE_PAYMENT_FINANCE_ENABLED: ${ROUTE_PAYMENT_FINANCE_ENABLED:-false}
       ROUTE_NOTIFICATION_SERVICE_ENABLED: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:-true}
+      MARKETPLACE_SERVICE_URL: http://marketplace-service:8080
+      CHAT_SERVICE_URL: http://chat-service:8080
+      ROUTE_MARKETPLACE_SERVICE_ENABLED: ${ROUTE_MARKETPLACE_SERVICE_ENABLED:-false}
+      ROUTE_CHAT_SERVICE_ENABLED: ${ROUTE_CHAT_SERVICE_ENABLED:-false}
     depends_on:
       legacy-monolith: {condition: service_healthy}
       auth-service: {condition: service_healthy}
@@ -432,9 +436,15 @@ services:
     <<: *service
     profiles: [commerce, all]
     build: {context: ., dockerfile: marketplace-service/Dockerfile}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
   notification-service:
     <<: *service
-    profiles: [core, communication, all]
+    profiles: [core, all]
     build: {context: ., dockerfile: notification-service/Dockerfile}
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/actuator/health/readiness"]
@@ -459,9 +469,20 @@ services:
       kafka-topic-bootstrap: {condition: service_completed_successfully}
       mailpit: {condition: service_started}
   chat-service:
-    <<: *service
+    <<: *default-logging
     profiles: [communication, all]
-    build: {context: ., dockerfile: chat-service/Dockerfile}
+    build: {context: ./chat-service, dockerfile: Dockerfile}
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      LOG_LEVEL: ${CHAT_LOG_LEVEL:-info}
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:8080/actuator/health/readiness', response => process.exit(response.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
   ai-service:
     <<: *service
     profiles: [ai, all]

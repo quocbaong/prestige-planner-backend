@@ -16,7 +16,7 @@
     <version>1.0.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>Prestige Planner backend</name>
-    <description>Phase 1 multi-module monorepo. Legacy behavior remains in legacy-monolith.</description>
+    <description>Phase 9 multi-service repository. Java services remain in the Maven reactor; Chat Service is Node.js.</description>
 
     <modules>
         <module>legacy-monolith</module>
@@ -28,7 +28,6 @@
         <module>payment-service</module>
         <module>marketplace-service</module>
         <module>notification-service</module>
-        <module>chat-service</module>
         <module>ai-service</module>
         <module>gateway-service</module>
     </modules>

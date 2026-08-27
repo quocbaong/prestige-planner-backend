@@ -48,6 +48,17 @@ prestigeplanner:
       legacy-secret: ${JWT_SECRET:dev-secret-key-minimum-32-characters-long}
     # Keep disabled until the corresponding service owns the path and its contract is verified.
     route-flags:
+      # Phase 9 skeleton routes. Both flags are deliberately disabled in every environment.
+      - id: marketplace-service-skeleton
+        path: /api/v1/marketplace/**
+        target: ${MARKETPLACE_SERVICE_URL:http://localhost:8087}
+        enabled: ${ROUTE_MARKETPLACE_SERVICE_ENABLED:false}
+        order: 20
+      - id: chat-service-skeleton
+        path: /api/v1/chat/**
+        target: ${CHAT_SERVICE_URL:http://localhost:8089}
+        enabled: ${ROUTE_CHAT_SERVICE_ENABLED:false}
+        order: 20
       - id: auth-service-auth
         path: /api/v1/auth/**
         target: ${AUTH_SERVICE_URL:http://localhost:8081}

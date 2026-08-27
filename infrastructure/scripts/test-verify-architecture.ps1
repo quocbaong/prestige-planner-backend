@@ -42,6 +42,26 @@ $allowlistMatchCount = if ($entries.Count -eq 0 -and $actualForbidden.Count -eq 
 }
 Assert-Condition ($allowlistMatchCount -eq 0) "allowlist must exactly match current forbidden API files"
 
+# Regression coverage for the Phase 9 polyglot boundary. Chat must remain
+# checked even though it no longer has a Maven module.
+$chatRoot = Join-Path $repoRoot "chat-service"
+$chatRequired = @("package.json", "package-lock.json", "Dockerfile", "README.md", "test\health.test.js")
+foreach ($relative in $chatRequired) {
+  Assert-Condition (Test-Path -LiteralPath (Join-Path $chatRoot $relative) -PathType Leaf) "Chat skeleton must contain $relative"
+}
+Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $chatRoot "pom.xml") -PathType Leaf)) "Chat must not contain pom.xml"
+$chatPackage = Get-Content -LiteralPath (Join-Path $chatRoot "package.json") -Raw | ConvertFrom-Json
+Assert-Condition ($chatPackage.dependencies.express -match "(^|[^0-9])4\.") "Chat must use Express 4"
+Assert-Condition ($chatPackage.scripts.test -match "node --test") "Chat must use the Node test runner"
+Assert-Condition (-not [string]::IsNullOrWhiteSpace([string]$chatPackage.scripts.lint)) "Chat must expose a lint script"
+$chatFiles = Get-ChildItem -LiteralPath $chatRoot -Recurse -File |
+  Where-Object { $_.FullName -notmatch "[\\/]node_modules[\\/]" -and $_.Name -ne "README.md" } |
+  ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }
+$chatText = $chatFiles -join "`n"
+Assert-Condition ($chatText -notmatch "org\.springframework|spring\.application|SpringBootTest|<project\b|Socket\.IO|socket\.io|kafkajs|@aws-sdk|DynamoDB|Prisma|TypeORM|Sequelize|JDBC|EntityManager|JWT_SECRET|S3_BUCKET") "Chat must not contain Phase 9 Java, ORM, database, messaging, storage, or token dependencies"
+Assert-Condition (-not (Get-ChildItem -LiteralPath $chatRoot -Recurse -File -ErrorAction SilentlyContinue |
+  Where-Object { $_.Extension -in @('.java', '.class', '.jar') })) "Chat must not contain Java artifacts"
+
 $nativeOutsideRepository = @(
   Get-ChildItem -LiteralPath $repoRoot -Directory |
     Where-Object { $_.Name -ne "legacy-monolith" } |

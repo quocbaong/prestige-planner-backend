@@ -17,8 +17,9 @@ if ([string]::IsNullOrWhiteSpace($AllowlistPath)) {
 $serviceDirs = @(
   "auth-service", "user-service", "event-service", "ticket-service",
   "order-service", "payment-service", "marketplace-service",
-  "notification-service", "chat-service", "ai-service", "gateway-service"
+  "notification-service", "ai-service", "gateway-service"
 )
+$polyglotServiceDirs = @("chat-service")
 $persistenceServices = @(
   "auth-service", "user-service", "event-service", "order-service",
   "ticket-service", "payment-service", "notification-service"
@@ -80,6 +81,63 @@ foreach ($service in $serviceDirs) {
   $dependencyBlock = [regex]::Match($pom, '(?s)<dependencies>.*?</dependencies>').Value
   if ($dependencyBlock -match "legacy-monolith|<artifactId>.*-service</artifactId>") {
     Add-Violation "$service/pom.xml contains a forbidden service dependency"
+  }
+}
+
+# Chat is intentionally outside the Maven reactor. Keep an explicit
+# polyglot boundary check so removing its POM cannot remove its guardrails.
+function Assert-ChatContains([string]$text, [string]$label, [string]$pattern) {
+  if ($text -notmatch $pattern) { Add-Violation "$label is missing required marker: $pattern" }
+}
+
+foreach ($service in $polyglotServiceDirs) {
+  $serviceRoot = Join-Path $root $service
+  $packagePath = Join-Path $serviceRoot "package.json"
+  $lockPath = Join-Path $serviceRoot "package-lock.json"
+  $dockerfilePath = Join-Path $serviceRoot "Dockerfile"
+  $readmePath = Join-Path $serviceRoot "README.md"
+  $healthTestPath = Join-Path $serviceRoot "test\health.test.js"
+  foreach ($required in @($packagePath, $lockPath, $dockerfilePath, $readmePath, $healthTestPath)) {
+    if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+      Add-Violation "Chat polyglot skeleton is missing: $(Relative-RepoPath $required)"
+    }
+  }
+
+  if (Test-Path -LiteralPath $serviceRoot -PathType Container) {
+    $chatFiles = Get-ChildItem -LiteralPath $serviceRoot -Recurse -File |
+      Where-Object { $_.FullName -notmatch "[\\/]node_modules[\\/]" }
+    foreach ($file in $chatFiles) {
+      $relative = Relative-RepoPath $file.FullName
+      if ($file.Extension -in @(".java", ".class", ".jar") -or $file.Name -eq "pom.xml") {
+        Add-Violation "Chat must not contain Java/Maven artifacts: $relative"
+      }
+      $text = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction SilentlyContinue
+      if ($file.Name -ne "README.md" -and $text -match "org\.springframework|spring\.application|SpringBootTest|<project\b|Socket\.IO|socket\.io|kafkajs|@aws-sdk|DynamoDB|Prisma|TypeORM|Sequelize|JDBC|EntityManager|JWT_SECRET|S3_BUCKET") {
+        Add-Violation "Chat contains a forbidden Phase 9 dependency/config marker: $relative"
+      }
+    }
+  }
+
+  if (Test-Path -LiteralPath $packagePath -PathType Leaf) {
+    try { $chatPackage = Get-Content -LiteralPath $packagePath -Raw | ConvertFrom-Json }
+    catch { Add-Violation "Chat package.json is invalid JSON"; $chatPackage = $null }
+    if ($null -ne $chatPackage) {
+      if ($chatPackage.dependencies.express -notmatch "(^|[^0-9])4\.") {
+        Add-Violation "Chat must use Express 4"
+      }
+      if ($chatPackage.scripts.test -notmatch "node --test" -or $chatPackage.scripts.lint -notmatch "lint") {
+        Add-Violation "Chat package.json must define node test and lint scripts"
+      }
+    }
+  }
+
+  if (Test-Path -LiteralPath $dockerfilePath -PathType Leaf) {
+    $dockerfile = Get-Content -LiteralPath $dockerfilePath -Raw
+    Assert-ChatContains $dockerfile "Chat Node 20 base image" 'node:20-alpine'
+    Assert-ChatContains $dockerfile "Chat reproducible install" 'npm ci'
+    Assert-ChatContains $dockerfile "Chat non-root runtime" 'USER chat'
+    Assert-ChatContains $dockerfile "Chat container port" 'EXPOSE 8080'
+    Assert-ChatContains $dockerfile "Chat healthcheck" '/actuator/health/readiness'
   }
 }
 

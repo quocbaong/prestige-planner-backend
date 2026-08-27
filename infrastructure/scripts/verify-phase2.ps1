@@ -50,6 +50,9 @@ try {
     Invoke-Gate 'Architecture boundary' { powershell.exe -NoProfile -ExecutionPolicy Bypass -File infrastructure\scripts\verify-architecture.ps1 }
     Invoke-Gate 'Contract compatibility' { powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\contracts\contract-check.ps1 }
     Invoke-Gate 'Maven reactor' { mvn.cmd verify }
+    Invoke-Gate 'Chat npm ci' { npm.cmd --prefix chat-service ci }
+    Invoke-Gate 'Chat npm test' { npm.cmd --prefix chat-service test }
+    Invoke-Gate 'Chat npm lint' { npm.cmd --prefix chat-service run lint }
     Invoke-Gate 'Docker Compose config' { docker-compose.exe --profile all config --quiet }
     Invoke-Gate 'Outbox/Inbox and distributed trace' { powershell.exe -NoProfile -ExecutionPolicy Bypass -File infrastructure\scripts\verify-phase2-sample.ps1 }
     Invoke-Gate 'Database isolation' { powershell.exe -NoProfile -ExecutionPolicy Bypass -File infrastructure\scripts\verify-db-isolation.ps1 }

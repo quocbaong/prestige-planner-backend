@@ -1,10 +1,10 @@
-# Prestige Planner backend — Phase 2
+# Prestige Planner backend — Phase 9
 
-Maven multi-module monorepo for the migration communication and operations foundation.
+Multi-service repository for the migration communication and operations foundation.
 
-The original application is preserved at `legacy-monolith` with its original package/resource boundary. Its public API remains unchanged; local port is 8099. The 11 new modules are independent Spring Boot skeletons and do not extract business code in Phase 1.
+The original application is preserved at `legacy-monolith` with its original package/resource boundary. Its public API remains unchanged; local port is 8099. Java services are independent Spring Boot applications in the Maven reactor. Chat Service is an independent Node.js 20 + Express CommonJS service and is intentionally outside Maven.
 
-Build the complete Maven reactor with `mvn verify`. Run an individual service locally from its module with `mvn spring-boot:run -Dspring-boot.run.profiles=local`; Docker uses profile `docker` and container port 8080.
+Build Java services with the Maven reactor using `mvn verify`. Run an individual Java service locally from its module with `mvn spring-boot:run -Dspring-boot.run.profiles=local`; Docker uses profile `docker` and container port 8080. Build and test Chat with `npm --prefix chat-service ci`, `npm --prefix chat-service test`, and `npm --prefix chat-service run lint` (local Chat port 8089, Docker port 8080).
 
 Build and start the complete Phase 2 stack with one command:
 
@@ -12,6 +12,6 @@ Build and start the complete Phase 2 stack with one command:
 docker-compose --profile all up -d --build
 ```
 
-Compose profiles are `core`, `commerce`, `communication`, `ai`, `observability`, and `all`. Every service is built as its own image and runs as an independent container; the `all` profile only orchestrates them together. Run `infrastructure/scripts/verify-phase2.ps1` for the final Phase 2 gate.
+Compose profiles are `core`, `commerce`, `communication`, `ai`, `observability`, and `all`. Every service is built as its own image and runs as an independent container; the `all` profile only orchestrates them together. Marketplace and Chat are Phase 9 skeletons only: no business endpoint, persistence, UI, Kafka, AWS, or WebSocket implementation is included. Run `infrastructure/scripts/verify-architecture.ps1` and `infrastructure/scripts/test-verify-architecture.ps1` for architecture gates.
 
-Service POMs may not depend on `legacy-monolith`, another service artifact, or shared domain artifacts. `infrastructure/scripts/verify-architecture.ps1` is the architecture gate and is intended to run before Maven in CI/local verification; it avoids adding a network-only Maven plugin to the Phase 1 offline build.
+Java service POMs may not depend on `legacy-monolith`, another service artifact, or shared domain artifacts. Chat is checked by its package.json boundary and must not contain Java/POM, ORM/database SDK, KafkaJS, S3 SDK, or Socket.IO artifacts. `infrastructure/scripts/verify-architecture.ps1` is the architecture gate and is intended to run before the Maven/npm checks; no CI/CD pipeline is added in Phase 9.
