@@ -49,19 +49,6 @@ public interface FeedbackRepository extends JpaRepository<Feedback, UUID> {
 
     Page<Feedback> findByStatus(String status, Pageable pageable);
 
-    default void createSeed(String name, String message, String category) {
-        Instant now = Instant.now();
-        save(Feedback.builder()
-                .id(UUID.randomUUID())
-                .subject(name)
-                .message(message)
-                .category(category)
-                .status("PENDING")
-                .createdAt(now)
-                .updatedAt(now)
-                .build());
-    }
-
     @Modifying
     @Transactional
     @Query("""

@@ -1,6 +1,6 @@
 # Observability baseline
 
-All services and the legacy compatibility process emit JSON logs with `service`, `traceId`, `spanId`, `correlationId`, `eventId`, `aggregateId`, `outcome`, and `errorCode` fields. Actuator exposes Prometheus metrics.
+All active services emit JSON logs with `service`, `traceId`, `spanId`, `correlationId`, `eventId`, `aggregateId`, `outcome`, and `errorCode` fields. Actuator exposes Prometheus metrics.
 
 Local Compose includes Prometheus, Kafka/PostgreSQL exporters, an OpenTelemetry Collector, Tempo, Loki, Promtail and Grafana. Promtail ships Docker logs to Loki; OTLP traces are retained in Tempo. Production sends the same streams to the approved centralized logging/OTel backend.
 
