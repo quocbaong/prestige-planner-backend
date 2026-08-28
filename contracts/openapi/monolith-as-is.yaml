@@ -1,6 +1,0 @@
-openapi: 3.0.3
-info:
-  title: Legacy monolith as-is contract snapshot
-  version: 0.0.0-phase0
-  description: Placeholder document for the unchanged legacy public surface.
-paths: {}

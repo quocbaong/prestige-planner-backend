@@ -3,7 +3,7 @@ info:
   title: AI Service Contract
   version: 10.0.0-skeleton
   description: >-
-    Draft, not public. Phase 10 Python/FastAPI operational skeleton only;
+    Draft, not public. AI service Python/FastAPI operational skeleton only;
     there is no business AI implementation, persistence, model provider, RAG,
     or AI traffic contract.
 servers:

@@ -1,1 +1,1 @@
-"""Tests for the Phase 10 AI Service skeleton."""
+"""Tests for the AI service AI Service skeleton."""

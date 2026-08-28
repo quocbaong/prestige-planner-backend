@@ -1,4 +1,4 @@
-name: prestige-planner-phase4
+﻿name: prestige-planner
 
 x-default-logging: &default-logging
   logging:
@@ -32,38 +32,22 @@ services:
       POSTGRES_DB: postgres
       POSTGRES_USER: core_owner
       POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:-local-core-only}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
+      TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:-local-ticket-only}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local-auth-only}
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD:-local-user-only}
+      EVENT_DB_PASSWORD: ${EVENT_DB_PASSWORD:-local-event-only}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-local-notification-only}
     ports: ["55432:5432"]
     volumes:
       - core-pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init-core-databases.sh:/docker-entrypoint-initdb.d/10-init-core-databases.sh:ro
     networks: [prestige-net]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U core_owner -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 15
-
-  core-db-bootstrap:
-    <<: *default-logging
-    profiles: [core, commerce, observability, all]
-    image: postgres:16-alpine
-    environment:
-      PGHOST: core-postgres
-      POSTGRES_DB: postgres
-      POSTGRES_USER: core_owner
-      POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:-local-core-only}
-      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
-      TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:-local-ticket-only}
-      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local-auth-only}
-      USER_DB_PASSWORD: ${USER_DB_PASSWORD:-local-user-only}
-      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-local-notification-only}
-    volumes:
-      - ./infrastructure/phase2/postgres/bootstrap-core-databases.sh:/bootstrap/bootstrap-core-databases.sh:ro
-      - ./infrastructure/phase2/postgres/bootstrap-phase6-commerce-v2.sh:/bootstrap/bootstrap-phase6-commerce-v2.sh:ro
-    command: ["sh", "/bootstrap/bootstrap-phase6-commerce-v2.sh"]
-    depends_on:
-      core-postgres: {condition: service_healthy}
-    networks: [prestige-net]
-    restart: "no"
 
   payment-postgres:
     <<: *default-logging
@@ -76,29 +60,12 @@ services:
     ports: ["55433:5432"]
     volumes:
       - payment-pgdata:/var/lib/postgresql/data
-      - ./infrastructure/phase2/postgres/payment-init:/docker-entrypoint-initdb.d:ro
     networks: [prestige-net]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U payment_owner -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 15
-
-  payment-db-bootstrap:
-    <<: *default-logging
-    profiles: [commerce, observability, all]
-    image: postgres:16-alpine
-    environment:
-      PGHOST: payment-postgres
-      POSTGRES_USER: payment_owner
-      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-only}
-    volumes:
-      - ./infrastructure/phase2/postgres/bootstrap-payment-database.sh:/bootstrap/bootstrap-payment-database.sh:ro
-    command: ["sh", "/bootstrap/bootstrap-payment-database.sh"]
-    depends_on:
-      payment-postgres: {condition: service_healthy}
-    networks: [prestige-net]
-    restart: "no"
 
   kafka:
     <<: *default-logging
@@ -130,24 +97,9 @@ services:
     <<: *default-logging
     profiles: [core, commerce, communication, ai, observability, all]
     image: apache/kafka:3.8.1
-    command:
-      - sh
-      - -c
-      - >-
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.order-created.events.v1 --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.order-created.events.v1.dlq --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.identity.user.events.v1 --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.identity.user.events.v1.dlq --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.event.events.v1 --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.event.events.v1.dlq --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.order.events.v1 --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.order.events.v1.dlq --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.payment.events.v1 --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.payment.events.v1.dlq --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige.notification.commands.v1 --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige.notification.commands.v1.DLQ --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.analytics.events.v1 --partitions 3 --replication-factor 1 &&
-        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic prestige-planner.analytics.events.v1.dlq --partitions 3 --replication-factor 1
+    command: ["sh", "/bootstrap/create-topics.sh"]
+    volumes:
+      - ./deploy/kafka/create-topics.sh:/bootstrap/create-topics.sh:ro
     depends_on:
       kafka: {condition: service_healthy}
     networks: [prestige-net]
@@ -177,15 +129,6 @@ services:
       timeout: 3s
       retries: 15
 
-  mailpit:
-    <<: *default-logging
-    profiles: [core, communication, all]
-    image: axllent/mailpit:v1.30.6
-    ports:
-      - "8026:8025"
-      - "1026:1025"
-    networks: [prestige-net]
-
   gateway-service:
     <<: *spring-service
     profiles: [core, all]
@@ -199,7 +142,7 @@ services:
       AUTH_SERVICE_URL: http://auth-service:8081
       USER_SERVICE_URL: http://user-service:8082
       NOTIFICATION_SERVICE_URL: http://notification-service:8080
-      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-phase8-notification-token}
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
       NOTIFICATION_EVENTS_ENABLED: ${NOTIFICATION_EVENTS_ENABLED:-true}
       EVENT_SERVICE_URL: http://event-service:8080
       TICKET_SERVICE_URL: http://ticket-service:8080
@@ -252,7 +195,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health/readiness | grep -q 'UP'"]
     depends_on:
-      core-db-bootstrap: {condition: service_completed_successfully}
+      core-postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
       kafka-topic-bootstrap: {condition: service_completed_successfully}
   user-service:
@@ -269,7 +212,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health/readiness | grep -q 'UP'"]
     depends_on:
-      core-db-bootstrap: {condition: service_completed_successfully}
+      core-postgres: {condition: service_healthy}
       kafka-topic-bootstrap: {condition: service_completed_successfully}
   event-service:
     <<: *service
@@ -283,16 +226,15 @@ services:
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
       TICKET_COMPATIBILITY_URL: http://ticket-service:8080
-      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-phase5-compatibility-token}
-      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-phase6-ticket-token}
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-event-token}
+      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-ticket-token}
       EVENT_OUTBOX_PUBLISHER_ENABLED: "true"
-      EVENT_WRITES_ENABLED: ${EVENT_WRITES_ENABLED:-true}
       EVENT_METRICS_CONSUMER_ENABLED: ${EVENT_METRICS_CONSUMER_ENABLED:-false}
       EVENT_EVENTS_TOPIC: ${EVENT_EVENTS_TOPIC:-prestige-planner.event.events.v1}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
     depends_on:
-      core-db-bootstrap: {condition: service_completed_successfully}
+      core-postgres: {condition: service_healthy}
       kafka-topic-bootstrap: {condition: service_completed_successfully}
       auth-service: {condition: service_healthy}
       ticket-service: {condition: service_healthy}
@@ -305,12 +247,11 @@ services:
       TICKET_DATABASE_URL: jdbc:postgresql://core-postgres:5432/ticket_db
       TICKET_DB_USERNAME: ticket_owner
       TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:-local-ticket-only}
-      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-phase6-ticket-token}
+      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-ticket-token}
       TICKET_QR_PROVIDER: ${TICKET_QR_PROVIDER:-cloudinary}
       TICKET_STORAGE_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       TICKET_STORAGE_API_KEY: ${CLOUDINARY_API_KEY:-}
       TICKET_STORAGE_API_SECRET: ${CLOUDINARY_API_SECRET:-}
-      TICKET_WRITES_ENABLED: ${TICKET_WRITES_ENABLED:-true}
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
@@ -319,7 +260,7 @@ services:
       retries: 15
       start_period: 30s
     depends_on:
-      core-db-bootstrap: {condition: service_completed_successfully}
+      core-postgres: {condition: service_healthy}
 
   order-service:
     <<: *service
@@ -332,14 +273,13 @@ services:
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
       TICKET_SERVICE_URL: http://ticket-service:8080
       EVENT_SERVICE_URL: http://event-service:8080
-      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-phase6-ticket-token}
-      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-phase5-compatibility-token}
+      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-ticket-token}
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-event-token}
       PAYMENT_MOCK_PUBLIC_URL: ${PAYMENT_MOCK_PUBLIC_URL:-http://localhost:8080}
       PAYMENT_SERVICE_URL: http://payment-service:8080
       PAYMENT_PROVIDER_REMOTE: "true"
-      PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-phase7-payment-token}
+      PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
       PAYMENT_EVENTS_TOPIC: ${PAYMENT_EVENTS_TOPIC:-prestige-planner.payment.events.v1}
-      ORDER_WRITES_ENABLED: ${ORDER_WRITES_ENABLED:-true}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
@@ -351,7 +291,7 @@ services:
       retries: 15
       start_period: 30s
     depends_on:
-      core-db-bootstrap: {condition: service_completed_successfully}
+      core-postgres: {condition: service_healthy}
       kafka-topic-bootstrap: {condition: service_completed_successfully}
       ticket-service: {condition: service_healthy}
       payment-service: {condition: service_healthy}
@@ -370,7 +310,7 @@ services:
       USER_SERVICE_URL: http://user-service:8082
       PAYMENT_PROVIDER_REMOTE: "true"
       PAYMENT_SERVICE_URL: http://payment-service:8080
-      PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-phase7-payment-token}
+      PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
       PAYMENT_PERSISTENCE_ENABLED: "true"
       ROUTE_PAYMENT_FINANCE_ENABLED: ${ROUTE_PAYMENT_FINANCE_ENABLED:-true}
       PAYMENT_FLYWAY_ENABLED: "true"
@@ -384,7 +324,7 @@ services:
       retries: 15
       start_period: 30s
     depends_on:
-      payment-db-bootstrap: {condition: service_completed_successfully}
+      payment-postgres: {condition: service_healthy}
       kafka-topic-bootstrap: {condition: service_completed_successfully}
   marketplace-service:
     <<: *service
@@ -413,15 +353,20 @@ services:
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-local-notification-only}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       USER_SERVICE_URL: http://user-service:8082
-      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-phase8-notification-token}
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
-      SMTP_STARTTLS: "false"
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST in .env}
+      SMTP_PORT: ${SMTP_PORT:?Set SMTP_PORT in .env}
+      SMTP_USER: ${SMTP_USER:?Set SMTP_USER in .env}
+      SMTP_PASS: ${SMTP_PASS:?Set SMTP_PASS in .env}
+      SMTP_AUTH: ${SMTP_AUTH:-true}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      EMAIL_FROM: ${EMAIL_FROM:?Set EMAIL_FROM in .env}
     depends_on:
-      core-db-bootstrap: {condition: service_completed_successfully}
+      core-postgres: {condition: service_healthy}
       user-service: {condition: service_healthy}
       kafka-topic-bootstrap: {condition: service_completed_successfully}
-      mailpit: {condition: service_started}
   chat-service:
     <<: *default-logging
     profiles: [communication, all]
@@ -453,118 +398,11 @@ services:
       retries: 15
       start_period: 10s
 
-  prometheus:
-    <<: *default-logging
-    profiles: [observability, all]
-    image: prom/prometheus:v2.54.1
-    volumes:
-      - ./infrastructure/phase2/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./infrastructure/phase2/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
-    ports: ["9090:9090"]
-    networks: [prestige-net]
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  kafka-exporter:
-    <<: *default-logging
-    profiles: [observability, all]
-    image: danielqsj/kafka-exporter:v1.8.0
-    command: ["--kafka.server=kafka:9092"]
-    depends_on:
-      kafka-topic-bootstrap: {condition: service_completed_successfully}
-    networks: [prestige-net]
-
-  core-postgres-exporter:
-    <<: *default-logging
-    profiles: [observability, all]
-    image: prometheuscommunity/postgres-exporter:v0.15.0
-    environment:
-      DATA_SOURCE_NAME: postgresql://core_owner:${CORE_DB_PASSWORD:-local-core-only}@core-postgres:5432/postgres?sslmode=disable
-    depends_on:
-      core-postgres: {condition: service_healthy}
-    networks: [prestige-net]
-
-  payment-postgres-exporter:
-    <<: *default-logging
-    profiles: [observability, all]
-    image: prometheuscommunity/postgres-exporter:v0.15.0
-    environment:
-      DATA_SOURCE_NAME: postgresql://payment_owner:${PAYMENT_DB_PASSWORD:-local-payment-only}@payment-postgres:5432/payment_db?sslmode=disable
-    depends_on:
-      payment-db-bootstrap: {condition: service_completed_successfully}
-    networks: [prestige-net]
-
-  loki:
-    <<: *default-logging
-    profiles: [observability, all]
-    image: grafana/loki:3.1.1
-    command: -config.file=/etc/loki/local-config.yaml
-    ports: ["3100:3100"]
-    networks: [prestige-net]
-
-  promtail:
-    <<: *default-logging
-    profiles: [observability, all]
-    image: grafana/promtail:3.1.1
-    command: -config.file=/etc/promtail/config.yml
-    volumes:
-      - ./infrastructure/phase2/observability/promtail.yml:/etc/promtail/config.yml:ro
-      - /var/lib/docker/containers:/var/lib/docker/containers:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    depends_on:
-      loki: {condition: service_started}
-    networks: [prestige-net]
-
-  tempo:
-    <<: *default-logging
-    profiles: [observability, all]
-    image: grafana/tempo:2.6.1
-    command: ["-config.file=/etc/tempo.yml"]
-    volumes:
-      - ./infrastructure/phase2/observability/tempo.yml:/etc/tempo.yml:ro
-      - tempodata:/var/tempo
-    ports: ["3200:3200"]
-    networks: [prestige-net]
-
-  otel-collector:
-    <<: *default-logging
-    profiles: [observability, all]
-    image: otel/opentelemetry-collector-contrib:0.106.1
-    command: ["--config=/etc/otelcol-contrib/config.yaml"]
-    volumes: [./infrastructure/phase2/observability/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro]
-    depends_on:
-      tempo: {condition: service_started}
-    networks: [prestige-net]
-
-  grafana:
-    <<: *default-logging
-    profiles: [observability, all]
-    image: grafana/grafana:11.1.4
-    environment:
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-local-grafana-only}
-      GF_AUTH_ANONYMOUS_ENABLED: "false"
-    volumes:
-      - grafanadata:/var/lib/grafana
-      - ./infrastructure/phase2/observability/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./infrastructure/phase2/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
-    ports: ["3000:3000"]
-    depends_on:
-      prometheus: {condition: service_healthy}
-      loki: {condition: service_started}
-      tempo: {condition: service_started}
-    networks: [prestige-net]
-
 volumes:
   core-pgdata:
   payment-pgdata:
   kafkadata:
   redisdata:
-  tempodata:
-  grafanadata:
 
 networks:
   prestige-net:

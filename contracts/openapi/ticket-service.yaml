@@ -1,11 +1,11 @@
 openapi: 3.0.3
 info:
   title: Ticket Service Compatibility Contract
-  version: 1.0.0-phase6
+  version: 1.0.0
   description: >-
     Ticket-owned ticket types, tickets, static QR and existing check-in.
     Reservation TTL, dynamic QR and advanced overselling protection are
-    explicitly outside Phase 6.
+    explicitly outside commerce service.
 servers:
   - url: http://localhost:8084
 paths:

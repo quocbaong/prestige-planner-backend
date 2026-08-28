@@ -6,17 +6,6 @@ CREATE TABLE IF NOT EXISTS inbox_event (
     received_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS sample_order (
-    id UUID PRIMARY KEY,
-    description TEXT
-);
-
-CREATE TABLE IF NOT EXISTS sample_order_side_effect (
-    source_event_id UUID PRIMARY KEY,
-    order_id UUID NOT NULL,
-    effect VARCHAR(100) NOT NULL
-);
-
 ALTER TABLE outbox_event
     ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ,
     ADD COLUMN IF NOT EXISTS claimed_by VARCHAR(100),

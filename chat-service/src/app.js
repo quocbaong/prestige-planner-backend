@@ -18,7 +18,7 @@ app.get('/actuator/prometheus', (_req, res) => {
 app.use((req, res) => {
   res.status(404).json({
     code: 'ROUTE_NOT_FOUND',
-    message: 'No business endpoint is public in the Phase 9 Chat skeleton',
+    message: 'No business endpoint is public in the optional services Chat skeleton',
     correlationId: req.correlationId,
     details: []
   });

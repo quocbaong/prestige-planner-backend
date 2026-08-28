@@ -1,1 +1,1 @@
-"""AI Service Phase 10 skeleton application."""
+"""AI Service AI service skeleton application."""

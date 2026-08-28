@@ -14,7 +14,7 @@ import java.security.MessageDigest;
 @Component
 public class PaymentServiceTokenFilter extends OncePerRequestFilter {
     private final byte[] expected;
-    public PaymentServiceTokenFilter(@Value("${prestigeplanner.payment.service-token:local-phase7-payment-token}") String token) { expected = token.getBytes(StandardCharsets.UTF_8); }
+    public PaymentServiceTokenFilter(@Value("${prestigeplanner.payment.service-token:local-payment-token}") String token) { expected = token.getBytes(StandardCharsets.UTF_8); }
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         if (!request.getRequestURI().startsWith("/api/v1/internal/")) { chain.doFilter(request, response); return; }
         String actual = request.getHeader("X-Service-Token");

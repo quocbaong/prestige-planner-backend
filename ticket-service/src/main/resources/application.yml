@@ -32,10 +32,9 @@ prestigeplanner:
   service: ticket-service
   ticket:
     persistence-enabled: ${TICKET_PERSISTENCE_ENABLED:false}
-    writes-enabled: ${TICKET_WRITES_ENABLED:true}
-    compatibility-token: ${TICKET_COMPATIBILITY_TOKEN:local-phase6-ticket-token}
+    compatibility-token: ${TICKET_COMPATIBILITY_TOKEN:local-ticket-token}
     event-service-url: ${EVENT_SERVICE_URL:http://localhost:8083}
-    event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-phase5-compatibility-token}
+    event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-event-token}
     qr:
       provider: ${TICKET_QR_PROVIDER:cloudinary}
     storage:

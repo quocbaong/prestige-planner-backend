@@ -21,7 +21,7 @@ public class ServiceTokenFilter extends OncePerRequestFilter {
     private final byte[] expected;
 
     ServiceTokenFilter(
-            @Value("${prestigeplanner.ticket.compatibility-token:local-phase6-ticket-token}")
+            @Value("${prestigeplanner.ticket.compatibility-token:local-ticket-token}")
                     String token) {
         expected = token.getBytes(StandardCharsets.UTF_8);
     }

@@ -22,7 +22,3 @@ CREATE TABLE qr_codes (
  token VARCHAR(500) NOT NULL UNIQUE, image_url TEXT, expires_at TIMESTAMPTZ,
  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE migration_checkpoint (
- checkpoint_key VARCHAR(150) PRIMARY KEY, source_count BIGINT NOT NULL DEFAULT 0, destination_count BIGINT NOT NULL DEFAULT 0,
- source_checksum VARCHAR(128), destination_checksum VARCHAR(128), status VARCHAR(20) NOT NULL, captured_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);

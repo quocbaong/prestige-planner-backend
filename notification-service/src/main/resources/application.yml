@@ -66,10 +66,9 @@ management:
     tracing:
       endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 8
   service: notification-service
   notification:
-    internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-phase8-notification-token}
+    internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-token}
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
     email-from: ${EMAIL_FROM:no-reply@localhost}
     async-email: ${NOTIFICATION_ASYNC_EMAIL:true}

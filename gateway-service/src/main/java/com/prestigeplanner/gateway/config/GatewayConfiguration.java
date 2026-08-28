@@ -28,33 +28,6 @@ public class GatewayConfiguration {
                         .path(route.getPath())
                         .uri(route.getTarget())));
 
-        unavailableReadRouteFlags(properties).forEach(route -> routes.route(
-                "phase6-unavailable-" + route.getId(), spec -> spec
-                        .order(9)
-                        .path(route.getPath())
-                        .filters(filters -> filters
-                                .setPath("/internal/phase6/unavailable")
-                                .addRequestParameter("phase6Route", route.getId()))
-                        .uri("forward:/internal/phase6/unavailable")));
-
-        unavailableAiRouteFlags(properties).forEach(route -> routes.route(
-                "phase10-ai-disabled-" + route.getId(), spec -> spec
-                        .order(9)
-                        .path(route.getPath())
-                        .filters(filters -> filters
-                                .setPath("/internal/phase10/ai-unavailable")
-                                .addRequestParameter("aiRoute", route.getId()))
-                        .uri("forward:/internal/phase10/ai-unavailable")));
-
-        unavailablePhase9RouteFlags(properties).forEach(route -> routes.route(
-                "phase9-skeleton-disabled-" + route.getId(), spec -> spec
-                        .order(9)
-                        .path(route.getPath())
-                        .filters(filters -> filters
-                                .setPath("/internal/phase9/skeleton-unavailable")
-                                .addRequestParameter("skeletonRoute", route.getId()))
-                        .uri("forward:/internal/phase9/skeleton-unavailable")));
-
         return routes.build();
     }
 
@@ -64,36 +37,6 @@ public class GatewayConfiguration {
                 .filter(route -> route.getPath() != null && route.getTarget() != null)
                 .sorted(Comparator.comparingInt(GatewayRouteProperties.RouteFlag::getOrder)
                         .thenComparing(route -> route.getPath().length(), Comparator.reverseOrder()))
-                .toList();
-    }
-
-    public List<GatewayRouteProperties.RouteFlag> unavailableReadRouteFlags(GatewayRouteProperties properties) {
-        return properties.getRouteFlags().stream()
-                .filter(route -> !route.isEnabled())
-                .filter(route -> route.getId() != null)
-                .filter(route -> route.getId().equals("ticket-service-event-ticket-metrics")
-                        || route.getId().equals("ticket-service-event-ticket-report")
-                        || route.getId().equals("order-service-organizer-order-metrics")
-                        || route.getId().equals("order-service-organizer-order-report"))
-                .filter(route -> route.getPath() != null)
-                .toList();
-    }
-
-    public List<GatewayRouteProperties.RouteFlag> unavailableAiRouteFlags(GatewayRouteProperties properties) {
-        return properties.getRouteFlags().stream()
-                .filter(route -> !route.isEnabled())
-                .filter(route -> "ai-service-skeleton".equals(route.getId()))
-                .filter(route -> route.getPath() != null)
-                .toList();
-    }
-
-    public List<GatewayRouteProperties.RouteFlag> unavailablePhase9RouteFlags(GatewayRouteProperties properties) {
-        return properties.getRouteFlags().stream()
-                .filter(route -> !route.isEnabled())
-                .filter(route -> route.getId() != null)
-                .filter(route -> route.getId().equals("marketplace-service-skeleton")
-                        || route.getId().equals("chat-service-skeleton"))
-                .filter(route -> route.getPath() != null)
                 .toList();
     }
 

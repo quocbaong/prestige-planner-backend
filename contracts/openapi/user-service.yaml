@@ -1,5 +1,5 @@
 openapi: 3.0.3
-info: {title: Prestige Planner User API, version: 1.0.0-phase4, description: Profile and temporary feedback/support owner; frozen from monolith.}
+info: {title: Prestige Planner User API, version: 1.0.0, description: Profile and temporary feedback/support owner; frozen from monolith.}
 security: [{bearerAuth: []}]
 paths:
   /api/v1/users/profile:

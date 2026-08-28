@@ -1,24 +1,41 @@
-# Prestige Planner backend — Phase 13
+# Prestige Planner backend
 
-Multi-service repository for the migration communication and operations foundation.
+Final microservice backend for Prestige Planner. Each service owns its runtime, data model, and deployment image; Java services are built through the root Maven reactor, while Chat and AI keep independent Node.js and Python lifecycles.
 
-The legacy monolith was retired from active source, build and Compose deployment in
-Phase 13. Its source remains recoverable from Git history. Java services are
-independent Spring Boot applications in the Maven reactor. Chat Service is an
-independent Node.js 20 + Express CommonJS service, and AI Service is an independent
-Python 3.12 + FastAPI service; both remain intentionally outside Maven.
+## Services
 
-Build Java services with the Maven reactor using `mvn verify`. Run an individual Java service locally from its module with `mvn spring-boot:run -Dspring-boot.run.profiles=local`; Docker uses profile `docker` and container port 8080. Build and test Chat with `npm --prefix chat-service ci`, `npm --prefix chat-service test`, and `npm --prefix chat-service run lint` (local Chat port 8089, Docker port 8080). Build and test AI independently with the commands in `ai-service/README.md` (local AI port 8090, Docker port 8080).
+- `gateway-service` — public API gateway
+- `auth-service`, `user-service` — identity and profiles
+- `event-service`, `ticket-service`, `order-service`, `payment-service` — event commerce
+- `notification-service` — notifications and email delivery
+- `marketplace-service`, `chat-service`, `ai-service` — independently deployable optional services
 
-Build and start the complete Phase 2 stack with one command:
+API contracts live in `contracts/`. Runtime and production configuration lives in `deploy/`.
+
+## Build and test
 
 ```powershell
-docker-compose --profile all up -d --build
+mvn verify
+npm --prefix chat-service ci
+npm --prefix chat-service test
 ```
 
-Compose profiles are `core`, `commerce`, `communication`, `ai`, `observability`, and `all`. Every service is built as its own image and runs as an independent container; the `all` profile only orchestrates them together. Marketplace, Chat, and AI are skeletons only: no business endpoint, persistence, UI, Kafka, AWS, model provider, RAG, or WebSocket implementation is included. AI is not a Maven module and has a separate Python lint/test/audit lifecycle. Run `infrastructure/scripts/verify-architecture.ps1` and `infrastructure/scripts/test-verify-architecture.ps1` for architecture gates.
+AI Service uses the commands documented in `ai-service/README.md`.
 
-Java service POMs may not depend on a retired source package, another service artifact,
-or shared domain artifacts. Chat is checked by its package.json boundary and AI by its
-Python dependency/source boundary. `infrastructure/scripts/verify-architecture.ps1`
-and `infrastructure/phase13/verify-phase13-architecture.ps1` protect these boundaries.
+## Local Docker
+
+Start the application stack:
+
+```powershell
+docker compose --profile all up -d --build
+```
+
+Add the observability stack when needed:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile all up -d --build
+```
+
+The main Compose file contains application services and required PostgreSQL, Kafka, Redis, and Mailpit dependencies. Prometheus, Grafana, Loki, Tempo, OpenTelemetry Collector, and exporters are isolated in `docker-compose.observability.yml`.
+
+Run `deploy/scripts/verify-architecture.ps1` and `deploy/scripts/test-verify-architecture.ps1` to verify service and persistence boundaries.

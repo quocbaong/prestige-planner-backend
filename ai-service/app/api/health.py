@@ -1,4 +1,4 @@
-"""Operational endpoints only; no AI business endpoint is exposed in Phase 10."""
+"""Operational endpoints only; no AI business endpoint is exposed in AI service."""
 
 from fastapi import APIRouter, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest

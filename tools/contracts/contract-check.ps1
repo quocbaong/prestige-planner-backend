@@ -20,7 +20,7 @@ $gatewayText = Get-Content $gatewayOpenapi -Raw
 $gatewayPaths = [regex]::Matches($gatewayText, '(?m)^  (?<path>/[^:]+):\s*$') |
     ForEach-Object { $_.Groups['path'].Value }
 if ($gatewayPaths.Count -lt 76) {
-    $lintErrors.Add("Gateway OpenAPI exposes only $($gatewayPaths.Count) paths; expected the 76-path Phase 13 public surface")
+    $lintErrors.Add("Gateway OpenAPI exposes only $($gatewayPaths.Count) paths; expected the 76-path production public surface")
 }
 foreach ($requiredPath in @(
     '/api/v1/auth/login',
@@ -55,7 +55,7 @@ foreach ($errorField in @('required: [code, message, correlationId, details]',
 }
 $asyncapi = Join-Path $contracts 'asyncapi\prestige-planner-events.yaml'
 Require-Text $asyncapi 'asyncapi: 2.6.0'
-Require-Text $asyncapi 'prestige-planner.order-created.events.v1:'
+Require-Text $asyncapi 'prestige-planner.order.events.v1:'
 Require-Text $asyncapi 'schemaVersion:'
 $eventAsyncapi = Join-Path $contracts 'asyncapi\\event-service-events.yaml'
 Require-Text $eventAsyncapi 'asyncapi: 2.6.0'

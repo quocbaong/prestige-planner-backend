@@ -15,10 +15,10 @@ def test_valid_correlation_id_is_echoed() -> None:
     with TestClient(app) as client:
         response = client.get(
             "/actuator/health/readiness",
-            headers={"X-Correlation-Id": "phase10-test"},
+            headers={"X-Correlation-Id": "ai-test"},
         )
         assert response.status_code == 200
-        assert response.headers["x-correlation-id"] == "phase10-test"
+        assert response.headers["x-correlation-id"] == "ai-test"
 
 
 def test_invalid_correlation_id_is_replaced() -> None:

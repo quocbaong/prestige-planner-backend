@@ -17,7 +17,7 @@ public class ServiceCredentialValidator {
                 environment
                         .getProperty(
                                 "prestigeplanner.ticket.compatibility-token",
-                                "local-phase6-ticket-token")
+                                "local-ticket-token")
                         .getBytes(StandardCharsets.UTF_8);
     }
 

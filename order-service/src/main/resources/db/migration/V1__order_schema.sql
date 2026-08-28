@@ -15,8 +15,3 @@ CREATE TABLE registration_items (
  ticket_type_id UUID NOT NULL, quantity INTEGER NOT NULL, unit_price NUMERIC(19,2) NOT NULL,
  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE migration_checkpoint (
- checkpoint_key VARCHAR(150) PRIMARY KEY, source_count BIGINT NOT NULL DEFAULT 0,
- destination_count BIGINT NOT NULL DEFAULT 0, source_checksum VARCHAR(128), destination_checksum VARCHAR(128),
- status VARCHAR(20) NOT NULL, captured_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);

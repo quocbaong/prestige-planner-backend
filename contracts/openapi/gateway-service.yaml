@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
   title: Gateway Service Contract
-  version: 1.0.0-phase13
+  version: 1.0.0
   description: >-
-    Public HTTP contract exposed by the Gateway after the Phase 13 local
-    microservice cutover. Internal service endpoints and disabled skeleton
+    Public HTTP contract exposed by the Gateway after the production local
+    production microservice routing. Internal service endpoints and disabled optional
     routes are intentionally excluded.
 servers:
   - url: http://localhost:8080
@@ -150,7 +150,7 @@ paths:
       operationId: gatewayTicketMetrics
       parameters: [{ $ref: '#/components/parameters/EventId' }]
       responses:
-        '200': {description: Event-owned dashboard metrics from the Phase 5 Event read model, content: {application/json: {schema: {$ref: '#/components/schemas/EventMetricResponse'}}}}
+        '200': {description: Event-owned dashboard metrics from the event service Event read model, content: {application/json: {schema: {$ref: '#/components/schemas/EventMetricResponse'}}}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}

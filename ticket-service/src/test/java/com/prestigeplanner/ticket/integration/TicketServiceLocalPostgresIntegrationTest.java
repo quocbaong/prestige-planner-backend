@@ -21,7 +21,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import java.math.BigDecimal;
 import java.util.UUID;
 
-@EnabledIfSystemProperty(named = "phase6.postgres.integration", matches = "true")
+@EnabledIfSystemProperty(named = "postgres.integration", matches = "true")
 @SpringBootTest(
         classes = TicketServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
@@ -34,12 +34,12 @@ import java.util.UUID;
 class TicketServiceLocalPostgresIntegrationTest {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> required("phase6.ticket.url"));
-        registry.add("spring.datasource.username", () -> required("phase6.ticket.username"));
-        registry.add("spring.datasource.password", () -> required("phase6.ticket.password"));
-        registry.add("spring.flyway.url", () -> required("phase6.ticket.url"));
-        registry.add("spring.flyway.user", () -> required("phase6.ticket.username"));
-        registry.add("spring.flyway.password", () -> required("phase6.ticket.password"));
+        registry.add("spring.datasource.url", () -> required("ticket.url"));
+        registry.add("spring.datasource.username", () -> required("ticket.username"));
+        registry.add("spring.datasource.password", () -> required("ticket.password"));
+        registry.add("spring.flyway.url", () -> required("ticket.url"));
+        registry.add("spring.flyway.user", () -> required("ticket.username"));
+        registry.add("spring.flyway.password", () -> required("ticket.password"));
     }
 
     @Autowired JdbcTemplate jdbc;

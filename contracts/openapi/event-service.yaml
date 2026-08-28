@@ -1,9 +1,9 @@
-﻿openapi: 3.0.3
+openapi: 3.0.3
 info:
   title: Event Service Compatibility Contract
-  version: 1.0.0-phase5
+  version: 1.0.0
   description: >-
-    Phase 5 behavior-preserving extraction. UUID identity fields are scalar references.
+    event service behavior-preserving extraction. UUID identity fields are scalar references.
     Event Service never reads user_db or ticket_db; ticketTypes/revenue in legacy responses
     are populated only by an Event-owned projection contract.
 servers:

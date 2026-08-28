@@ -55,11 +55,11 @@ public class OrderApplicationService {
         this.token =
                 env.getProperty(
                         "prestigeplanner.order.ticket-compatibility-token",
-                        "local-phase6-ticket-token");
+                        "local-ticket-token");
         this.eventToken =
                 env.getProperty(
                         "prestigeplanner.order.event-compatibility-token",
-                        "local-phase5-compatibility-token");
+                        "local-event-token");
     }
 
     @Transactional

@@ -36,7 +36,7 @@ public class TicketApplicationService {
         this.eventToken =
                 env.getProperty(
                         "prestigeplanner.ticket.event-compatibility-token",
-                        "local-phase5-compatibility-token");
+                        "local-event-token");
         this.confirmation = confirmation;
     }
 

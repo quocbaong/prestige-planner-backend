@@ -123,7 +123,7 @@ class NotificationControllerContractTest {
     }
 
     @Test
-    void openApiDeclaresTheSamePhase8PathsAndResponseFields() throws Exception {
+    void openApiDeclaresNotificationPathsAndResponseFields() throws Exception {
         Path contract = Path.of("..", "contracts", "openapi", "notification-service.yaml");
         assertThat(Files.exists(contract)).isTrue();
         String yaml = Files.readString(contract);

@@ -32,7 +32,6 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
     private final RegistrationItemRepository itemsRepository;
     private final OrderIdempotencyRepository idempotencies;
     private final OutboxEventRepository outboxEvents;
-    private final MigrationCheckpointRepository checkpoints;
     private final ObjectMapper objectMapper;
 
     public RegistrationRepositoryCustomImpl(
@@ -40,13 +39,11 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
             RegistrationItemRepository itemsRepository,
             OrderIdempotencyRepository idempotencies,
             OutboxEventRepository outboxEvents,
-            MigrationCheckpointRepository checkpoints,
             ObjectMapper objectMapper) {
         this.registrations = registrations;
         this.itemsRepository = itemsRepository;
         this.idempotencies = idempotencies;
         this.outboxEvents = outboxEvents;
-        this.checkpoints = checkpoints;
         this.objectMapper = objectMapper;
     }
 
@@ -265,11 +262,6 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
                 .map(row -> new OrderItemReportRowResponse(
                         row.getTicketTypeId(), row.getQuantity(), row.getUnitPrice(), row.getAmount()))
                 .toList();
-    }
-
-    @Override
-    public void checkpoint(String key, long source, long destination, String status) {
-        checkpoints.upsert(key, source, destination, status);
     }
 
     private Map<String, Object> registrationMap(Registration r) {

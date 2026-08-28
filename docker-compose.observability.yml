@@ -1,0 +1,110 @@
+name: prestige-planner
+
+x-default-logging: &default-logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  prometheus:
+    <<: *default-logging
+    image: prom/prometheus:v2.54.1
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  kafka-exporter:
+    <<: *default-logging
+    image: danielqsj/kafka-exporter:v1.8.0
+    command: ["--kafka.server=kafka:9092"]
+    depends_on:
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
+    networks: [prestige-net]
+
+  core-postgres-exporter:
+    <<: *default-logging
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    environment:
+      DATA_SOURCE_NAME: postgresql://core_owner:${CORE_DB_PASSWORD:-local-core-only}@core-postgres:5432/postgres?sslmode=disable
+    depends_on:
+      core-postgres: {condition: service_healthy}
+    networks: [prestige-net]
+
+  payment-postgres-exporter:
+    <<: *default-logging
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    environment:
+      DATA_SOURCE_NAME: postgresql://payment_owner:${PAYMENT_DB_PASSWORD:-local-payment-only}@payment-postgres:5432/payment_db?sslmode=disable
+    depends_on:
+      payment-postgres: {condition: service_healthy}
+    networks: [prestige-net]
+
+  loki:
+    <<: *default-logging
+    image: grafana/loki:3.1.1
+    command: -config.file=/etc/loki/local-config.yaml
+    ports: ["3100:3100"]
+    networks: [prestige-net]
+
+  promtail:
+    <<: *default-logging
+    image: grafana/promtail:3.1.1
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - ./deploy/observability/promtail.yml:/etc/promtail/config.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      loki: {condition: service_started}
+    networks: [prestige-net]
+
+  tempo:
+    <<: *default-logging
+    image: grafana/tempo:2.6.1
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./deploy/observability/tempo.yml:/etc/tempo.yml:ro
+      - tempodata:/var/tempo
+    ports: ["3200:3200"]
+    networks: [prestige-net]
+
+  otel-collector:
+    <<: *default-logging
+    image: otel/opentelemetry-collector-contrib:0.106.1
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./deploy/observability/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      tempo: {condition: service_started}
+    networks: [prestige-net]
+
+  grafana:
+    <<: *default-logging
+    image: grafana/grafana:11.1.4
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-local-grafana-only}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - grafanadata:/var/lib/grafana
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on:
+      prometheus: {condition: service_healthy}
+      loki: {condition: service_started}
+      tempo: {condition: service_started}
+    networks: [prestige-net]
+
+volumes:
+  tempodata:
+  grafanadata:

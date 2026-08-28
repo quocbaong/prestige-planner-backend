@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 public class InternalNotificationController {
     private final NotificationEventService events;
     private final EmailDeliveryService emails;
-    @Value("${prestigeplanner.notification.internal-token:local-phase8-notification-token}") private String token;
+    @Value("${prestigeplanner.notification.internal-token:local-notification-token}") private String token;
 
     @PostMapping("/events")
     public ResponseEntity<Void> event(@RequestHeader(value = "X-Notification-Internal-Token", required = false) String supplied,

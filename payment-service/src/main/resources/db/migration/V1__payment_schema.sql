@@ -62,10 +62,7 @@ CREATE TABLE organizer_finance_balances (
     organizer_id UUID PRIMARY KEY,
     total_revenue NUMERIC(19,2) NOT NULL DEFAULT 0,
     available_balance NUMERIC(19,2) NOT NULL DEFAULT 0,
-    source_total_revenue NUMERIC(19,2),
-    source_available_balance NUMERIC(19,2),
-    calculated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    backfilled_at TIMESTAMPTZ
+    calculated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE payment_settings (
@@ -75,31 +72,3 @@ CREATE TABLE payment_settings (
     source_namespace VARCHAR(100),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
-CREATE TABLE payment_migration_checkpoints (
-    checkpoint_key VARCHAR(100) PRIMARY KEY,
-    source_count BIGINT NOT NULL,
-    destination_count BIGINT NOT NULL,
-    source_checksum VARCHAR(64) NOT NULL,
-    destination_checksum VARCHAR(64) NOT NULL,
-    source_total NUMERIC(19,2) NOT NULL DEFAULT 0,
-    destination_total NUMERIC(19,2) NOT NULL DEFAULT 0,
-    status VARCHAR(20) NOT NULL,
-    captured_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE payment_reconciliation_manifest (
-    id UUID PRIMARY KEY,
-    checkpoint_key VARCHAR(100) NOT NULL,
-    source_system VARCHAR(100) NOT NULL,
-    source_count BIGINT NOT NULL,
-    destination_count BIGINT NOT NULL,
-    source_checksum VARCHAR(64) NOT NULL,
-    destination_checksum VARCHAR(64) NOT NULL,
-    source_total NUMERIC(19,2) NOT NULL DEFAULT 0,
-    destination_total NUMERIC(19,2) NOT NULL DEFAULT 0,
-    status VARCHAR(20) NOT NULL,
-    notes TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX idx_payment_manifest_checkpoint ON payment_reconciliation_manifest(checkpoint_key, created_at DESC);

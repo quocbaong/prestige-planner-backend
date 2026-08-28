@@ -37,8 +37,7 @@ import java.util.UUID;
             "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration",
             "spring.flyway.enabled=true",
             "spring.jpa.hibernate.ddl-auto=validate",
-            "prestigeplanner.order.persistence-enabled=true",
-            "prestigeplanner.sample-flow.enabled=false"
+            "prestigeplanner.order.persistence-enabled=true"
         })
 class OrderServicePostgresIntegrationTest {
     @Container
@@ -70,18 +69,24 @@ class OrderServicePostgresIntegrationTest {
                 jdbc.queryForObject(
                         "select count(*) from flyway_schema_history where success = true",
                         Integer.class);
-        Integer tables =
-                jdbc.queryForObject(
+        List<String> tables =
+                jdbc.queryForList(
                         """
-                        select count(*) from information_schema.tables
+                        select table_name from information_schema.tables
                         where table_schema = 'public'
-                        and table_name in ('registrations','registration_items',
-                                             'migration_checkpoint','phase6_id_mapping','outbox_event',
-                                             'inbox_event','sample_order','sample_order_side_effect')
+                          and table_type = 'BASE TABLE'
+                          and table_name <> 'flyway_schema_history'
+                        order by table_name
                         """,
-                        Integer.class);
+                        String.class);
         assertThat(history).isEqualTo(6);
-        assertThat(tables).isEqualTo(8);
+        assertThat(tables)
+                .containsExactly(
+                        "inbox_event",
+                        "order_idempotency",
+                        "outbox_event",
+                        "registration_items",
+                        "registrations");
         assertThat(
                         jdbc.queryForObject(
                                 """

@@ -1,12 +1,12 @@
 openapi: 3.0.3
 info:
   title: Order Service Compatibility Contract
-  version: 1.0.0-phase6
+  version: 1.0.0
   description: >-
     Order-owned registrations/order status and the legacy FE response shape.
     Ticket data is obtained only through the Ticket REST contract. Payment
     remains the existing mock adapter behind the Payment Provider contract;
-    no real provider is integrated in Phase 6.
+    no real provider is integrated in commerce service.
 servers:
   - url: http://localhost:8085
 paths:

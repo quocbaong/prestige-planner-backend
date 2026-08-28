@@ -2,7 +2,7 @@ asyncapi: 2.6.0
 info:
   title: Prestige Planner events
   version: 1.0.0
-  description: Phase 2 envelope and the one extraction proof flow.
+  description: Event envelope and service-owned domain event channels.
 defaultContentType: application/json
 channels:
   prestige-planner.identity.user.events.v1:
@@ -12,7 +12,7 @@ channels:
         oneOf:
           - $ref: '#/components/messages/UserRegistered'
           - $ref: '#/components/messages/UserVerificationChanged'
-  prestige-planner.order-created.events.v1:
+  prestige-planner.order.events.v1:
     publish:
       operationId: consumeOrderCreated
       message:
@@ -28,7 +28,7 @@ components:
       payload: {$ref: '#/components/schemas/EventEnvelope'}
     OrderCreated:
       name: order.created
-      title: Order created sample event
+      title: Order created domain event
       headers:
         type: object
         required: [eventId, eventType, correlationId]

@@ -1,4 +1,4 @@
-"""FastAPI application factory and Uvicorn entry point for Phase 10."""
+"""FastAPI application factory and Uvicorn entry point for AI service."""
 
 import logging
 from contextlib import asynccontextmanager
@@ -36,7 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application = FastAPI(
         title="AI Service",
-        description="Phase 10 operational skeleton; no AI business implementation is public.",
+        description="AI service operational skeleton; no AI business implementation is public.",
         version="10.0.0-skeleton",
         lifespan=lifespan,
         docs_url=None,

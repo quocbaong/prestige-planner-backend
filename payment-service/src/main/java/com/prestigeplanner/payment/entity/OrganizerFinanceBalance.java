@@ -34,17 +34,8 @@ public class OrganizerFinanceBalance {
     @Column(name = "available_balance", nullable = false)
     private BigDecimal availableBalance;
 
-    @Column(name = "source_total_revenue")
-    private BigDecimal sourceTotalRevenue;
-
-    @Column(name = "source_available_balance")
-    private BigDecimal sourceAvailableBalance;
-
     @Column(name = "calculated_at")
     private Instant calculatedAt;
-
-    @Column(name = "backfilled_at")
-    private Instant backfilledAt;
 
     @PrePersist
     @PreUpdate

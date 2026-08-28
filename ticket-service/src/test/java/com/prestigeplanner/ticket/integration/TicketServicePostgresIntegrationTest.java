@@ -66,11 +66,11 @@ class TicketServicePostgresIntegrationTest {
 select count(*) from information_schema.tables
 where table_schema = 'public'
   and table_name in ('ticket_types','tickets','qr_codes',
-                     'migration_checkpoint','phase6_id_mapping','ticket_issuance')
+                     'ticket_issuance')
 """,
                         Integer.class);
-        assertThat(history).isEqualTo(5);
-        assertThat(tables).isEqualTo(6);
+        assertThat(history).isEqualTo(4);
+        assertThat(tables).isEqualTo(4);
         assertThat(
                         jdbc.queryForObject(
                                 """

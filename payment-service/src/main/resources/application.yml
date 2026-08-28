@@ -44,8 +44,7 @@ prestigeplanner:
   service: payment-service
   payment:
     persistence-enabled: ${PAYMENT_PERSISTENCE_ENABLED:true}
-    writes-enabled: ${PAYMENT_WRITES_ENABLED:true}
-    service-token: ${PAYMENT_SERVICE_TOKEN:local-phase7-payment-token}
+    service-token: ${PAYMENT_SERVICE_TOKEN:local-payment-token}
     mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL:http://localhost:8080}
     remote-enabled: ${PAYMENT_PROVIDER_REMOTE:false}
     notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}

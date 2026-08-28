@@ -26,7 +26,7 @@ prestigeplanner:
   ticket:
     persistence-enabled: true
     event-service-url: ${EVENT_SERVICE_URL:http://event-service:8080}
-    event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-phase5-compatibility-token}
+    event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-event-token}
     qr:
       provider: ${TICKET_QR_PROVIDER:cloudinary}
     storage:

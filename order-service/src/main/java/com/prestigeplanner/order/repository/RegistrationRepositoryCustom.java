@@ -63,5 +63,4 @@ public interface RegistrationRepositoryCustom {
 
     List<OrderItemReportRowResponse> reportItems(UUID eventId);
 
-    void checkpoint(String key, long source, long destination, String status);
 }

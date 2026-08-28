@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: Marketplace Service Contract
-  version: 1.0.0-phase9-skeleton
-  description: Draft, not public. Phase 9 Spring Boot skeleton only; no Marketplace business implementation is available.
+  version: 1.0.0
+  description: Draft, not public. optional services Spring Boot skeleton only; no Marketplace business implementation is available.
 x-prestige-planner-status: draft
 x-prestige-planner-public: false
 servers:

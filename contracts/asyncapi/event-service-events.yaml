@@ -1,7 +1,7 @@
-﻿asyncapi: 2.6.0
+asyncapi: 2.6.0
 info:
   title: Event Service domain events
-  version: 1.0.0-phase5
+  version: 1.0.0
 channels:
   prestige-planner.event.events.v1:
     publish:

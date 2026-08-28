@@ -30,7 +30,6 @@ management:
     tracing:
       endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 prestigeplanner:
-  phase: 10
   service: gateway-service
   gateway:
     max-request-size-bytes: ${GATEWAY_MAX_REQUEST_SIZE_BYTES:10485760}
@@ -42,9 +41,8 @@ prestigeplanner:
     jwt:
       jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
       issuer: ${AUTH_ISSUER:http://localhost:8081}
-    # Keep disabled until the corresponding service owns the path and its contract is verified.
+    # Optional service routes stay disabled until their public contracts are enabled.
     route-flags:
-      # Phase 9 skeleton routes. Both flags are deliberately disabled in every environment.
       - id: marketplace-service-skeleton
         path: /api/v1/marketplace/**
         target: ${MARKETPLACE_SERVICE_URL:http://localhost:8087}
@@ -55,8 +53,6 @@ prestigeplanner:
         target: ${CHAT_SERVICE_URL:http://localhost:8089}
         enabled: ${ROUTE_CHAT_SERVICE_ENABLED:false}
         order: 20
-      # Phase 10 AI is an operational skeleton only. Keep its upstream route
-      # disabled until a future contract is approved.
       - id: ai-service-skeleton
         path: /api/v1/ai/**
         target: ${AI_SERVICE_URL:http://localhost:8090}

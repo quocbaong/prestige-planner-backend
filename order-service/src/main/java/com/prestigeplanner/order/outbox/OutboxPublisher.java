@@ -100,7 +100,7 @@ public class OutboxPublisher {
                 }
                 if (markPublished) outboxEvents.markPublished(row.getEventId(), claimId);
                 log.info(
-                        "phase2 outbox published eventId={} topic={} partition={} offset={}",
+                        "outbox published eventId={} topic={} partition={} offset={}",
                         row.getEventId(), row.getTopic(), result.getRecordMetadata().partition(),
                         result.getRecordMetadata().offset());
             } catch (Exception e) {
@@ -112,7 +112,7 @@ public class OutboxPublisher {
                             OffsetDateTime.now().plusSeconds(delay));
                 }
                 log.error(
-                        "phase2 outbox publish failed eventId={} topic={}",
+                        "outbox publish failed eventId={} topic={}",
                         row.getEventId(), row.getTopic(), e);
                 if (!markPublished)
                     throw new IllegalStateException("Cannot replay sample event " + row.getEventId(), e);

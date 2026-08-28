@@ -1,0 +1,1 @@
+ALTER TABLE registration_items ADD CONSTRAINT uq_registration_item_type UNIQUE(registration_id,ticket_type_id);

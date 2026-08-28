@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Payment Service Contract
-  version: 1.0.0-phase7
+  version: 1.0.0
   description: Compatibility contract for extracted Payment/Finance. UUIDs are opaque references; Payment never owns Order or Ticket lifecycle and exposes only the existing mock provider.
 servers:
   - url: http://localhost:8086

@@ -1,5 +1,5 @@
 openapi: 3.0.3
-info: {title: Prestige Planner Auth API, version: 1.0.0-phase4, description: Frozen from the monolith contract consumed by the web frontend.}
+info: {title: Prestige Planner Auth API, version: 1.0.0, description: Frozen from the monolith contract consumed by the web frontend.}
 paths:
   /api/v1/auth/register:
     post:

@@ -16,7 +16,7 @@
     <version>1.0.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>Prestige Planner backend</name>
-    <description>Phase 10 multi-service repository. Java services remain in the Maven reactor; Chat is Node.js and AI is Python.</description>
+    <description>Prestige Planner microservice backend. Java services use the Maven reactor; Chat is Node.js and AI is Python.</description>
 
     <modules>
         <module>auth-service</module>

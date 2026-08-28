@@ -21,7 +21,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
-@EnabledIfSystemProperty(named = "phase6.postgres.integration", matches = "true")
+@EnabledIfSystemProperty(named = "postgres.integration", matches = "true")
 @SpringBootTest(
         classes = OrderServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
@@ -29,18 +29,17 @@ import java.util.UUID;
             "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration",
             "spring.flyway.enabled=true",
             "spring.jpa.hibernate.ddl-auto=validate",
-            "prestigeplanner.order.persistence-enabled=true",
-            "prestigeplanner.sample-flow.enabled=false"
+            "prestigeplanner.order.persistence-enabled=true"
         })
 class OrderServiceLocalPostgresIntegrationTest {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", () -> required("phase6.order.url"));
-        registry.add("spring.datasource.username", () -> required("phase6.order.username"));
-        registry.add("spring.datasource.password", () -> required("phase6.order.password"));
-        registry.add("spring.flyway.url", () -> required("phase6.order.url"));
-        registry.add("spring.flyway.user", () -> required("phase6.order.username"));
-        registry.add("spring.flyway.password", () -> required("phase6.order.password"));
+        registry.add("spring.datasource.url", () -> required("order.url"));
+        registry.add("spring.datasource.username", () -> required("order.username"));
+        registry.add("spring.datasource.password", () -> required("order.password"));
+        registry.add("spring.flyway.url", () -> required("order.url"));
+        registry.add("spring.flyway.user", () -> required("order.username"));
+        registry.add("spring.flyway.password", () -> required("order.password"));
     }
 
     @Autowired JdbcTemplate jdbc;

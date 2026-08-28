@@ -29,7 +29,7 @@ class TicketServiceCatalogClient implements TicketCatalogPort {
             RestClient.Builder builder,
             @Value("${prestigeplanner.event.ticket-compatibility-url:http://localhost:8084}")
                     String baseUrl,
-            @Value("${prestigeplanner.event.ticket-compatibility-token:local-phase6-ticket-token}")
+            @Value("${prestigeplanner.event.ticket-compatibility-token:local-ticket-token}")
                     String serviceToken) {
         this.client = builder.baseUrl(baseUrl).build();
         this.serviceToken = serviceToken;
@@ -47,7 +47,7 @@ class TicketServiceCatalogClient implements TicketCatalogPort {
                             .header("X-Organizer-Id", organizerId.toString())
                             .header(
                                     "Idempotency-Key",
-                                    "phase5-publish:" + eventId + ":default-ticket")
+                                    "event-publish:" + eventId + ":default-ticket")
                             .retrieve()
                             .body(TicketCatalogSnapshot.class);
             if (snapshot == null)

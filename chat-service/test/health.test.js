@@ -39,8 +39,8 @@ test('operational requests propagate a correlation id without credentials', asyn
   await new Promise(resolve => server.listen(0, resolve));
   t.after(() => server.close());
 
-  const response = await request(server, '/actuator/prometheus', { 'X-Correlation-Id': 'phase9-test' });
+  const response = await request(server, '/actuator/prometheus', { 'X-Correlation-Id': 'chat-test' });
   assert.equal(response.statusCode, 200);
-  assert.equal(response.headers['x-correlation-id'], 'phase9-test');
+  assert.equal(response.headers['x-correlation-id'], 'chat-test');
   assert.match(response.body, /chat_service_up 1/);
 });

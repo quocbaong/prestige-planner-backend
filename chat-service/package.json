@@ -2,7 +2,7 @@
   "name": "chat-service",
   "version": "1.0.0",
   "private": true,
-  "description": "Phase 9 Node.js skeleton for the future Chat Service",
+  "description": "optional services Node.js skeleton for the future Chat Service",
   "main": "src/server.js",
   "engines": {
     "node": ">=20 <21"

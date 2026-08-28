@@ -55,8 +55,8 @@ class EmailDeliveryMailpitIntegrationTest {
     void sendsHtmlThroughSmtpAndMailpitExposesRecipientSubjectAndBody() throws Exception {
         UUID id = UUID.randomUUID();
         deliveries.save(EmailDelivery.builder().id(id).dedupeKey("mailpit:" + id)
-                .toAddress("recipient@example.test").subject("Phase 8 SMTP")
-                .template("raw-html").payload(Map.of("body", "<p>Mailpit phase 8 body</p>"))
+                .toAddress("recipient@example.test").subject("notification service SMTP")
+                .template("raw-html").payload(Map.of("body", "<p>Mailpit notification body</p>"))
                 .status("PENDING").attempts(0).createdAt(Instant.now()).build());
 
         emailService.send(id);
@@ -64,12 +64,12 @@ class EmailDeliveryMailpitIntegrationTest {
         HttpClient client = HttpClient.newHttpClient();
         String base = "http://" + mailpit.getHost() + ":" + mailpit.getMappedPort(8025);
         String list = awaitMessage(client, base + "/api/v1/messages");
-        assertThat(list).contains("recipient@example.test", "Phase 8 SMTP");
+        assertThat(list).contains("recipient@example.test", "notification service SMTP");
         Matcher idMatcher = Pattern.compile("\\\"ID\\\":\\\"([^\\\"]+)\\\"").matcher(list);
         assertThat(idMatcher.find()).isTrue();
 
         String message = get(client, base + "/api/v1/message/" + idMatcher.group(1));
-        assertThat(message).contains("recipient@example.test", "Phase 8 SMTP", "Mailpit phase 8 body");
+        assertThat(message).contains("recipient@example.test", "notification service SMTP", "Mailpit notification body");
         assertThat(deliveries.findById(id)).get().extracting(EmailDelivery::getStatus).isEqualTo("SENT");
     }
 

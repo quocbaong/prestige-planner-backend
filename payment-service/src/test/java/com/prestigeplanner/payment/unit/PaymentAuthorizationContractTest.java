@@ -2,7 +2,6 @@ package com.prestigeplanner.payment.unit;
 
 import com.prestigeplanner.payment.config.PaymentSecurityConfig;
 import com.prestigeplanner.payment.config.PaymentServiceTokenFilter;
-import com.prestigeplanner.payment.config.PaymentWriteFreezeFilter;
 import com.prestigeplanner.payment.controller.PaymentFinanceController;
 import com.prestigeplanner.payment.dto.response.FinanceOverviewResponse;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
@@ -29,7 +28,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(PaymentFinanceController.class)
-@Import({PaymentSecurityConfig.class, PaymentServiceTokenFilter.class, PaymentWriteFreezeFilter.class})
+@Import({PaymentSecurityConfig.class, PaymentServiceTokenFilter.class})
 @TestPropertySource(properties = {"prestigeplanner.payment.persistence-enabled=true",
         "prestigeplanner.payment.service-token=test-token"})
 class PaymentAuthorizationContractTest {

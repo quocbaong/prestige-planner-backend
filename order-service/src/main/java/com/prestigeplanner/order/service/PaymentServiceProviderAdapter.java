@@ -18,7 +18,7 @@ public class PaymentServiceProviderAdapter implements PaymentProvider {
 
     public PaymentServiceProviderAdapter(Environment env) {
         this.payment = RestClient.builder().baseUrl(env.getProperty("prestigeplanner.order.payment-service-url", "http://localhost:8086")).build();
-        this.token = env.getProperty("prestigeplanner.order.payment-service-token", "local-phase7-payment-token");
+        this.token = env.getProperty("prestigeplanner.order.payment-service-token", "local-payment-token");
     }
 
     @Override

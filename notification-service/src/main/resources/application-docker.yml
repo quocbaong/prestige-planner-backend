@@ -7,7 +7,7 @@ spring:
     username: ${NOTIFICATION_DB_USER:notification_owner}
     password: ${NOTIFICATION_DB_PASSWORD:local-notification-only}
   mail:
-    host: ${SMTP_HOST:mailpit}
-    port: ${SMTP_PORT:1025}
+    host: ${SMTP_HOST}
+    port: ${SMTP_PORT}
 server:
   port: 8080
