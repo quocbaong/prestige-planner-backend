@@ -6,7 +6,7 @@ import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.event.entity.EventOutboxEvent;
 import com.prestigeplanner.event.kafka.consumer.EventMetricConsumer;
-import com.prestigeplanner.event.outbox.EventOutboxPublisher;
+import com.prestigeplanner.event.kafka.producer.EventOutboxPublisher;
 import com.prestigeplanner.event.repository.EventInboxRepository;
 import com.prestigeplanner.event.repository.EventMetricsRepository;
 import com.prestigeplanner.event.repository.EventOutboxRepository;

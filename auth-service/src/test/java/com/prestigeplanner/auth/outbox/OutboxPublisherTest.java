@@ -1,5 +1,6 @@
 package com.prestigeplanner.auth.outbox;
 
+import com.prestigeplanner.auth.kafka.producer.AuthOutboxPublisher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.auth.entity.AuthOutboxEvent;
 import com.prestigeplanner.auth.repository.AuthOutboxRepository;
@@ -78,7 +79,7 @@ class OutboxPublisherTest {
         when(outbox.recordFailure(eq(event.getEventId()), eq("publisher-1"), anyString())).thenReturn(1);
         when(outbox.markPublished(event.getEventId(), "publisher-1")).thenReturn(1);
 
-        OutboxPublisher publisher = publisher(outbox, kafka, "publisher-1");
+        AuthOutboxPublisher publisher = publisher(outbox, kafka, "publisher-1");
         publisher.publish();
         publisher.publish();
 
@@ -118,10 +119,10 @@ class OutboxPublisherTest {
         verify(kafka, times(1)).send("identity-events", event.getAggregateId().toString(), event.getPayload().toString());
     }
 
-    private static OutboxPublisher publisher(AuthOutboxRepository outbox,
+    private static AuthOutboxPublisher publisher(AuthOutboxRepository outbox,
                                               KafkaTemplate<String, String> kafka,
                                               String publisherId) {
-        return new OutboxPublisher(outbox, kafka, "identity-events", "notification-commands",
+        return new AuthOutboxPublisher(outbox, kafka, "identity-events", "notification-commands",
                 50, 10, Duration.ofMinutes(5), publisherId);
     }
 

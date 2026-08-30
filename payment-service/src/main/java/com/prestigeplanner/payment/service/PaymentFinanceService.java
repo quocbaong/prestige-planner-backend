@@ -8,6 +8,8 @@ import com.prestigeplanner.payment.dto.response.FinanceOverviewResponse;
 import com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse;
 import com.prestigeplanner.payment.dto.response.TransactionResponse;
 import com.prestigeplanner.payment.dto.response.WithdrawalResponse;
+import com.prestigeplanner.payment.kafka.event.KafkaEventEnvelope;
+import com.prestigeplanner.payment.kafka.event.WithdrawalProcessedEvent;
 import com.prestigeplanner.payment.provider.PaymentAuthorization;
 import com.prestigeplanner.payment.provider.PaymentProviderService;
 import com.prestigeplanner.payment.entity.PendingTransaction;
@@ -141,24 +143,24 @@ public class PaymentFinanceService {
 
         UUID eventId = UUID.nameUUIDFromBytes(
                 ("withdrawal-processed:" + withdrawalId).getBytes(StandardCharsets.UTF_8));
-        Map<String, Object> payload = Map.of(
-                "eventId", eventId,
-                "eventType", "withdrawal.processed",
-                "schemaVersion", "v1",
-                "occurredAt", Instant.now().toString(),
-                "producer", "payment-service",
-                "correlationId", withdrawalId.toString(),
-                "aggregateId", withdrawalId,
-                "payload", Map.of(
-                        "requestId", withdrawalId,
-                        "organizerId", withdrawal.organizerId(),
-                        "organizerEmail", organizerEmail,
-                        "amount", withdrawal.amount(),
-                        "bankName", withdrawal.bankName(),
-                        "bankAccount", withdrawal.bankAccount(),
-                        "accountOwner", withdrawal.accountOwner(),
-                        "status", status,
-                        "adminNote", note));
+        var payload = new KafkaEventEnvelope<>(
+                eventId,
+                "withdrawal.processed",
+                "v1",
+                Instant.now().toString(),
+                "payment-service",
+                withdrawalId.toString(),
+                withdrawalId,
+                new WithdrawalProcessedEvent(
+                        withdrawalId,
+                        withdrawal.organizerId(),
+                        organizerEmail,
+                        withdrawal.amount(),
+                        withdrawal.bankName(),
+                        withdrawal.bankAccount(),
+                        withdrawal.accountOwner(),
+                        status,
+                        note));
         outbox.append(eventId, "withdrawal.processed", withdrawalId, toJson(payload));
         return withdrawals.findResponseById(withdrawalId).orElseThrow();
     }

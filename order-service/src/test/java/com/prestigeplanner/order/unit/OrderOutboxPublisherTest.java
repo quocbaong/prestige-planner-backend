@@ -6,7 +6,7 @@ import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.order.entity.OutboxEvent;
 import com.prestigeplanner.order.outbox.OrderOutboxClaimService;
-import com.prestigeplanner.order.outbox.OutboxPublisher;
+import com.prestigeplanner.order.kafka.producer.OrderOutboxPublisher;
 import com.prestigeplanner.order.repository.OutboxEventRepository;
 
 import io.micrometer.tracing.Span;
@@ -82,7 +82,7 @@ class OrderOutboxPublisherTest {
         private final Span.Builder spanBuilder = mock(Span.Builder.class);
         private final Span span = mock(Span.class);
         private final Tracer.SpanInScope scope = mock(Tracer.SpanInScope.class);
-        private final OutboxPublisher publisher;
+        private final OrderOutboxPublisher publisher;
 
         private Fixture() {
             when(tracer.spanBuilder()).thenReturn(spanBuilder);
@@ -91,7 +91,7 @@ class OrderOutboxPublisherTest {
             when(spanBuilder.tag(anyString(), anyString())).thenReturn(spanBuilder);
             when(spanBuilder.start()).thenReturn(span);
             when(tracer.withSpan(span)).thenReturn(scope);
-            publisher = new OutboxPublisher(
+            publisher = new OrderOutboxPublisher(
                     new ObjectMapper(), kafka, tracer, propagator, claims, repository);
             ReflectionTestUtils.setField(publisher, "maxAttempts", 10);
             ReflectionTestUtils.setField(publisher, "notificationCommandsTopic", "prestige.notification.commands.v1");

@@ -41,7 +41,7 @@ services:
     ports: ["55432:5432"]
     volumes:
       - core-pgdata:/var/lib/postgresql/data
-      - ./deploy/postgres/init-core-databases.sh:/docker-entrypoint-initdb.d/10-init-core-databases.sh:ro
+      - ./init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
     networks: [prestige-net]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U core_owner -d postgres"]
@@ -93,17 +93,6 @@ services:
       retries: 20
       start_period: 20s
 
-  kafka-topic-bootstrap:
-    <<: *default-logging
-    profiles: [core, commerce, communication, ai, observability, all]
-    image: apache/kafka:3.8.1
-    command: ["sh", "/bootstrap/create-topics.sh"]
-    volumes:
-      - ./deploy/kafka/create-topics.sh:/bootstrap/create-topics.sh:ro
-    depends_on:
-      kafka: {condition: service_healthy}
-    networks: [prestige-net]
-    restart: "no"
   kafka-ui:
     <<: *default-logging
     profiles: [observability, all]
@@ -113,7 +102,7 @@ services:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
     ports: ["8088:8080"]
     depends_on:
-      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      kafka: {condition: service_healthy}
     networks: [prestige-net]
 
   redis:
@@ -190,6 +179,7 @@ services:
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:-local-redis-only}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PRESTIGEPLANNER_KAFKA_PROVISION_TOPICS: "true"
       USER_SERVICE_URL: http://user-service:8082
       AUTH_ISSUER: http://auth-service:8081
     healthcheck:
@@ -197,7 +187,7 @@ services:
     depends_on:
       core-postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
-      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      kafka: {condition: service_healthy}
   user-service:
     <<: *service
     build: {context: ., dockerfile: user-service/Dockerfile}
@@ -213,7 +203,7 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health/readiness | grep -q 'UP'"]
     depends_on:
       core-postgres: {condition: service_healthy}
-      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      kafka: {condition: service_healthy}
   event-service:
     <<: *service
     build: {context: ., dockerfile: event-service/Dockerfile}
@@ -223,6 +213,7 @@ services:
       EVENT_DB_USER: event_owner
       EVENT_DB_PASSWORD: ${EVENT_DB_PASSWORD:-local-event-only}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PRESTIGEPLANNER_KAFKA_PROVISION_TOPICS: "true"
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
       TICKET_COMPATIBILITY_URL: http://ticket-service:8080
@@ -235,7 +226,7 @@ services:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
     depends_on:
       core-postgres: {condition: service_healthy}
-      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      kafka: {condition: service_healthy}
       auth-service: {condition: service_healthy}
       ticket-service: {condition: service_healthy}
   ticket-service:
@@ -281,6 +272,7 @@ services:
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
       PAYMENT_EVENTS_TOPIC: ${PAYMENT_EVENTS_TOPIC:-prestige-planner.payment.events.v1}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PRESTIGEPLANNER_KAFKA_PROVISION_TOPICS: "true"
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
@@ -292,7 +284,7 @@ services:
       start_period: 30s
     depends_on:
       core-postgres: {condition: service_healthy}
-      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      kafka: {condition: service_healthy}
       ticket-service: {condition: service_healthy}
       payment-service: {condition: service_healthy}
   payment-service:
@@ -307,10 +299,12 @@ services:
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PRESTIGEPLANNER_KAFKA_PROVISION_TOPICS: "true"
       USER_SERVICE_URL: http://user-service:8082
       PAYMENT_PROVIDER_REMOTE: "true"
       PAYMENT_SERVICE_URL: http://payment-service:8080
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
+      PAYMENT_EVENTS_TOPIC: ${PAYMENT_EVENTS_TOPIC:-prestige-planner.payment.events.v1}
       PAYMENT_PERSISTENCE_ENABLED: "true"
       ROUTE_PAYMENT_FINANCE_ENABLED: ${ROUTE_PAYMENT_FINANCE_ENABLED:-true}
       PAYMENT_FLYWAY_ENABLED: "true"
@@ -325,7 +319,7 @@ services:
       start_period: 30s
     depends_on:
       payment-postgres: {condition: service_healthy}
-      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      kafka: {condition: service_healthy}
   marketplace-service:
     <<: *service
     profiles: [commerce, all]
@@ -352,6 +346,7 @@ services:
       NOTIFICATION_DB_USER: notification_owner
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-local-notification-only}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PRESTIGEPLANNER_KAFKA_PROVISION_TOPICS: "true"
       USER_SERVICE_URL: http://user-service:8082
       NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
@@ -366,7 +361,7 @@ services:
     depends_on:
       core-postgres: {condition: service_healthy}
       user-service: {condition: service_healthy}
-      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      kafka: {condition: service_healthy}
   chat-service:
     <<: *default-logging
     profiles: [communication, all]

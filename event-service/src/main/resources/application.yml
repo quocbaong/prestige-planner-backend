@@ -13,6 +13,8 @@ spring:
     consumer:
       group-id: event-service-event-events-v1
       auto-offset-reset: earliest
+    listener:
+      missing-topics-fatal: false
   security:
     oauth2:
       resourceserver:

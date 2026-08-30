@@ -2,7 +2,7 @@ package com.prestigeplanner.payment.unit;
 
 import com.prestigeplanner.payment.entity.PaymentOutboxEvent;
 import com.prestigeplanner.payment.outbox.PaymentOutboxClaimService;
-import com.prestigeplanner.payment.outbox.PaymentOutboxPublisher;
+import com.prestigeplanner.payment.kafka.producer.PaymentOutboxPublisher;
 import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;

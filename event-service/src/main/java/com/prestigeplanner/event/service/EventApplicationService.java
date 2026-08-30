@@ -7,6 +7,7 @@ import com.prestigeplanner.event.client.TicketCatalogSnapshot;
 import com.prestigeplanner.event.config.CorrelationContext;
 import com.prestigeplanner.event.dto.request.*;
 import com.prestigeplanner.event.dto.response.*;
+import com.prestigeplanner.event.kafka.event.*;
 import com.prestigeplanner.event.repository.EventRepository;
 
 import org.springframework.http.HttpStatus;
@@ -116,7 +117,7 @@ public class EventApplicationService {
         validateDates(r.getStartDate(), r.getEndDate());
         String slug = slug(r.getTitle());
         UUID id = repo.insertEvent(owner, r, slug);
-        emit("EventCreated", id, Map.of("eventId", id, "organizerId", owner));
+        emit("EventCreated", id, new EventCreatedEvent(id, owner));
         return response(repo.byId(id).orElseThrow());
     }
 
@@ -152,7 +153,7 @@ public class EventApplicationService {
         if (bool(e, "is_approved")) throw conflict("Event is already approved");
         if (bool(e, "is_pending_approval")) throw conflict("Event approval is already pending");
         repo.state(id, null, null, true, null);
-        emit("EventApprovalRequested", id, Map.of("eventId", id, "organizerId", owner));
+        emit("EventApprovalRequested", id, new EventApprovalRequestedEvent(id, owner));
         return response(repo.byId(id).orElseThrow());
     }
 
@@ -167,7 +168,7 @@ public class EventApplicationService {
         validateDates(instant(e, "start_date"), instant(e, "end_date"));
         repo.upsertTicketProjection(id, ticketCatalog.ensureDefaultTicket(id, owner));
         repo.state(id, "PUBLISHED", null, false, null);
-        emit("EventPublished", id, Map.of("eventId", id, "organizerId", owner));
+        emit("EventPublished", id, new EventPublishedEvent(id, owner));
         return response(repo.byId(id).orElseThrow());
     }
 
@@ -266,18 +267,19 @@ public class EventApplicationService {
         return repo.insertInvites(eid, o, r).stream()
                 .map(id -> {
                     Map<String, Object> invitation = repo.child("invitations", id, eid).orElseThrow();
-                    Map<String, Object> payload = new LinkedHashMap<>();
-                    payload.put("invitationId", id);
-                    payload.put("token", invitation.get("token"));
-                    payload.put("invitee", Map.of("email", invitation.get("email")));
-                    payload.put("organizer", Map.of("id", o));
-                    payload.put("event", Map.of(
-                            "id", eid,
-                            "title", e.get("title"),
-                            "startDate", e.get("start_date"),
-                            "venue", e.get("venue"),
-                            "address", e.get("address")));
-                    payload.put("inviteLink", frontendUrl + "/invitations/" + invitation.get("token"));
+                    String token = String.valueOf(invitation.get("token"));
+                    var payload = new InvitationCreatedEvent(
+                            id,
+                            token,
+                            new InvitationCreatedEvent.Invitee(String.valueOf(invitation.get("email"))),
+                            new InvitationCreatedEvent.Organizer(o),
+                            new InvitationCreatedEvent.EventSnapshot(
+                                    eid,
+                                    str(e, "title"),
+                                    instant(e, "start_date"),
+                                    str(e, "venue"),
+                                    str(e, "address")),
+                            frontendUrl + "/invitations/" + token);
                     emit("invitation.created", id, payload);
                     return invite(invitation);
                 })
@@ -353,7 +355,7 @@ public class EventApplicationService {
                                                 "Event not found with id: " + id));
         if (bool(e, "is_approved")) return;
         repo.adminState(id, "APPROVE");
-        emit("EventApproved", id, Map.of("eventId", id, "organizerId", e.get("organizer_id")));
+        emit("EventApproved", id, new EventApprovedEvent(id, uuid(e.get("organizer_id"))));
     }
 
     @Transactional
@@ -370,13 +372,7 @@ public class EventApplicationService {
         emit(
                 "EventCancelled",
                 id,
-                Map.of(
-                        "eventId",
-                        id,
-                        "organizerId",
-                        e.get("organizer_id"),
-                        "reason",
-                        "admin_suspend"));
+                new EventCancelledEvent(id, uuid(e.get("organizer_id")), "admin_suspend"));
     }
 
     @Transactional
@@ -702,15 +698,19 @@ public class EventApplicationService {
         return n == null ? null : n.toString();
     }
 
-    private void emit(String type, UUID id, Map<String, Object> p) {
+    private void emit(String type, UUID id, Object event) {
         UUID eventId = UUID.randomUUID();
         repo.outbox(
                 eventId,
                 id,
                 type,
-                p,
+                json.convertValue(event, Map.class),
                 CorrelationContext.current(),
                 "prestige-planner.event.events.v1");
+    }
+
+    private static UUID uuid(Object value) {
+        return value instanceof UUID id ? id : UUID.fromString(String.valueOf(value));
     }
 
     private static String str(Map<String, Object> m, String k) {

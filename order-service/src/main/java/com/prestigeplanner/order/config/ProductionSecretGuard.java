@@ -15,15 +15,15 @@ import java.util.List;
 public class ProductionSecretGuard {
     private static final List<String> REQUIRED =
             List.of(
-                    "CORE_DB_WRITE_URL",
-                    "CORE_DB_READ_URL",
-                    "CORE_DB_USERNAME",
-                    "CORE_DB_PASSWORD",
-                    "KAFKA_BOOTSTRAP_SERVERS",
-                    "KAFKA_SECURITY_PROTOCOL",
-                    "REDIS_URL",
-                    "MEDIA_BUCKET",
-                    "MANAGEMENT_OTLP_TRACING_ENDPOINT");
+                    "ORDER_DATABASE_URL",
+                    "ORDER_DB_USERNAME",
+                    "ORDER_DB_PASSWORD",
+                    "SPRING_KAFKA_BOOTSTRAP_SERVERS",
+                    "AUTH_JWKS_URI",
+                    "AUTH_ISSUER",
+                    "TICKET_COMPATIBILITY_TOKEN",
+                    "EVENT_COMPATIBILITY_TOKEN",
+                    "PAYMENT_SERVICE_TOKEN");
 
     @PostConstruct
     void failFastWhenSecretStoreInjectionIsMissing() {

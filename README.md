@@ -1,6 +1,6 @@
 # Prestige Planner backend
 
-Final microservice backend for Prestige Planner. Each service owns its runtime, data model, and deployment image; Java services are built through the root Maven reactor, while Chat and AI keep independent Node.js and Python lifecycles.
+Microservice backend for Prestige Planner. Each service owns its HTTP controllers, request/response DTOs, Kafka producers/consumers, persistence model, migrations, and deployment image. Kafka is one shared broker, while domain topics are declared by the service that owns them.
 
 ## Services
 
@@ -8,9 +8,34 @@ Final microservice backend for Prestige Planner. Each service owns its runtime, 
 - `auth-service`, `user-service` — identity and profiles
 - `event-service`, `ticket-service`, `order-service`, `payment-service` — event commerce
 - `notification-service` — notifications and email delivery
-- `marketplace-service`, `chat-service`, `ai-service` — independently deployable optional services
+- `marketplace-service`, `chat-service`, `ai-service` — optional independently deployable services
 
-API contracts live in `contracts/`. Runtime and production configuration lives in `deploy/`.
+HTTP requests for web and mobile are documented in `postman/`. Controllers and DTOs remain the source of truth. Kafka topic declarations live in the corresponding Java services; Outbox/Inbox delivery guarantees remain service-owned.
+
+## Kafka package ownership
+
+Kafka message-flow code is organized inside every participating service in the
+same style:
+
+```text
+kafka/
+├── event/     # service-owned outgoing or incoming message types
+├── producer/  # Kafka publishers, including transactional outbox publishers
+└── consumer/  # Kafka listeners
+```
+
+Spring Kafka infrastructure such as topic provisioning, listener factories,
+retry, and DLQ policies lives in the service's top-level `config/` package.
+
+Auth owns `UserRegisteredEvent`, `UserVerificationChangedEvent`, and
+`AuthOtpRequestedEvent`. Event owns its event lifecycle and invitation messages;
+Order owns `RegistrationConfirmedEvent`; Payment owns
+`WithdrawalProcessedEvent`. User and Notification keep their own incoming event
+models and consumers instead of importing Java classes from another service.
+
+The event classes define the JSON payload. Outbox entities and repositories remain
+under `entity/` and `repository/` because they are persistence infrastructure,
+not Kafka message contracts.
 
 ## Build and test
 
@@ -20,22 +45,77 @@ npm --prefix chat-service ci
 npm --prefix chat-service test
 ```
 
-AI Service uses the commands documented in `ai-service/README.md`.
+AI Service commands are documented in `ai-service/README.md`.
+
+Architecture guardrails can be run from this directory:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/verify-architecture.ps1
+powershell -ExecutionPolicy Bypass -File scripts/test-verify-architecture.ps1
+powershell -ExecutionPolicy Bypass -File scripts/verify-db-isolation.ps1
+```
 
 ## Local Docker
 
-Start the application stack:
+Copy `.env.example` to `.env`, replace the required local values, then start the complete stack:
 
 ```powershell
 docker compose --profile all up -d --build
 ```
 
-Add the observability stack when needed:
+Add monitoring when needed:
 
 ```powershell
 docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile all up -d --build
 ```
 
-The main Compose file contains application services and required PostgreSQL, Kafka, Redis, and Mailpit dependencies. Prometheus, Grafana, Loki, Tempo, OpenTelemetry Collector, and exporters are isolated in `docker-compose.observability.yml`.
+PostgreSQL databases are initialized by `init-databases.sh`. Each Java service then owns its Flyway migrations. Kafka topic creation is performed by Spring Kafka `NewTopic` declarations in Auth, Event, Order, Payment, and Notification services; broker auto-creation remains disabled.
 
-Run `deploy/scripts/verify-architecture.ps1` and `deploy/scripts/test-verify-architecture.ps1` to verify service and persistence boundaries.
+## Single VPS or EC2 deployment
+
+This repository uses Docker Compose rather than Terraform for a single-host deployment. Install Docker Engine and the Compose plugin, copy `.env.example` to `.env`, replace every placeholder with a secret value, and run:
+
+```bash
+sh ./scripts/deploy.sh
+```
+
+The equivalent command is:
+
+```bash
+docker compose --profile all \
+  -f docker-compose.yml \
+  -f docker-compose.prod.yml \
+  up -d --build
+```
+
+The production override removes host access to PostgreSQL, Kafka UI, and other data services. Gateway binds to `127.0.0.1:8080`; terminate HTTPS with Caddy, Nginx, or the cloud load balancer and proxy to that address. Open only ports 22, 80, and 443 in the VPS firewall or EC2 security group. Restrict SSH to trusted source addresses.
+
+Monitoring is optional and binds its user-facing ports to loopback. Access Grafana through an authenticated HTTPS reverse proxy or an SSH tunnel.
+
+## Backup and restore
+
+Create compressed PostgreSQL backups:
+
+```bash
+sh ./scripts/backup-databases.sh
+```
+
+Copy backups off the server. A backup stored only on the same VPS/EC2 disk is not a disaster-recovery copy.
+
+Restore is intentionally guarded because it replaces database contents:
+
+```bash
+CONFIRM_RESTORE=RESTORE_PRESTIGE_DATABASES \
+  sh ./scripts/restore-databases.sh backups/core.sql.gz backups/payment.sql.gz
+```
+
+Always verify the target host and take a fresh backup before restoring.
+
+## Release checklist
+
+1. Run Java, Chat, and AI tests.
+2. Run `docker compose config` for local and production combinations.
+3. Exercise Auth, Event, Order, Payment, and Notification requests from Postman.
+4. Create and copy database backups off-host.
+5. Deploy and run `sh scripts/health-check.sh`.
+6. Confirm service health, Kafka consumers, database persistence, logs, and alerts.

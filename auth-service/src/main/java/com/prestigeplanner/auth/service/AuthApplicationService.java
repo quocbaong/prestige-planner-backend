@@ -5,6 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.auth.dto.request.*;
 import com.prestigeplanner.auth.dto.response.*;
 import com.prestigeplanner.auth.entity.Credential;
+import com.prestigeplanner.auth.kafka.event.AuthOtpRequestedEvent;
+import com.prestigeplanner.auth.kafka.event.KafkaEventEnvelope;
+import com.prestigeplanner.auth.kafka.event.UserRegisteredEvent;
+import com.prestigeplanner.auth.kafka.event.UserVerificationChangedEvent;
 import com.prestigeplanner.auth.repository.AuthOutboxRepository;
 import com.prestigeplanner.auth.repository.CredentialRepository;
 import com.prestigeplanner.auth.repository.LoginAuditRepository;
@@ -93,20 +97,14 @@ public class AuthApplicationService {
                                 eventId,
                                 "UserRegistered",
                                 userId,
-                                Map.of(
-                                        "userId",
+                                new UserRegisteredEvent(
                                         userId,
-                                        "email",
                                         request.getEmail(),
-                                        "role",
                                         role,
-                                        "fullName",
                                         request.getFullName(),
-                                        "companyName",
                                         request.getCompanyName() == null
                                                 ? ""
                                                 : request.getCompanyName(),
-                                        "isVerified",
                                         false))));
         issueOtp("otp:", request.getEmail(), "Xác thực tài khoản Prestige Planner", userId);
     }
@@ -169,7 +167,7 @@ public class AuthApplicationService {
                                 id,
                                 "UserVerificationChanged",
                                 c.getUserId(),
-                                Map.of("userId", c.getUserId(), "isVerified", true))));
+                                new UserVerificationChangedEvent(c.getUserId(), true))));
         redis.delete("otp:" + request.getEmail());
     }
 
@@ -286,15 +284,15 @@ public class AuthApplicationService {
                                 eventId,
                                 "auth.otp.requested",
                                 aggregateId,
-                                Map.of(
-                                        "email", email,
-                                        "otp", otp,
-                                        "title", subject,
-                                        "subject", subject,
-                                        "message", "Mã OTP của bạn có hiệu lực trong 5 phút.",
-                                        "expiryMinutes", OTP_TTL.toMinutes(),
-                                        "otpType", otpType,
-                                        "generation", generation))));
+                                new AuthOtpRequestedEvent(
+                                        email,
+                                        otp,
+                                        subject,
+                                        subject,
+                                        "Mã OTP của bạn có hiệu lực trong 5 phút.",
+                                        OTP_TTL.toMinutes(),
+                                        otpType,
+                                        generation))));
     }
 
     private void requireOtp(String prefix, String email, String otp) {
@@ -322,24 +320,16 @@ public class AuthApplicationService {
         }
     }
 
-    private Map<String, Object> envelope(
+    private KafkaEventEnvelope<Object> envelope(
             UUID eventId, String type, UUID aggregateId, Object payload) {
-        return Map.of(
-                "eventId",
+        return new KafkaEventEnvelope<>(
                 eventId,
-                "eventType",
                 type,
-                "schemaVersion",
                 "v1",
-                "occurredAt",
                 Instant.now().toString(),
-                "producer",
                 "auth-service",
-                "correlationId",
                 eventId.toString(),
-                "aggregateId",
                 aggregateId,
-                "payload",
                 payload);
     }
 }
