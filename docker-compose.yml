@@ -1,4 +1,4 @@
-﻿name: prestige-planner
+name: prestige-planner
 
 x-default-logging: &default-logging
   logging:
@@ -113,7 +113,7 @@ services:
     volumes: [redisdata:/data]
     networks: [prestige-net]
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD:-local-redis-only}\" ping | grep -q PONG"]
+      test: ["CMD-SHELL", "redis-cli -a \"${REDIS_PASSWORD:-local-redis-only}\" ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 15
