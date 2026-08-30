@@ -1,0 +1,31 @@
+package com.prestigeplanner.event.dto.response;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class EventOwnershipResponse {
+    private UUID eventId, organizerId;
+    private String title,
+            slug,
+            description,
+            shortDesc,
+            category,
+            status,
+            venue,
+            address,
+            city,
+            timezone;
+    private Double latitude, longitude;
+    private Instant startDate, endDate, registrationDeadline, publishedAt;
+    private Integer maxAttendees, currentAttendees;
+    private Boolean isApproved, isPendingApproval, isSalesActive, isFeatured;
+    private List<String> tags;
+}

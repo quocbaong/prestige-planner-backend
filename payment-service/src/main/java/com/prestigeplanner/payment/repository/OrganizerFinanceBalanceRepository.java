@@ -1,0 +1,56 @@
+package com.prestigeplanner.payment.repository;
+
+import com.prestigeplanner.payment.entity.OrganizerFinanceBalance;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+@ConditionalOnProperty(name = "prestigeplanner.payment.persistence-enabled", havingValue = "true")
+public interface OrganizerFinanceBalanceRepository extends JpaRepository<OrganizerFinanceBalance, UUID> {
+    default Optional<OrganizerFinanceBalance> findByOrganizer(UUID organizerId) {
+        return findById(organizerId);
+    }
+
+    @Modifying
+    @Transactional
+    @Query(value = "UPDATE organizer_finance_balances SET total_revenue=total_revenue+:amount, "
+            + "available_balance=available_balance+:amount,calculated_at=now() WHERE organizer_id=:organizerId", nativeQuery = true)
+    int incrementRow(@Param("organizerId") UUID organizerId, @Param("amount") BigDecimal amount);
+
+    default void increment(UUID organizerId, BigDecimal amount) {
+        if (incrementRow(organizerId, amount) != 1) {
+            throw new IllegalStateException("Balance projection missing for organizer " + organizerId);
+        }
+    }
+
+    @Modifying
+    @Transactional
+    @Query(value = "UPDATE organizer_finance_balances SET available_balance=available_balance-:amount,calculated_at=now() "
+            + "WHERE organizer_id=:organizerId AND available_balance >= :amount", nativeQuery = true)
+    int decrementRow(@Param("organizerId") UUID organizerId, @Param("amount") BigDecimal amount);
+
+    default Optional<BigDecimal> decrementIfSufficient(UUID organizerId, BigDecimal amount) {
+        return decrementRow(organizerId, amount) == 1 ? findById(organizerId).map(OrganizerFinanceBalance::getAvailableBalance) : Optional.empty();
+    }
+
+    @Modifying
+    @Transactional
+    @Query(value = "UPDATE organizer_finance_balances SET available_balance=available_balance+:amount,calculated_at=now() "
+            + "WHERE organizer_id=:organizerId", nativeQuery = true)
+    int restoreRow(@Param("organizerId") UUID organizerId, @Param("amount") BigDecimal amount);
+
+    default void restoreAvailable(UUID organizerId, BigDecimal amount) {
+        if (restoreRow(organizerId, amount) != 1) {
+            throw new IllegalStateException("Balance projection missing for organizer " + organizerId);
+        }
+    }
+}

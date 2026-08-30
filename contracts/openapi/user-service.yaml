@@ -1,0 +1,33 @@
+openapi: 3.0.3
+info: {title: Prestige Planner User API, version: 1.0.0, description: Profile and temporary feedback/support owner; frozen from monolith.}
+security: [{bearerAuth: []}]
+paths:
+  /api/v1/users/profile:
+    put:
+      operationId: updateProfile
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UpdateProfileRequest'}}}}
+      responses: {'200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/UserResponse'}}}}, '401': {$ref: '#/components/responses/Error'}}
+  /api/v1/admin/feedback:
+    get: {operationId: getFeedback, responses: {'200': {description: Existing feedback dashboard payload, content: {application/json: {schema: {$ref: '#/components/schemas/FeedbackPageResponse'}}}}, '403': {$ref: '#/components/responses/Error'}}}
+  /api/v1/admin/feedback/action:
+    post:
+      operationId: feedbackAction
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FeedbackActionRequest'}}}}
+      responses: {'200': {description: Processed}, '403': {$ref: '#/components/responses/Error'}}
+  /api/v1/admin/settings/branding:
+    get: {operationId: getBrandingSettings, responses: {'200': {description: User-owned branding settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, '403': {$ref: '#/components/responses/Error'}}}
+    post:
+      operationId: updateBrandingSettings
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}
+      responses: {'200': {description: Updated User-owned branding settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, '403': {$ref: '#/components/responses/Error'}}
+components:
+  securitySchemes: {bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}}
+  responses: {Error: {description: Authentication or authorization failure}}
+  schemas:
+    Role: {type: string, enum: [ADMIN, ORGANIZER, ATTENDEE]}
+    UpdateProfileRequest: {type: object, properties: {fullName: {type: string, nullable: true}, phone: {type: string, nullable: true}, website: {type: string, nullable: true}, address: {type: string, nullable: true}}}
+    UserResponse: {type: object, properties: {id: {type: string, format: uuid}, email: {type: string}, fullName: {type: string, nullable: true}, role: {$ref: '#/components/schemas/Role'}, isVerified: {type: boolean}, phone: {type: string, nullable: true}, website: {type: string, nullable: true}, address: {type: string, nullable: true}}}
+    FeedbackActionRequest: {type: object, required: [feedbackId], properties: {feedbackId: {type: string, format: uuid}, actionType: {type: string, enum: [APPROVE, WARN, HIDE, REPLY, TRANSFER_TECH]}, replyText: {type: string, nullable: true}}}
+    FeedbackItem: {type: object, additionalProperties: true, properties: {id: {type: string, format: uuid}, name: {type: string}, username: {type: string}, avatarUrl: {type: string}, category: {type: string}, categoryLabel: {type: string}, categoryColor: {type: string}, timeText: {type: string}, message: {type: string}, status: {type: string}, sentiment: {type: string}, severity: {type: string}}}
+    FeedbackPageResponse: {type: object, properties: {sentiment: {type: object, additionalProperties: {type: integer}}, trendsThisMonth: {type: array, items: {type: object, additionalProperties: true}}, trendsLastMonth: {type: array, items: {type: object, additionalProperties: true}}, items: {type: array, items: {$ref: '#/components/schemas/FeedbackItem'}}, logs: {type: array, items: {type: object, additionalProperties: true}}}}
+    SettingsMap: {type: object, additionalProperties: {type: string}, description: Only branding.primaryColor, branding.fontFamily and branding.logoUrl are accepted.}

@@ -1,0 +1,280 @@
+spring:
+  application:
+    name: gateway-service
+  cloud:
+    gateway:
+      metrics:
+        enabled: true
+server:
+  port: 8080
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,gateway
+  endpoint:
+    gateway:
+      enabled: true
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState
+  tracing:
+    sampling:
+      probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.0}
+  otlp:
+    tracing:
+      endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+prestigeplanner:
+  service: gateway-service
+  gateway:
+    max-request-size-bytes: ${GATEWAY_MAX_REQUEST_SIZE_BYTES:10485760}
+    rate-limit:
+      enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
+      requests-per-minute: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_MINUTE:120}
+    cors:
+      allowed-origins: ${GATEWAY_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    jwt:
+      jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+      issuer: ${AUTH_ISSUER:http://localhost:8081}
+    # Optional service routes stay disabled until their public contracts are enabled.
+    route-flags:
+      - id: marketplace-service-skeleton
+        path: /api/v1/marketplace/**
+        target: ${MARKETPLACE_SERVICE_URL:http://localhost:8087}
+        enabled: ${ROUTE_MARKETPLACE_SERVICE_ENABLED:false}
+        order: 20
+      - id: chat-service-skeleton
+        path: /api/v1/chat/**
+        target: ${CHAT_SERVICE_URL:http://localhost:8089}
+        enabled: ${ROUTE_CHAT_SERVICE_ENABLED:false}
+        order: 20
+      - id: ai-service-skeleton
+        path: /api/v1/ai/**
+        target: ${AI_SERVICE_URL:http://localhost:8090}
+        enabled: ${ROUTE_AI_SERVICE_ENABLED:false}
+        order: 20
+      - id: auth-service-auth
+        path: /api/v1/auth/**
+        target: ${AUTH_SERVICE_URL:http://localhost:8081}
+        enabled: ${ROUTE_AUTH_SERVICE_ENABLED:false}
+        order: 5
+      - id: auth-service-admin-security-settings
+        path: /api/v1/admin/settings/security
+        target: ${AUTH_SERVICE_URL:http://localhost:8081}
+        enabled: ${ROUTE_AUTH_SERVICE_ENABLED:false}
+        order: 5
+      - id: user-service-users
+        path: /api/v1/users/**
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_SERVICE_ENABLED:false}
+        order: 6
+      - id: user-service-admin-feedback
+        path: /api/v1/admin/feedback/**
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_FEEDBACK_ENABLED:false}
+        order: 7
+      - id: user-service-admin-feedback-root
+        path: /api/v1/admin/feedback
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_FEEDBACK_ENABLED:false}
+        order: 7
+      - id: user-service-admin-branding-settings
+        path: /api/v1/admin/settings/branding
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_SERVICE_ENABLED:false}
+        order: 6
+      - id: notification-service-notifications-root
+        path: /api/v1/notifications
+        target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+        enabled: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:false}
+        order: 5
+      - id: notification-service-notifications
+        path: /api/v1/notifications/**
+        target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+        enabled: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:false}
+        order: 5
+      - id: notification-service-admin-broadcast-root
+        path: /api/v1/admin/broadcast
+        target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+        enabled: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:false}
+        order: 5
+      - id: notification-service-admin-broadcast
+        path: /api/v1/admin/broadcast/**
+        target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+        enabled: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:false}
+        order: 5
+      - id: notification-service-admin-settings
+        path: /api/v1/admin/settings/notification
+        target: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+        enabled: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:false}
+        order: 5
+      - id: ticket-service-event-ticket-types
+        path: /api/v1/organizer/events/*/ticket-types/**
+        target: ${TICKET_SERVICE_URL:http://localhost:8084}
+        enabled: ${ROUTE_TICKET_TYPES_ENABLED:true}
+        order: 8
+      - id: ticket-service-event-ticket-metrics
+        path: /api/v1/organizer/events/*/ticket-metrics
+        target: ${TICKET_SERVICE_URL:http://localhost:8084}
+        enabled: ${ROUTE_TICKET_METRICS_ENABLED:true}
+        order: 8
+      - id: ticket-service-event-ticket-report
+        path: /api/v1/organizer/events/*/ticket-report
+        target: ${TICKET_SERVICE_URL:http://localhost:8084}
+        enabled: ${ROUTE_TICKET_REPORT_ENABLED:true}
+        order: 8
+      - id: order-service-event-registrations
+        path: /api/v1/events/*/registrations/**
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_REGISTRATIONS_ENABLED:true}
+        order: 7
+      - id: order-service-attendee-registrations
+        path: /api/v1/attendee/registrations/**
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_ATTENDEE_REGISTRATIONS_ENABLED:true}
+        order: 7
+      - id: order-service-organizer-registrations
+        path: /api/v1/organizer/events/*/registrations/**
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_ORGANIZER_REGISTRATIONS_ENABLED:true}
+        order: 7
+      - id: order-service-organizer-order-metrics
+        path: /api/v1/organizer/events/*/order-metrics
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_METRICS_ENABLED:true}
+        order: 8
+      - id: order-service-organizer-order-report
+        path: /api/v1/organizer/events/*/order-report
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_REPORT_ENABLED:true}
+        order: 8
+      - id: ticket-service-public-checkin
+        path: /api/v1/tickets/**
+        target: ${TICKET_SERVICE_URL:http://localhost:8084}
+        enabled: ${ROUTE_TICKET_CHECKIN_ENABLED:true}
+        order: 7
+      - id: event-service-public-events
+        path: /api/v1/events/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-organizer-events-root
+        path: /api/v1/organizer/events
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-organizer-event
+        path: /api/v1/organizer/events/*
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-organizer-publish
+        path: /api/v1/organizer/events/*/publish
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 9
+      - id: event-service-organizer-submit-approval
+        path: /api/v1/organizer/events/*/submit-approval
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 9
+      - id: event-service-organizer-toggle-sales
+        path: /api/v1/organizer/events/*/toggle-sales
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 9
+      - id: event-service-organizer-metrics
+        path: /api/v1/organizer/events/*/metrics
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 9
+      - id: event-service-organizer-schedules
+        path: /api/v1/organizer/events/*/schedules/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-organizer-timelines
+        path: /api/v1/organizer/events/*/timelines/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-organizer-invitations
+        path: /api/v1/organizer/events/*/invitations/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-venues
+        path: /api/v1/organizer/venues/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-templates
+        path: /api/v1/organizer/templates/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-public-invitations
+        path: /api/v1/invitations/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-reviews
+        path: /api/v1/attendee/reviews/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-admin-events
+        path: /api/v1/admin/events/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-admin-event-settings
+        path: /api/v1/admin/settings/event/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: payment-service-organizer-finance
+        path: /api/v1/organizer/finance/**
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-mock-ui
+        path: /api/v1/test/payment-mock-ui
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_MOCK_ENABLED:false}
+        order: 5
+      - id: payment-service-organizer-financial-report
+        path: /api/v1/organizer/reports/financial
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-organizer-dashboard-finance
+        path: /api/v1/organizer/dashboard/finance
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-organizer-dashboard-revenue
+        path: /api/v1/organizer/dashboard/revenue
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-admin-finance
+        path: /api/v1/admin/finance/**
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-admin-dashboard-finance
+        path: /api/v1/admin/dashboard/finance
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
+      - id: payment-service-admin-payment-settings
+        path: /api/v1/admin/settings/payment
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6

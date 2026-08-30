@@ -1,0 +1,26 @@
+package com.prestigeplanner.gateway.unit;
+import com.prestigeplanner.gateway.GatewayServiceApplication;
+import com.prestigeplanner.gateway.config.GatewayConfiguration;
+import com.prestigeplanner.gateway.route.GatewayRouteProperties;
+
+import com.prestigeplanner.gateway.filter.*;
+import com.prestigeplanner.gateway.ratelimit.RateLimitGlobalFilter;
+import com.prestigeplanner.gateway.security.JwtVerificationGlobalFilter;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.cloud.gateway.route.RouteLocator;
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest(classes=GatewayServiceApplication.class,webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties={"ROUTE_AUTH_SERVICE_ENABLED=true","ROUTE_USER_SERVICE_ENABLED=true","ROUTE_USER_FEEDBACK_ENABLED=true"})
+class GatewayIdentityRoutingTest {
+    @Autowired RouteLocator routes;
+    @Test void identityRoutesAreOwnedWithoutCatchAllFallback(){
+        var all=routes.getRoutes().collectList().block();
+        assertThat(all).extracting(r->r.getId()).contains("auth-service-auth","user-service-users","user-service-admin-feedback");
+        assertThat(all).noneMatch(r -> r.getId().contains("legacy"));
+    }
+}
+

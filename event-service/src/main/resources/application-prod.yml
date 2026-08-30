@@ -1,0 +1,15 @@
+spring:
+  config:
+    activate:
+      on-profile: prod
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+prestigeplanner:
+  event:
+    ticket-compatibility-url: ${TICKET_COMPATIBILITY_URL}
+    compatibility-token: ${EVENT_COMPATIBILITY_TOKEN}
+    ticket-compatibility-token: ${TICKET_COMPATIBILITY_TOKEN}
+    outbox:
+      enabled: true

@@ -1,0 +1,29 @@
+spring:
+  config:
+    activate:
+      on-profile: docker
+  autoconfigure:
+    exclude: []
+  datasource:
+    url: ${ORDER_DATABASE_URL:jdbc:postgresql://core-postgres:5432/order_db}
+    username: ${ORDER_DB_USERNAME:order_owner}
+    password: ${ORDER_DB_PASSWORD:local-order-only}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI:http://auth-service:8081/.well-known/jwks.json}
+          issuer-uri: ${AUTH_ISSUER:http://auth-service:8081}
+prestigeplanner:
+  order:
+    persistence-enabled: true
+    ticket-service-url: ${TICKET_SERVICE_URL:http://ticket-service:8080}
+    event-service-url: ${EVENT_SERVICE_URL:http://event-service:8080}
+server:
+  port: 8080

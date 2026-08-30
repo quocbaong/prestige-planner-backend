@@ -1,0 +1,246 @@
+package com.prestigeplanner.user.integration;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prestigeplanner.user.entity.AttendeeProfile;
+import com.prestigeplanner.user.entity.Feedback;
+import com.prestigeplanner.user.entity.OrganizerProfile;
+import com.prestigeplanner.user.entity.UserInboxEvent;
+import com.prestigeplanner.user.kafka.consumer.UserRegisteredConsumer;
+import com.prestigeplanner.user.repository.AttendeeProfileRepository;
+import com.prestigeplanner.user.repository.BrandingSettingRepository;
+import com.prestigeplanner.user.repository.FeedbackRepository;
+import com.prestigeplanner.user.repository.UserInboxRepository;
+import com.prestigeplanner.user.repository.OrganizerProfileRepository;
+import com.prestigeplanner.user.repository.UserProfileRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@Testcontainers(disabledWithoutDocker = true)
+@DataJpaTest(properties = {
+        "spring.flyway.enabled=true",
+        "spring.flyway.locations=classpath:db/migration",
+        "spring.jpa.hibernate.ddl-auto=validate"
+})
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@ActiveProfiles("test")
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class UserProfilePersistenceTest {
+    @Container
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
+            .withDatabaseName("user_db")
+            .withUsername("user_owner")
+            .withPassword("user_password");
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", postgres::getJdbcUrl);
+        registry.add("spring.datasource.username", postgres::getUsername);
+        registry.add("spring.datasource.password", postgres::getPassword);
+        registry.add("spring.flyway.url", postgres::getJdbcUrl);
+        registry.add("spring.flyway.user", postgres::getUsername);
+        registry.add("spring.flyway.password", postgres::getPassword);
+    }
+
+    @Autowired UserProfileRepository users;
+    @Autowired AttendeeProfileRepository attendees;
+    @Autowired OrganizerProfileRepository organizers;
+    @Autowired FeedbackRepository feedback;
+    @Autowired UserInboxRepository inbox;
+    @Autowired BrandingSettingRepository brandingSettings;
+    @Autowired PlatformTransactionManager transactionManager;
+
+    @Test
+    void brandingSettingsAreOwnedByUserSchema() {
+        UUID updatedBy = UUID.randomUUID();
+        brandingSettings.save(com.prestigeplanner.user.entity.BrandingSetting.builder()
+                .key("branding.primaryColor")
+                .value("#4f46e5")
+                .updatedBy(updatedBy)
+                .build());
+
+        assertThat(brandingSettings.findById("branding.primaryColor"))
+                .get()
+                .extracting("value", "updatedBy")
+                .containsExactly("#4f46e5", updatedBy);
+    }
+
+    @Test
+    void profileRoundTripAndUpdatePreserveJoinedResponseFields() {
+        UUID userId = UUID.randomUUID();
+        String email = "attendee-" + userId + "@example.test";
+        users.create(userId, email, "ATTENDEE", false);
+        attendees.save(AttendeeProfile.builder()
+                .id(UUID.randomUUID())
+                .userId(userId)
+                .displayName("Original Name")
+                .phone("0900000000")
+                .address("Ha Noi")
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+
+        assertThat(users.find(userId)).get()
+                .extracting("email", "fullName", "role", "verified", "phone", "address")
+                .containsExactly(email, "Original Name", "ATTENDEE", false,
+                        "0900000000", "Ha Noi");
+
+        users.update(userId, new com.prestigeplanner.user.dto.request.UpdateProfileRequest(
+                "Updated Name", "0911111111", null, "Ho Chi Minh"));
+
+        assertThat(users.find(userId)).get()
+                .extracting("fullName", "phone", "website", "address")
+                .containsExactly("Updated Name", "0911111111", null, "Ho Chi Minh");
+    }
+
+    @Test
+    void userRegisteredConsumerCreatesAttendeeAndOrganizerWithValidDefaults() {
+        var consumer = new UserRegisteredConsumer(
+                inbox, users, organizers, attendees, new ObjectMapper());
+        UUID attendeeId = UUID.randomUUID();
+        UUID organizerId = UUID.randomUUID();
+        String attendeeEmail = "attendee-" + attendeeId + "@example.test";
+        String organizerEmail = "organizer-" + organizerId + "@example.test";
+
+        consumeInTransaction(consumer, userRegisteredEvent(
+                UUID.randomUUID(), attendeeId, "ATTENDEE", "Attendee", "", attendeeEmail));
+        consumeInTransaction(consumer, userRegisteredEvent(
+                UUID.randomUUID(), organizerId, "ORGANIZER", "Organizer", "Organizer Co", organizerEmail));
+
+        assertThat(users.findById(attendeeId)).isPresent();
+        assertThat(attendees.findByUserId(attendeeId)).get()
+                .extracting(AttendeeProfile::getCreatedAt, AttendeeProfile::getUpdatedAt)
+                .doesNotContainNull();
+        assertThat(users.findById(organizerId)).isPresent();
+        OrganizerProfile organizer = organizers.findByUserId(organizerId).orElseThrow();
+        assertThat(organizer.getCreatedAt()).isNotNull();
+        assertThat(organizer.getUpdatedAt()).isNotNull();
+        assertThat(organizer.getTotalRevenue()).isEqualByComparingTo("0");
+        assertThat(organizer.getAvailableBalance()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void feedbackProjectionFilterSortingAndPaginationPreserveContract() {
+        UUID olderId = saveFeedback("older", "PENDING", Instant.now().minusSeconds(30));
+        UUID newerId = saveFeedback("newer", "PENDING", Instant.now());
+        UUID resolvedId = saveFeedback("resolved", "RESOLVED", Instant.now().plusSeconds(1));
+
+        var rows = feedback.findRows().stream()
+                .filter(row -> row.getId().equals(olderId)
+                        || row.getId().equals(newerId)
+                        || row.getId().equals(resolvedId))
+                .toList();
+        assertThat(rows).extracting(row -> row.getName())
+                .containsExactly("resolved", "newer", "older");
+        var page = feedback.findByStatus(
+                "PENDING", PageRequest.of(0, 1, Sort.by(Sort.Direction.DESC, "createdAt")));
+        assertThat(page.getContent()).hasSize(1);
+        assertThat(page.getContent().get(0).getSubject()).isEqualTo("newer");
+
+        assertThat(feedback.resolve(resolvedId, "REPLY", "reviewed")).isEqualTo(1);
+        assertThat(feedback.findById(resolvedId)).get()
+                .extracting(Feedback::getStatus, Feedback::getAdminReply)
+                .containsExactly("RESOLVED", "reviewed");
+    }
+
+    @Test
+    void inboxDuplicateDeliveryIsIdempotentAndTracksCorrelation() {
+        UUID eventId = UUID.randomUUID();
+        assertThat(inbox.begin(eventId, "UserRegistered", "correlation-123")).isTrue();
+        assertThat(inbox.begin(eventId, "UserRegistered", "correlation-123")).isFalse();
+
+        assertThat(inbox.findById(eventId)).get()
+                .extracting(UserInboxEvent::getEventType, UserInboxEvent::getCorrelationId,
+                        UserInboxEvent::getDeliveryCount)
+                .containsExactly("UserRegistered", "correlation-123", 2);
+    }
+
+    @Test
+    void profileFeedbackAndInboxWritesRollBackTogether() {
+        UUID userId = UUID.randomUUID();
+        UUID feedbackId = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+        String rollbackEmail = "rollback-" + userId + "@example.test";
+
+        assertThatThrownBy(() -> new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> {
+                    users.create(userId, rollbackEmail, "ATTENDEE", false);
+                    AttendeeProfile attendee = AttendeeProfile.builder()
+                            .id(UUID.randomUUID())
+                            .userId(userId)
+                            .displayName("Rollback")
+                            .createdAt(Instant.now())
+                            .updatedAt(Instant.now())
+                            .build();
+                    attendees.save(attendee);
+                    feedback.save(Feedback.builder()
+                            .id(feedbackId)
+                            .subject("rollback")
+                            .message("rollback")
+                            .category("TECH_ISSUE")
+                            .status("PENDING")
+                            .createdAt(Instant.now())
+                            .updatedAt(Instant.now())
+                            .build());
+                    inbox.begin(eventId, "UserRegistered", "rollback-correlation");
+                    throw new IllegalStateException("force rollback");
+                }))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("force rollback");
+
+        assertThat(users.findById(userId)).isEmpty();
+        assertThat(attendees.existsByUserId(userId)).isFalse();
+        assertThat(feedback.findById(feedbackId)).isEmpty();
+        assertThat(inbox.findById(eventId)).isEmpty();
+    }
+
+    private UUID saveFeedback(String subject, String status, Instant createdAt) {
+        UUID id = UUID.randomUUID();
+        feedback.save(Feedback.builder()
+                .id(id)
+                .subject(subject)
+                .message(subject + " message")
+                .category("SUGGESTION")
+                .status(status)
+                .createdAt(createdAt)
+                .updatedAt(createdAt)
+                .build());
+        return id;
+    }
+
+    private void consumeInTransaction(UserRegisteredConsumer consumer, String event) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            try {
+                consumer.consume(event);
+            } catch (Exception error) {
+                throw new IllegalStateException(error);
+            }
+        });
+    }
+
+    private static String userRegisteredEvent(
+            UUID eventId, UUID userId, String role, String fullName, String companyName, String email) {
+        return """
+                {"eventId":"%s","eventType":"UserRegistered","correlationId":"user-registration-%s","payload":{"userId":"%s","email":"%s","role":"%s","fullName":"%s","companyName":"%s","isVerified":false}}
+                """.formatted(eventId, eventId, userId, email, role, fullName, companyName);
+    }
+}

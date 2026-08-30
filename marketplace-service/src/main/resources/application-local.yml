@@ -1,0 +1,6 @@
+spring:
+  config:
+    activate:
+      on-profile: local
+server:
+  port: ${PORT:8087}

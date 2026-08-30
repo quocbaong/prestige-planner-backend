@@ -1,0 +1,52 @@
+openapi: 3.0.3
+info:
+  title: Chat Service Contract
+  version: 1.0.0
+  description: Draft, not public. optional services Node.js skeleton only; no Chat business implementation is available.
+x-prestige-planner-status: draft
+x-prestige-planner-public: false
+servers:
+  - url: http://localhost:8089
+    description: Local Node.js skeleton URL; not a public Gateway endpoint.
+paths:
+  /actuator/health/liveness:
+    get:
+      operationId: chatserviceLiveness
+      responses:
+        '200':
+          description: Service is alive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /actuator/health/readiness:
+    get:
+      operationId: chatserviceReadiness
+      responses:
+        '200':
+          description: Service is ready. No database, Kafka, AWS, or business dependency is checked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /actuator/prometheus:
+    get:
+      operationId: chatservicePrometheus
+      responses:
+        '200':
+          description: Prometheus metrics for the service process.
+          content:
+            text/plain:
+              schema:
+                type: string
+
+components:
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [UP]

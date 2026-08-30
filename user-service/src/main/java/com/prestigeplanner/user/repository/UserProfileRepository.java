@@ -1,0 +1,186 @@
+package com.prestigeplanner.user.repository;
+
+import com.prestigeplanner.user.dto.request.UpdateProfileRequest;
+import com.prestigeplanner.user.dto.response.NotificationRecipientResponse;
+import com.prestigeplanner.user.entity.UserProfile;
+
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> {
+    @Query(value = """
+            select u.user_id as id,
+                   u.email as email,
+                   coalesce(a.display_name, o.company_name) as full_name,
+                   u.role as role,
+                   u.is_verified as verified,
+                   u.updated_at as updated_at,
+                   coalesce(a.phone, o.phone) as phone,
+                   o.website as website,
+                   coalesce(a.address, o.bio) as address
+              from user_profiles u
+              left join attendee_profiles a on a.user_id = u.user_id
+              left join organizer_profiles o on o.user_id = u.user_id
+             where u.user_id = :id
+            """, nativeQuery = true)
+    Optional<UserProfileProjection> findProfileViewById(@Param("id") UUID id);
+
+    @Modifying
+    @Transactional
+    @Query(value = """
+            insert into user_profiles(user_id, email, role, is_verified)
+            values (:id, :email, :role, :verified)
+            on conflict (user_id) do nothing
+            """, nativeQuery = true)
+    int insertIfAbsent(
+            @Param("id") UUID id,
+            @Param("email") String email,
+            @Param("role") String role,
+            @Param("verified") boolean verified);
+
+    default void create(UUID id, String email, String role, boolean verified) {
+        insertIfAbsent(id, email, role, verified);
+    }
+
+    @Modifying
+    @Transactional
+    @Query("update UserProfile u set u.verified = :verified, u.updatedAt = CURRENT_TIMESTAMP where u.id = :id")
+    int updateVerifiedById(@Param("id") UUID id, @Param("verified") boolean verified);
+
+    default void updateVerified(UUID id, boolean verified) {
+        updateVerifiedById(id, verified);
+    }
+
+    @Query("select u.role from UserProfile u where u.id = :id")
+    String findRoleById(@Param("id") UUID id);
+
+    @Modifying
+    @Transactional
+    @Query("""
+            update OrganizerProfile p
+               set p.companyName = coalesce(:fullName, p.companyName),
+                   p.phone = coalesce(:phone, p.phone),
+                   p.website = coalesce(:website, p.website),
+                   p.bio = coalesce(:address, p.bio),
+                   p.updatedAt = CURRENT_TIMESTAMP
+             where p.userId = :id
+            """)
+    int updateOrganizerProfile(
+            @Param("id") UUID id,
+            @Param("fullName") String fullName,
+            @Param("phone") String phone,
+            @Param("website") String website,
+            @Param("address") String address);
+
+    @Modifying
+    @Transactional
+    @Query("""
+            update AttendeeProfile p
+               set p.displayName = coalesce(:fullName, p.displayName),
+                   p.phone = coalesce(:phone, p.phone),
+                   p.address = coalesce(:address, p.address),
+                   p.updatedAt = CURRENT_TIMESTAMP
+             where p.userId = :id
+            """)
+    int updateAttendeeProfile(
+            @Param("id") UUID id,
+            @Param("fullName") String fullName,
+            @Param("phone") String phone,
+            @Param("address") String address);
+
+    @Transactional
+    default void update(UUID id, UpdateProfileRequest request) {
+        if ("ORGANIZER".equals(findRoleById(id))) {
+            updateOrganizerProfile(
+                    id,
+                    request.getFullName(),
+                    request.getPhone(),
+                    request.getWebsite(),
+                    request.getAddress());
+        } else {
+            updateAttendeeProfile(
+                    id, request.getFullName(), request.getPhone(), request.getAddress());
+        }
+    }
+
+    @Query(value = """
+            select u.user_id as id,
+                   u.email as email,
+                   coalesce(a.display_name, o.company_name, u.email) as full_name,
+                   u.role as role
+              from user_profiles u
+              left join attendee_profiles a on a.user_id = u.user_id
+              left join organizer_profiles o on o.user_id = u.user_id
+             order by u.user_id
+            """, nativeQuery = true)
+    List<NotificationRecipientProjection> findAllRecipientViews();
+
+    @Query(value = """
+            select u.user_id as id,
+                   u.email as email,
+                   coalesce(a.display_name, o.company_name, u.email) as full_name,
+                   u.role as role
+              from user_profiles u
+              left join attendee_profiles a on a.user_id = u.user_id
+              left join organizer_profiles o on o.user_id = u.user_id
+             where u.role = :role
+             order by u.user_id
+            """, nativeQuery = true)
+    List<NotificationRecipientProjection> findRecipientViewsByRole(@Param("role") String role);
+
+    default Optional<UserProfile> find(UUID id) {
+        return findProfileViewById(id).map(UserProfileRepository::toEntity);
+    }
+
+    default List<NotificationRecipientResponse> notificationRecipients(String target) {
+        String normalized = target == null ? "" : target.toUpperCase();
+        List<NotificationRecipientProjection> views =
+                "ORGANIZER".equals(normalized) || "ATTENDEE".equals(normalized)
+                        ? findRecipientViewsByRole(normalized)
+                        : findAllRecipientViews();
+        return views.stream()
+                .map(v -> new NotificationRecipientResponse(v.getId(), v.getEmail(), v.getFullName(), v.getRole()))
+                .toList();
+    }
+
+    private static UserProfile toEntity(UserProfileProjection view) {
+        return new UserProfile(
+                view.getId(),
+                view.getEmail(),
+                view.getFullName(),
+                view.getRole(),
+                view.getVerified(),
+                view.getUpdatedAt(),
+                view.getPhone(),
+                view.getWebsite(),
+                view.getAddress());
+    }
+
+    interface UserProfileProjection {
+        UUID getId();
+        String getEmail();
+        String getFullName();
+        String getRole();
+        Boolean getVerified();
+        java.time.Instant getUpdatedAt();
+        String getPhone();
+        String getWebsite();
+        String getAddress();
+    }
+
+    interface NotificationRecipientProjection {
+        UUID getId();
+        String getEmail();
+        String getFullName();
+        String getRole();
+    }
+}

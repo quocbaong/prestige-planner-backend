@@ -1,0 +1,11 @@
+spring:
+  config:
+    activate:
+      on-profile: docker
+server:
+  port: 8080
+prestigeplanner:
+  gateway:
+    # Service URLs are explicit so the same route contract works in Docker and local runs.
+    cors:
+      allowed-origins: ${GATEWAY_CORS_ALLOWED_ORIGINS:http://localhost:5173}

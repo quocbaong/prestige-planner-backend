@@ -1,0 +1,13 @@
+spring:
+  config:
+    activate:
+      on-profile: docker
+  datasource:
+    url: ${NOTIFICATION_DATABASE_URL:jdbc:postgresql://core-postgres:5432/notification_db}
+    username: ${NOTIFICATION_DB_USER:notification_owner}
+    password: ${NOTIFICATION_DB_PASSWORD:local-notification-only}
+  mail:
+    host: ${SMTP_HOST}
+    port: ${SMTP_PORT}
+server:
+  port: 8080

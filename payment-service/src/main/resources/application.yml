@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: ${PAYMENT_DATABASE_URL:jdbc:postgresql://localhost:55433/payment_db}
+    username: ${PAYMENT_DB_USERNAME:payment_owner}
+    password: ${PAYMENT_DB_PASSWORD:local-payment-only}
+    hikari:
+      maximum-pool-size: ${PAYMENT_DB_POOL_SIZE:10}
+  flyway:
+    enabled: ${PAYMENT_FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    table: payment_flyway_schema_history
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+          issuer-uri: ${AUTH_ISSUER:http://localhost:8081}
+server:
+  port: 8086
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState
+  tracing:
+    sampling:
+      probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.0}
+  otlp:
+    tracing:
+      endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+prestigeplanner:
+  phase: 7
+  service: payment-service
+  payment:
+    persistence-enabled: ${PAYMENT_PERSISTENCE_ENABLED:true}
+    service-token: ${PAYMENT_SERVICE_TOKEN:local-payment-token}
+    mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL:http://localhost:8080}
+    remote-enabled: ${PAYMENT_PROVIDER_REMOTE:false}
+    notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
+    outbox-publisher-delay-ms: ${PAYMENT_OUTBOX_PUBLISHER_DELAY_MS:1000}
+    user-service-url: ${USER_SERVICE_URL:http://localhost:8082}

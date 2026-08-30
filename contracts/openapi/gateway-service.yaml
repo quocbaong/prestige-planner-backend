@@ -1,0 +1,583 @@
+openapi: 3.0.3
+info:
+  title: Gateway Service Contract
+  version: 1.0.0
+  description: >-
+    Public HTTP contract exposed by the Gateway after the production local
+    production microservice routing. Internal service endpoints and disabled optional
+    routes are intentionally excluded.
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+paths:
+  /actuator/health/liveness:
+    get:
+      operationId: gatewayserviceLiveness
+      security: []
+      responses: {'200': {description: Service liveness}}
+  /actuator/health/readiness:
+    get:
+      operationId: gatewayserviceReadiness
+      security: []
+      responses: {'200': {description: Service readiness}}
+  /api/v1/organizer/events/{eventId}/ticket-types:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    get:
+      operationId: gatewayListTicketTypes
+      responses:
+        '200': {description: Ticket type list, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/TicketTypeResponse'}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+    post:
+      operationId: gatewayCreateTicketType
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateTicketTypeRequest'}}}}
+      responses:
+        '201': {description: Created, content: {application/json: {schema: {$ref: '#/components/schemas/TicketTypeResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/organizer/events/{eventId}/ticket-types/{id}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - $ref: '#/components/parameters/TicketTypeId'
+    put:
+      operationId: gatewayUpdateTicketType
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/UpdateTicketTypeRequest'}}}}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/TicketTypeResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+    delete:
+      operationId: gatewayDeleteTicketType
+      responses:
+        '204': {description: Deleted}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/events/{eventId}/registrations/register:
+    post:
+      operationId: gatewayRegisterEvent
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RegisterEventRequest'}}}}
+      responses:
+        '201': {description: Created registration, content: {application/json: {schema: {$ref: '#/components/schemas/RegistrationDetailResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/events/{eventId}/registrations/{registrationId}/confirm:
+    post:
+      operationId: gatewayConfirmRegistration
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/RegistrationId'
+      responses:
+        '200': {description: Confirmed registration, content: {application/json: {schema: {$ref: '#/components/schemas/RegistrationDetailResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/attendee/registrations:
+    get:
+      operationId: gatewayAttendeeRegistrations
+      responses:
+        '200': {description: Attendee registrations, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/RegistrationDetailResponse'}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/organizer/events/{eventId}/registrations:
+    get:
+      operationId: gatewayEventRegistrations
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      responses:
+        '200': {description: Organizer registration list, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/RegistrationResponse'}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/organizer/events/{eventId}/registrations/{registrationId}:
+    get:
+      operationId: gatewayRegistrationDetail
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/RegistrationId'
+      responses:
+        '200': {description: Organizer registration detail, content: {application/json: {schema: {$ref: '#/components/schemas/RegistrationDetailResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/tickets/check-in:
+    post:
+      operationId: gatewayCheckInTicket
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CheckinRequest'}}}}
+      responses:
+        '200': {description: Ticket check-in response with static QR relation, content: {application/json: {schema: {$ref: '#/components/schemas/TicketItem'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/organizer/events/{eventId}/metrics:
+    get:
+      operationId: gatewayTicketMetrics
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      responses:
+        '200': {description: Event-owned dashboard metrics from the event service Event read model, content: {application/json: {schema: {$ref: '#/components/schemas/EventMetricResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/organizer/events/{eventId}/ticket-metrics:
+    get:
+      operationId: gatewayTicketOwnedMetrics
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      responses:
+        '200': {description: Ticket-owned dashboard metrics, content: {application/json: {schema: {$ref: '#/components/schemas/TicketMetricResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/organizer/events/{eventId}/ticket-report:
+    get:
+      operationId: gatewayTicketReport
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      responses:
+        '200': {description: Ticket-owned report, content: {application/json: {schema: {$ref: '#/components/schemas/TicketReportResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/organizer/events/{eventId}/order-metrics:
+    get:
+      operationId: gatewayOrderMetrics
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      responses:
+        '200': {description: Order-owned dashboard metrics, content: {application/json: {schema: {$ref: '#/components/schemas/OrderMetricsResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/organizer/events/{eventId}/order-report:
+    get:
+      operationId: gatewayOrderReport
+      parameters: [{ $ref: '#/components/parameters/EventId' }]
+      responses:
+        '200': {description: Order-owned report, content: {application/json: {schema: {$ref: '#/components/schemas/OrderReportResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /api/v1/admin/settings/security:
+    get: {operationId: gatewayGetSecuritySettings, responses: {'200': {description: Auth-owned security settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, '403': {$ref: '#/components/responses/Forbidden'}}}
+    post: {operationId: gatewayUpdateSecuritySettings, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, responses: {'200': {description: Updated Auth-owned security settings}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/admin/settings/branding:
+    get: {operationId: gatewayGetBrandingSettings, responses: {'200': {description: User-owned branding settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, '403': {$ref: '#/components/responses/Forbidden'}}}
+    post: {operationId: gatewayUpdateBrandingSettings, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, responses: {'200': {description: Updated User-owned branding settings}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/admin/settings/notification:
+    get: {operationId: gatewayGetNotificationSettings, responses: {'200': {description: Notification-owned adapter settings, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, '403': {$ref: '#/components/responses/Forbidden'}}}
+    post: {operationId: gatewayUpdateNotificationSettings, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SettingsMap'}}}}, responses: {'200': {description: Updated Notification-owned settings}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/auth/login:
+    post: {operationId: gatewayLogin, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}, '401': {$ref: '#/components/responses/Unauthorized'}}}
+  /api/v1/auth/logout:
+    post: {operationId: gatewayLogout, responses: {'200': {$ref: '#/components/responses/Ok'}, '401': {$ref: '#/components/responses/Unauthorized'}}}
+  /api/v1/auth/register:
+    post: {operationId: gatewayRegisterAccount, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}, '400': {$ref: '#/components/responses/BadRequest'}, '409': {$ref: '#/components/responses/Conflict'}}}
+  /api/v1/auth/verify-otp:
+    post: {operationId: gatewayVerifyRegistrationOtp, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/auth/resend-otp:
+    post: {operationId: gatewayResendRegistrationOtp, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/auth/forgot-password:
+    post: {operationId: gatewayForgotPassword, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/auth/verify-reset-otp:
+    post: {operationId: gatewayVerifyResetOtp, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/auth/reset-password:
+    post: {operationId: gatewayResetPassword, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/auth/refresh:
+    post: {operationId: gatewayRefreshToken, security: [], requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '401': {$ref: '#/components/responses/Unauthorized'}}}
+  /api/v1/users/profile:
+    put: {operationId: gatewayUpdateUserProfile, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}, '401': {$ref: '#/components/responses/Unauthorized'}}}
+  /api/v1/admin/feedback:
+    get: {operationId: gatewayListFeedback, responses: {'200': {$ref: '#/components/responses/Ok'}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/admin/feedback/action:
+    post: {operationId: gatewayActOnFeedback, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/events:
+    get: {operationId: gatewayListPublicEvents, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/events/featured:
+    get: {operationId: gatewayListFeaturedEvents, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/events/upcoming:
+    get: {operationId: gatewayListUpcomingEvents, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/events/{eventKey}:
+    parameters: [{$ref: '#/components/parameters/EventKey'}]
+    get: {operationId: gatewayGetPublicEvent, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}, '404': {$ref: '#/components/responses/NotFound'}}}
+  /api/v1/events/{id}/schedules:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get: {operationId: gatewayGetPublicEventSchedules, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}, '404': {$ref: '#/components/responses/NotFound'}}}
+  /api/v1/events/{id}/timeline:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get: {operationId: gatewayGetPublicEventTimeline, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}, '404': {$ref: '#/components/responses/NotFound'}}}
+  /api/v1/organizer/events:
+    get: {operationId: gatewayListOrganizerEvents, responses: {'200': {$ref: '#/components/responses/Ok'}, '403': {$ref: '#/components/responses/Forbidden'}}}
+    post: {operationId: gatewayCreateEvent, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}, '400': {$ref: '#/components/responses/BadRequest'}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/organizer/events/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get: {operationId: gatewayGetOrganizerEvent, responses: {'200': {$ref: '#/components/responses/Ok'}, '404': {$ref: '#/components/responses/NotFound'}}}
+    put: {operationId: gatewayUpdateEvent, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+    delete: {operationId: gatewayDeleteEvent, responses: {'204': {$ref: '#/components/responses/NoContent'}, '404': {$ref: '#/components/responses/NotFound'}}}
+  /api/v1/organizer/events/{id}/publish:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch: {operationId: gatewayPublishEvent, responses: {'200': {$ref: '#/components/responses/Ok'}, '409': {$ref: '#/components/responses/Conflict'}}}
+  /api/v1/organizer/events/{id}/submit-approval:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch: {operationId: gatewaySubmitEventApproval, responses: {'200': {$ref: '#/components/responses/Ok'}, '409': {$ref: '#/components/responses/Conflict'}}}
+  /api/v1/organizer/events/{id}/toggle-sales:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch: {operationId: gatewayToggleEventSales, responses: {'200': {$ref: '#/components/responses/Ok'}, '409': {$ref: '#/components/responses/Conflict'}}}
+  /api/v1/organizer/events/{eventId}/schedules:
+    parameters: [{$ref: '#/components/parameters/EventId'}]
+    get: {operationId: gatewayListEventSchedules, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateEventSchedule, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}, '400': {$ref: '#/components/responses/BadRequest'}}}
+  /api/v1/organizer/events/{eventId}/schedules/{id}:
+    parameters: [{$ref: '#/components/parameters/EventId'}, {$ref: '#/components/parameters/Id'}]
+    put: {operationId: gatewayUpdateEventSchedule, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    delete: {operationId: gatewayDeleteEventSchedule, responses: {'204': {$ref: '#/components/responses/NoContent'}}}
+  /api/v1/organizer/events/{eventId}/timelines:
+    parameters: [{$ref: '#/components/parameters/EventId'}]
+    get: {operationId: gatewayListEventTimelines, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateEventTimeline, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/organizer/events/{eventId}/timelines/{id}:
+    parameters: [{$ref: '#/components/parameters/EventId'}, {$ref: '#/components/parameters/Id'}]
+    put: {operationId: gatewayUpdateEventTimeline, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    delete: {operationId: gatewayDeleteEventTimeline, responses: {'204': {$ref: '#/components/responses/NoContent'}}}
+  /api/v1/organizer/events/{eventId}/invitations:
+    parameters: [{$ref: '#/components/parameters/EventId'}]
+    get: {operationId: gatewayListEventInvitations, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateEventInvitation, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/invitations/{token}/accept:
+    parameters: [{$ref: '#/components/parameters/InvitationToken'}]
+    get: {operationId: gatewayAcceptInvitation, security: [], responses: {'200': {$ref: '#/components/responses/Ok'}, '404': {$ref: '#/components/responses/NotFound'}}}
+  /api/v1/organizer/templates:
+    get: {operationId: gatewayListEventTemplates, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateEventTemplate, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/organizer/venues:
+    get: {operationId: gatewayListVenues, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateVenue, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/organizer/venues/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put: {operationId: gatewayUpdateVenue, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    delete: {operationId: gatewayDeleteVenue, responses: {'204': {$ref: '#/components/responses/NoContent'}}}
+  /api/v1/attendee/reviews:
+    get: {operationId: gatewayListAttendeeReviews, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateReview, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/attendee/reviews/events:
+    get: {operationId: gatewayListReviewableEvents, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/events:
+    get: {operationId: gatewayListAdminEvents, responses: {'200': {$ref: '#/components/responses/Ok'}, '403': {$ref: '#/components/responses/Forbidden'}}}
+  /api/v1/admin/events/{id}/approve:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post: {operationId: gatewayApproveEvent, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/events/{id}/suspend:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post: {operationId: gatewaySuspendEvent, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/events/bulk-approve:
+    post: {operationId: gatewayBulkApproveEvents, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/events/bulk-suspend:
+    post: {operationId: gatewayBulkSuspendEvents, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/settings/event:
+    get: {operationId: gatewayGetEventSettings, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayUpdateEventSettings, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/organizer/finance/overview:
+    get: {operationId: gatewayOrganizerFinanceOverview, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/organizer/finance/transactions:
+    get: {operationId: gatewayOrganizerFinanceTransactions, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/organizer/finance/withdrawals:
+    get: {operationId: gatewayOrganizerWithdrawals, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayCreateWithdrawal, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'201': {$ref: '#/components/responses/Created'}}}
+  /api/v1/organizer/dashboard/finance:
+    get: {operationId: gatewayOrganizerDashboardFinance, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/organizer/dashboard/revenue:
+    get: {operationId: gatewayOrganizerDashboardRevenue, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/organizer/reports/financial:
+    get: {operationId: gatewayOrganizerFinancialReport, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/finance/overview:
+    get: {operationId: gatewayAdminFinanceOverview, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/finance/transactions:
+    get: {operationId: gatewayAdminFinanceTransactions, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/finance/withdrawals:
+    get: {operationId: gatewayAdminWithdrawals, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/finance/withdrawals/{withdrawalId}/process:
+    parameters: [{$ref: '#/components/parameters/WithdrawalId'}]
+    post: {operationId: gatewayProcessWithdrawal, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/finance/export:
+    get: {operationId: gatewayExportAdminFinance, responses: {'200': {description: Finance export}}}
+  /api/v1/admin/dashboard/finance:
+    get: {operationId: gatewayAdminDashboardFinance, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/settings/payment:
+    get: {operationId: gatewayGetPaymentSettings, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewayUpdatePaymentSettings, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/test/payment-mock-ui:
+    get: {operationId: gatewayPaymentMockUi, security: [], responses: {'200': {description: Local mock payment HTML}}}
+  /api/v1/notifications:
+    get: {operationId: gatewayListNotifications, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/notifications/{id}/read:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post: {operationId: gatewayMarkNotificationRead, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/notifications/read-all:
+    post: {operationId: gatewayMarkAllNotificationsRead, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+  /api/v1/admin/broadcast:
+    get: {operationId: gatewayListBroadcasts, responses: {'200': {$ref: '#/components/responses/Ok'}}}
+    post: {operationId: gatewaySendBroadcast, requestBody: {$ref: '#/components/requestBodies/JsonBody'}, responses: {'202': {description: Broadcast accepted}}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    EventId: {name: eventId, in: path, required: true, schema: {type: string, format: uuid}}
+    TicketTypeId: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    RegistrationId: {name: registrationId, in: path, required: true, schema: {type: string, format: uuid}}
+    Id: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    EventKey: {name: eventKey, in: path, required: true, schema: {type: string}}
+    InvitationToken: {name: token, in: path, required: true, schema: {type: string}}
+    WithdrawalId: {name: withdrawalId, in: path, required: true, schema: {type: string, format: uuid}}
+  requestBodies:
+    JsonBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/JsonValue'}}}}
+  responses:
+    Ok: {description: Successful response, content: {application/json: {schema: {$ref: '#/components/schemas/JsonValue'}}}}
+    Created: {description: Resource created, content: {application/json: {schema: {$ref: '#/components/schemas/JsonValue'}}}}
+    NoContent: {description: Successful response with no content}
+    BadRequest: {description: Invalid request or validation failure, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+    Unauthorized: {description: Authentication required, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+    Forbidden: {description: Caller is not allowed, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+    NotFound: {description: Resource not found, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+    Conflict: {description: Resource state conflict, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+    ServiceUnavailable: {description: Downstream service unavailable, content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}}
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message, correlationId, details]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        correlationId: {type: string}
+        details: {type: array, items: {type: string}}
+      additionalProperties: false
+    JsonValue: {type: object, additionalProperties: true}
+    SettingsMap: {type: object, additionalProperties: {type: string}}
+    CreateTicketTypeRequest:
+      type: object
+      required: [name, price, totalQuantity]
+      properties:
+        name: {type: string, minLength: 1}
+        description: {type: string}
+        price: {type: number, format: double}
+        totalQuantity: {type: integer, format: int32, minimum: 1}
+        maxPerOrder: {type: integer, format: int32, default: 10}
+        saleStartDate: {type: string, format: date-time}
+        saleEndDate: {type: string, format: date-time}
+    UpdateTicketTypeRequest:
+      type: object
+      properties:
+        name: {type: string}
+        description: {type: string}
+        price: {type: number, format: double}
+        totalQuantity: {type: integer, format: int32}
+        maxPerOrder: {type: integer, format: int32}
+        saleStartDate: {type: string, format: date-time}
+        saleEndDate: {type: string, format: date-time}
+        isActive: {type: boolean}
+    TicketTypeResponse:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        eventId: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        price: {type: number, format: double}
+        totalQuantity: {type: integer, format: int32}
+        soldQuantity: {type: integer, format: int32}
+        maxPerOrder: {type: integer, format: int32}
+        saleStartDate: {type: string, format: date-time}
+        saleEndDate: {type: string, format: date-time}
+        isActive: {type: boolean}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    RegisterEventRequest:
+      type: object
+      required: [tickets]
+      properties:
+        tickets: {type: array, minItems: 1, items: {$ref: '#/components/schemas/TicketSelection'}}
+        couponCode: {type: string}
+        notes: {type: string}
+    TicketSelection:
+      type: object
+      required: [ticketTypeId]
+      properties:
+        ticketTypeId: {type: string, format: uuid}
+        quantity: {type: integer, format: int32, minimum: 1}
+    RegistrationResponse:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        eventId: {type: string, format: uuid}
+        eventTitle: {type: string}
+        attendeeId: {type: string, format: uuid}
+        attendeeName: {type: string, nullable: true, description: Attendee name captured at registration}
+        attendeeEmail: {type: string, format: email, nullable: true, description: Attendee email captured at registration}
+        status: {type: string, enum: [PENDING, CONFIRMED, CANCELLED, REFUNDED]}
+        totalAmount: {type: number, format: double}
+        finalAmount: {type: number, format: double}
+        createdAt: {type: string, format: date-time}
+    RegistrationDetailResponse:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        eventId: {type: string, format: uuid}
+        eventTitle: {type: string}
+        eventStartDate: {type: string, format: date-time}
+        eventEndDate: {type: string, format: date-time}
+        eventVenue: {type: string}
+        eventCategory: {type: string}
+        eventBannerUrl: {type: string, format: uri}
+        attendeeId: {type: string, format: uuid}
+        attendeeName: {type: string, nullable: true, description: Attendee name captured at registration}
+        attendeeEmail: {type: string, format: email, nullable: true, description: Attendee email captured at registration}
+        status: {type: string, enum: [PENDING, CONFIRMED, CANCELLED, REFUNDED]}
+        totalAmount: {type: number, format: double}
+        discountAmount: {type: number, format: double}
+        finalAmount: {type: number, format: double}
+        couponCode: {type: string}
+        notes: {type: string}
+        confirmedAt: {type: string, format: date-time}
+        cancelledAt: {type: string, format: date-time}
+        createdAt: {type: string, format: date-time}
+        tickets: {type: array, items: {$ref: '#/components/schemas/TicketItem'}}
+        paymentUrl: {type: string, format: uri}
+    TicketItem:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        ticketCode: {type: string}
+        ticketTypeName: {type: string}
+        ticketPrice: {type: number, format: double}
+        status: {type: string, enum: [ACTIVE, USED, CANCELLED, REFUNDED]}
+        qrCodeToken: {type: string, description: Static QR token}
+        qrImageUrl: {type: string, format: uri, description: Static QR image URL}
+        checkedInAt: {type: string, format: date-time, nullable: true, description: Existing check-in timestamp}
+    CheckinRequest:
+      type: object
+      properties:
+        eventId: {type: string, format: uuid}
+        token: {type: string}
+        ticketCode: {type: string}
+        checkedInBy: {type: string, format: uuid}
+    TicketMetricResponse:
+      type: object
+      properties:
+        eventId: {type: string, format: uuid}
+        soldTickets: {type: integer, format: int64}
+        activeTickets: {type: integer, format: int64}
+        checkedInTickets: {type: integer, format: int64}
+        cancelledTickets: {type: integer, format: int64}
+        checkinRate: {type: number, format: double}
+        totalCapacity: {type: integer, format: int64}
+        availableTickets: {type: integer, format: int64}
+        qrIssuedTickets: {type: integer, format: int64}
+        ticketTypeCount: {type: integer, format: int64}
+    TicketReportResponse:
+      type: object
+      properties:
+        eventId: {type: string, format: uuid}
+        owner: {type: string, enum: [Ticket]}
+        metrics: {$ref: '#/components/schemas/TicketMetricResponse'}
+        ticketTypes: {type: array, items: {$ref: '#/components/schemas/TicketTypeResponse'}}
+        tickets: {type: array, items: {$ref: '#/components/schemas/TicketItem'}}
+    EventMetricResponse:
+      type: object
+      properties:
+        eventId: {type: string, format: uuid}
+        pageViews: {type: integer, format: int64}
+        ticketClicks: {type: integer, format: int64}
+        checkoutCount: {type: integer, format: int64}
+        completedCount: {type: integer, format: int64}
+        checkedInCount: {type: integer, format: int64}
+    OrderMetricsResponse:
+      type: object
+      properties:
+        eventId: {type: string, format: uuid}
+        owner: {type: string, enum: [Order]}
+        registrationCount: {type: integer, format: int64}
+        attendeeCount: {type: integer, format: int64}
+        confirmedCount: {type: integer, format: int64}
+        pendingCount: {type: integer, format: int64}
+        cancelledCount: {type: integer, format: int64}
+        refundedCount: {type: integer, format: int64}
+        ticketQuantity: {type: integer, format: int64}
+        completedAmount: {type: number, format: double}
+        averageOrderValue: {type: number, format: double}
+        completionRate: {type: number, format: double}
+    OrderReportResponse:
+      type: object
+      properties:
+        eventId: {type: string, format: uuid}
+        owner: {type: string, enum: [Order]}
+        metrics: {$ref: '#/components/schemas/OrderMetricsResponse'}
+        registrations:
+          type: array
+          items: {$ref: '#/components/schemas/OrderRegistrationReportRow'}
+        itemBreakdown:
+          type: array
+          items: {$ref: '#/components/schemas/OrderItemReportRow'}
+    OrderRegistrationReportRow:
+      type: object
+      properties:
+        registrationId: {type: string, format: uuid}
+        attendeeId: {type: string, format: uuid}
+        attendeeName: {type: string, nullable: true}
+        attendeeEmail: {type: string, format: email, nullable: true}
+        status: {type: string, enum: [PENDING, CONFIRMED, CANCELLED, REFUNDED]}
+        totalAmount: {type: number, format: double}
+        finalAmount: {type: number, format: double}
+        createdAt: {type: string, format: date-time}
+    OrderItemReportRow:
+      type: object
+      properties:
+        ticketTypeId: {type: string, format: uuid}
+        quantity: {type: integer, format: int64}
+        unitPrice: {type: number, format: double}
+        amount: {type: number, format: double}

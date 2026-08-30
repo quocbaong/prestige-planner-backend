@@ -1,0 +1,179 @@
+package com.prestigeplanner.notification.service;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.prestigeplanner.notification.dto.EmailRequest;
+import com.prestigeplanner.notification.dto.InternalEventRequest;
+import com.prestigeplanner.notification.dto.email.*;
+import com.prestigeplanner.notification.entity.NotificationEntity;
+import com.prestigeplanner.notification.repository.InboxEventRepository;
+import com.prestigeplanner.notification.repository.NotificationRepository;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.*;
+
+@Slf4j
+@Service
+public class NotificationEventService {
+    private final InboxEventRepository inboxEvents;
+    private final NotificationRepository notifications;
+    private final EmailDeliveryService emails;
+    private final ObjectMapper objectMapper;
+
+    public NotificationEventService(InboxEventRepository inboxEvents, NotificationRepository notifications,
+                                    EmailDeliveryService emails, ObjectMapper objectMapper) {
+        this.inboxEvents = inboxEvents; this.notifications = notifications; this.emails = emails; this.objectMapper = objectMapper;
+    }
+
+    @Transactional
+    public void accept(InternalEventRequest request) {
+        if (request.getEventId() == null || request.getEventType() == null)
+            throw new IllegalArgumentException("eventId and eventType are required");
+        String correlation = request.getCorrelationId() == null ? request.getEventId().toString() : request.getCorrelationId();
+        int inserted = inboxEvents.insertIfAbsent(request.getEventId(), request.getEventType(), correlation);
+        if (inserted == 0) {
+            inboxEvents.incrementDelivery(request.getEventId());
+            log.info("duplicate notification event ignored eventId={}", request.getEventId());
+            return;
+        }
+        Map<String, Object> payload = request.getPayload() == null ? Map.of() : request.getPayload();
+        String type = request.getEventType().toLowerCase(Locale.ROOT);
+        if (type.equals("registration.confirmed") || type.equals("registrationconfirmedevent")) registrationConfirmed(request.getEventId(), normalizeRegistration(payload));
+        else if (type.equals("invitation.created")) invitationCreated(request.getEventId(), normalizeInvitation(payload));
+        else if (type.equals("withdrawal.processed") || type.equals("withdrawalprocessedevent")) withdrawalProcessed(request.getEventId(), payload);
+        else if (type.equals("auth.otp.requested")) authOtpRequested(request.getEventId(), payload);
+        else log.info("notification event accepted without side effect eventType={}", request.getEventType());
+    }
+
+    private void authOtpRequested(UUID eventId, Map<String, Object> p) {
+        String email = text(p, "email", null), otp = text(p, "otp", null);
+        if (email == null || otp == null) { log.warn("auth.otp.requested missing email or otp eventId={}", eventId); return; }
+        String otpType = text(p, "otpType", "registration");
+        String generation = text(p, "generation", eventId.toString());
+        String subject = text(p, "subject", text(p, "title", "OTP verification"));
+        OtpEmailPayload emailPayload = new OtpEmailPayload(text(p, "title", subject),
+                text(p, "message", "Use the OTP below to continue."), otp, number(p, "expiryMinutes", 5));
+        emails.queue(EmailRequest.builder()
+                .idempotencyKey("auth-otp:" + otpType + ":" + email.toLowerCase(Locale.ROOT) + ":" + generation)
+                .to(email).subject(subject).template("otp-verification")
+                .variables(asMap(emailPayload)).build());
+    }
+
+    private void registrationConfirmed(UUID eventId, Map<String, Object> p) {
+        UUID attendeeId = uuid(p, "attendeeId"), registrationId = uuid(p, "registrationId");
+        String eventTitle = text(p, "eventTitle", "Sự kiện");
+        Map<String, Object> data = new LinkedHashMap<>();
+        String eventIdValue = text(p, "eventId", null);
+        if (eventIdValue != null) data.put("eventId", eventIdValue);
+        if (registrationId != null) data.put("registrationId", registrationId.toString());
+        if (attendeeId != null) notifications.save(NotificationEntity.builder().id(UUID.randomUUID()).userId(attendeeId)
+                .type("TICKET_CONFIRMED").title("Đăng ký vé thành công")
+                .body("Chúc mừng! Bạn đã đăng ký thành công vé cho sự kiện '" + eventTitle + "'. Vé điện tử và mã QR đã được tạo sẵn trong tài khoản của bạn.")
+                .data(data).isRead(false).createdAt(Instant.now()).sourceEventId(eventId).build());
+        UUID organizerId = uuid(p, "organizerId");
+        if (organizerId != null) notifications.save(NotificationEntity.builder().id(UUID.randomUUID()).userId(organizerId)
+                .type("TICKET_CONFIRMED").title("Đăng ký vé mới")
+                .body("Người dùng " + text(p, "attendeeName", text(p, "attendeeEmail", "Người dùng")) + " vừa đăng ký thành công " + rawList(p, "tickets").size() + " vé cho sự kiện '" + eventTitle + "'.")
+                .data(data).isRead(false).createdAt(Instant.now()).sourceEventId(eventId).build());
+        String email = text(p, "attendeeEmail", null);
+        if (email != null && registrationId != null) emails.queue(EmailRequest.builder()
+                .idempotencyKey("registration-confirmed:" + registrationId).to(email)
+                .subject("Xác nhận đăng ký sự kiện - " + eventTitle).template("ticket-confirmation")
+                .variables(ticketVariables(p)).build());
+    }
+
+    private void withdrawalProcessed(UUID eventId, Map<String, Object> source) {
+        Map<String, Object> p = normalizeWithdrawal(source);
+        String email = text(p, "organizerEmail", null), requestId = text(p, "requestId", eventId.toString());
+        if (email == null) return;
+        boolean approved = "COMPLETED".equalsIgnoreCase(text(p, "status", ""));
+        emails.queue(EmailRequest.builder()
+                .idempotencyKey("withdrawal-processed:" + requestId).to(email)
+                .subject(approved ? "Yêu cầu rút tiền đã được xử lý thành công" : "Yêu cầu rút tiền đã bị từ chối")
+                .template("withdrawal-result").variables(withdrawalVariables(p)).build());
+    }
+
+    private void invitationCreated(UUID eventId, Map<String, Object> p) {
+        String email = text(p, "inviteeEmail", null), token = text(p, "token", null);
+        if (email == null || token == null) { log.warn("invitation.created missing invitee email or token eventId={}", eventId); return; }
+        String invitationId = text(p, "invitationId", eventId.toString()), eventTitle = text(p, "eventTitle", "Sự kiện");
+        InvitationEmailPayload emailPayload = new InvitationEmailPayload(eventTitle,
+                text(p, "inviteLink", "http://localhost:5173/invitations/" + token));
+        emails.queue(EmailRequest.builder()
+                .idempotencyKey("invitation-created:" + invitationId).to(email)
+                .subject("Lời mời tham dự sự kiện: " + eventTitle).template("invitation")
+                .variables(asMap(emailPayload)).build());
+    }
+
+    private Map<String, Object> ticketVariables(Map<String, Object> p) {
+        String attendeeEmail = text(p, "attendeeEmail", "Người dùng"), organizerEmail = text(p, "organizerEmail", null);
+        TicketConfirmationEmailPayload payload = new TicketConfirmationEmailPayload(
+                new AttendeeEmailSnapshot(text(p, "attendeeName", attendeeEmail), attendeeEmail),
+                new OrganizerEmailSnapshot(text(p, "organizerCompanyName", text(p, "organizerName", organizerEmail)), organizerEmail),
+                new EventEmailSnapshot(text(p, "eventTitle", "Sự kiện"), instant(p.get("startDate")), text(p, "venue", ""), text(p, "address", "")),
+                new RegistrationEmailSnapshot(text(p, "registrationId", ""), decimal(p, "finalAmount", BigDecimal.ZERO)), ticketItems(p));
+        return asMap(payload);
+    }
+
+    private Map<String, Object> withdrawalVariables(Map<String, Object> p) {
+        String organizerEmail = text(p, "organizerEmail", "Người dùng");
+        WithdrawalEmailPayload payload = new WithdrawalEmailPayload(
+                new OrganizerEmailSnapshot(text(p, "organizerCompanyName", text(p, "organizerName", organizerEmail)), organizerEmail),
+                new WithdrawalRequestEmailSnapshot(text(p, "requestId", ""), decimal(p, "amount", BigDecimal.ZERO), text(p, "bankName", ""),
+                        text(p, "bankAccount", ""), text(p, "accountOwner", ""), nullableText(p, "adminNote")), text(p, "status", ""));
+        return asMap(payload);
+    }
+
+    private List<TicketEmailItem> ticketItems(Map<String, Object> p) {
+        List<TicketEmailItem> result = new ArrayList<>();
+        for (Object value : rawList(p, "tickets")) {
+            Map<String, Object> ticket = map(value), type = map(ticket.get("ticketType"));
+            String name = text(type, "name", text(ticket, "ticketTypeName", text(ticket, "typeName", "Vé tham dự")));
+            BigDecimal price = decimal(type, "price", decimal(ticket, "ticketPrice", decimal(ticket, "price", BigDecimal.ZERO)));
+            result.add(new TicketEmailItem(text(ticket, "ticketCode", text(ticket, "code", "")), new TicketTypeSnapshot(name, price)));
+        }
+        return result;
+    }
+
+    private Map<String, Object> asMap(Object value) {
+        ObjectMapper mapper = objectMapper == null
+                ? new ObjectMapper().registerModule(new JavaTimeModule())
+                : objectMapper;
+        return mapper.convertValue(value, new TypeReference<>() { });
+    }
+
+    private static String text(Map<String, Object> p, String key, String fallback) {
+        Object value = p.get(key); return value == null || String.valueOf(value).isBlank() ? fallback : String.valueOf(value);
+    }
+    private static String nullableText(Map<String, Object> p, String key) {
+        Object value = p.get(key); return value == null || String.valueOf(value).isBlank() ? null : String.valueOf(value);
+    }
+    private static Map<String, Object> normalizeRegistration(Map<String, Object> source) {
+        Map<String, Object> p = new LinkedHashMap<>(source), attendee = map(source.get("attendee")), organizer = map(source.get("organizer")), event = map(source.get("event"));
+        if (!attendee.isEmpty()) { p.putIfAbsent("attendeeId", attendee.get("id")); p.putIfAbsent("attendeeEmail", attendee.get("email")); p.putIfAbsent("attendeeName", attendee.get("displayName")); }
+        if (!organizer.isEmpty()) { p.putIfAbsent("organizerId", organizer.get("id")); p.putIfAbsent("organizerEmail", organizer.get("email")); p.putIfAbsent("organizerCompanyName", organizer.get("companyName")); }
+        if (!event.isEmpty()) { p.putIfAbsent("eventId", event.get("id")); p.putIfAbsent("eventTitle", event.get("title")); p.putIfAbsent("startDate", event.get("startDate")); p.putIfAbsent("venue", event.get("venue")); p.putIfAbsent("address", event.get("address")); }
+        return p;
+    }
+    private static Map<String, Object> normalizeWithdrawal(Map<String, Object> source) {
+        Map<String, Object> p = new LinkedHashMap<>(source), organizer = map(source.get("organizer")), request = map(source.get("request"));
+        if (!organizer.isEmpty()) { p.putIfAbsent("organizerEmail", organizer.get("email")); p.putIfAbsent("organizerCompanyName", organizer.get("companyName")); }
+        if (!request.isEmpty()) { p.putIfAbsent("requestId", request.get("id")); p.putIfAbsent("amount", request.get("amount")); p.putIfAbsent("bankName", request.get("bankName")); p.putIfAbsent("bankAccount", request.get("bankAccount")); p.putIfAbsent("accountOwner", request.get("accountOwner")); p.putIfAbsent("adminNote", request.get("adminNote")); }
+        return p;
+    }
+    private static Map<String, Object> normalizeInvitation(Map<String, Object> source) {
+        Map<String, Object> p = new LinkedHashMap<>(source), invitee = map(source.get("invitee")), event = map(source.get("event"));
+        if (!invitee.isEmpty()) p.putIfAbsent("inviteeEmail", invitee.get("email")); if (!event.isEmpty()) p.putIfAbsent("eventTitle", event.get("title")); return p;
+    }
+    @SuppressWarnings("unchecked") private static Map<String, Object> map(Object value) { return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of(); }
+    private static UUID uuid(Map<String, Object> p, String key) { try { return UUID.fromString(text(p, key, null)); } catch (Exception ignored) { return null; } }
+    private static Number number(Map<String, Object> p, String key, Number fallback) { Object value = p.get(key); if (value instanceof Number n) return n; try { return new BigDecimal(String.valueOf(value)); } catch (Exception ignored) { return fallback; } }
+    private static BigDecimal decimal(Map<String, Object> p, String key, BigDecimal fallback) { Number value = number(p, key, fallback); return value instanceof BigDecimal d ? d : new BigDecimal(value.toString()); }
+    private static Instant instant(Object value) { if (value instanceof Instant i) return i; if (value == null || String.valueOf(value).isBlank()) return null; try { return Instant.parse(String.valueOf(value)); } catch (Exception ignored) { return null; } }
+    private static List<?> rawList(Map<String, Object> p, String key) { Object value = p.get(key); return value instanceof List<?> list ? list : List.of(); }
+}

@@ -1,0 +1,4 @@
+# Runtime dependencies for the AI service AI Service skeleton.
+fastapi==0.141.1
+prometheus-client==0.23.1
+uvicorn==0.35.0

@@ -1,46 +1,41 @@
-# Event Management Backend (Spring Boot)
+# Prestige Planner backend
 
-## Công nghệ sử dụng
-- Java 21
-- Spring Boot 3.3.0
-- PostgreSQL (Primary Database)
-- Redis (Caching & Rate Limiting)
-- Flyway (Migration)
-- Spring Security + JWT (Authentication)
-- Docker & Docker Compose
+Final microservice backend for Prestige Planner. Each service owns its runtime, data model, and deployment image; Java services are built through the root Maven reactor, while Chat and AI keep independent Node.js and Python lifecycles.
 
-## Yêu cầu hệ thống
-- JDK 21
-- Maven 3.9+
-- Docker (Khuyến nghị)
+## Services
 
-## Hướng dẫn cài đặt nhanh
+- `gateway-service` — public API gateway
+- `auth-service`, `user-service` — identity and profiles
+- `event-service`, `ticket-service`, `order-service`, `payment-service` — event commerce
+- `notification-service` — notifications and email delivery
+- `marketplace-service`, `chat-service`, `ai-service` — independently deployable optional services
 
-### 1. Cấu hình môi trường
-Sao chép tệp `.env.example` thành `.env` và cập nhật các thông số cần thiết:
-```bash
-cp .env.example .env
+API contracts live in `contracts/`. Runtime and production configuration lives in `deploy/`.
+
+## Build and test
+
+```powershell
+mvn verify
+npm --prefix chat-service ci
+npm --prefix chat-service test
 ```
 
-### 2. Chạy với Docker (Khuyên dùng)
-```bash
-docker compose up -d
-```
-Sau khi chạy, API sẽ có sẵn tại `http://localhost:8080`.
-Tài liệu API (Swagger UI): `http://localhost:8080/swagger-ui.html`
+AI Service uses the commands documented in `ai-service/README.md`.
 
-### 3. Chạy local không dùng Docker
-- Đảm bảo đã cài đặt và chạy PostgreSQL + Redis.
-- Cập nhật thông số trong `application.yml` hoặc đặt biến môi trường.
-- Chạy lệnh Maven:
-```bash
-mvn spring-boot:run
+## Local Docker
+
+Start the application stack:
+
+```powershell
+docker compose --profile all up -d --build
 ```
 
-## Cấu trúc thư mục
-- `src/main/java/com/eventhub/config`: Cấu hình hệ thống.
-- `src/main/java/com/eventhub/domain`: Entity, Enum và Domain logic.
-- `src/main/java/com/eventhub/repository`: Tầng truy cập dữ liệu (JPA).
-- `src/main/java/com/eventhub/service`: Tầng xử lý nghiệp vụ.
-- `src/main/java/com/eventhub/web`: Tầng Presentation (Controller, DTO, Advice).
-- `src/main/resources/db/migration`: Các tệp migration SQL của Flyway.
+Add the observability stack when needed:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile all up -d --build
+```
+
+The main Compose file contains application services and required PostgreSQL, Kafka, Redis, and Mailpit dependencies. Prometheus, Grafana, Loki, Tempo, OpenTelemetry Collector, and exporters are isolated in `docker-compose.observability.yml`.
+
+Run `deploy/scripts/verify-architecture.ps1` and `deploy/scripts/test-verify-architecture.ps1` to verify service and persistence boundaries.

@@ -1,0 +1,30 @@
+spring:
+  config:
+    activate:
+      on-profile: prod
+  autoconfigure:
+    exclude: []
+  datasource:
+    url: ${ORDER_DATABASE_URL}
+    username: ${ORDER_DB_USERNAME}
+    password: ${ORDER_DB_PASSWORD}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI}
+          issuer-uri: ${AUTH_ISSUER}
+prestigeplanner:
+  order:
+    persistence-enabled: true
+    ticket-service-url: ${TICKET_SERVICE_URL}
+    ticket-compatibility-token: ${TICKET_COMPATIBILITY_TOKEN}
+    event-service-url: ${EVENT_SERVICE_URL}
+    event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN}
+    payment-mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL}

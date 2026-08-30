@@ -1,0 +1,12 @@
+spring:
+  config:
+    activate:
+      on-profile: local
+prestigeplanner:
+  ticket:
+    qr:
+      provider: ${TICKET_QR_PROVIDER:cloudinary}
+    storage:
+      cloud-name: ${TICKET_STORAGE_CLOUD_NAME:}
+      api-key: ${TICKET_STORAGE_API_KEY:}
+      api-secret: ${TICKET_STORAGE_API_SECRET:}

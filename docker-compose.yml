@@ -1,104 +1,409 @@
-services:
-  # BACKEND API Service (Chạy trực tiếp bằng Docker)
-  api:
-    build: .
-    container_name: eventhub-api
-    ports:
-      - "8080:8080"
-    environment:
-      SPRING_PROFILES_ACTIVE: dev
-      DATABASE_URL: jdbc:postgresql://postgres:5432/eventdb
-      DB_USER: postgres
-      DB_PASSWORD: postgres
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      JWT_SECRET: ${JWT_SECRET:-dev-secret-key-minimum-32-characters-long}
-      JWT_ACCESS_EXPIRY: 900
-      JWT_REFRESH_EXPIRY: 604800
-      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER}
-      SMTP_PASS: ${SMTP_PASS}
-      EMAIL_FROM: ${EMAIL_FROM}
-      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
-      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
-      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
-      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
-      QR_SECRET: ${QR_SECRET:-qr-secret-key-for-signing}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_started
-    restart: unless-stopped
-    networks:
-      - eventhub-net
+﻿name: prestige-planner
 
-  # Cổng DB Postgres
-  postgres:
+x-default-logging: &default-logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-spring-service: &spring-service
+  <<: *default-logging
+  environment:
+    SPRING_PROFILES_ACTIVE: docker
+    MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+    MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+    MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+    MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+  networks: [prestige-net]
+  healthcheck:
+    test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
+    interval: 10s
+    timeout: 5s
+    retries: 15
+    start_period: 30s
+
+services:
+  core-postgres:
+    <<: *default-logging
+    profiles: [core, commerce, observability, all]
     image: postgres:16-alpine
-    container_name: eventhub-postgres
-    ports:
-      - "5432:5432"
     environment:
-      POSTGRES_DB: eventdb
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_USER: core_owner
+      POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:-local-core-only}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
+      TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:-local-ticket-only}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local-auth-only}
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD:-local-user-only}
+      EVENT_DB_PASSWORD: ${EVENT_DB_PASSWORD:-local-event-only}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-local-notification-only}
+    ports: ["55432:5432"]
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - core-pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init-core-databases.sh:/docker-entrypoint-initdb.d/10-init-core-databases.sh:ro
+    networks: [prestige-net]
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U postgres -d eventdb" ]
+      test: ["CMD-SHELL", "pg_isready -U core_owner -d postgres"]
       interval: 5s
       timeout: 5s
-      retries: 10
-    networks:
-      - eventhub-net
+      retries: 15
 
-  # Cổng Redis
-  redis:
-    image: redis:7-alpine
-    container_name: eventhub-redis
-    ports:
-      - "6379:6379"
-    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+  payment-postgres:
+    <<: *default-logging
+    profiles: [commerce, observability, all]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: payment_db
+      POSTGRES_USER: payment_owner
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-only}
+    ports: ["55433:5432"]
     volumes:
-      - redisdata:/data
-    networks:
-      - eventhub-net
+      - payment-pgdata:/var/lib/postgresql/data
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payment_owner -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
 
-  # Cổng Quản lý DB
-  pgadmin:
-    image: dpage/pgadmin4
-    container_name: eventhub-pgadmin
+  kafka:
+    <<: *default-logging
+    profiles: [core, commerce, communication, ai, observability, all]
+    image: apache/kafka:3.8.1
     environment:
-      PGADMIN_DEFAULT_EMAIL: admin@admin.com
-      PGADMIN_DEFAULT_PASSWORD: admin
-    ports:
-      - "5050:80"
-    networks:
-      - eventhub-net
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG4J_ROOT_LOGLEVEL: WARN
+    volumes: [kafkadata:/var/lib/kafka/data]
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
 
-  # ngrok trong Docker trỏ trực tiếp về service api của Docker
-  ngrok:
-    image: ngrok/ngrok:latest
-    container_name: eventhub-ngrok
-    ports:
-      - "4040:4040"
-    environment:
-      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
-    command:
-      - "http"
-      - "--domain=lash-capsule-cedar.ngrok-free.dev"
-      - "api:8080" # Trỏ về container api chạy trong Docker
+  kafka-topic-bootstrap:
+    <<: *default-logging
+    profiles: [core, commerce, communication, ai, observability, all]
+    image: apache/kafka:3.8.1
+    command: ["sh", "/bootstrap/create-topics.sh"]
+    volumes:
+      - ./deploy/kafka/create-topics.sh:/bootstrap/create-topics.sh:ro
     depends_on:
-      - api
-    networks:
-      - eventhub-net
+      kafka: {condition: service_healthy}
+    networks: [prestige-net]
+    restart: "no"
+  kafka-ui:
+    <<: *default-logging
+    profiles: [observability, all]
+    image: provectuslabs/kafka-ui:v0.7.2
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports: ["8088:8080"]
+    depends_on:
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
+    networks: [prestige-net]
+
+  redis:
+    <<: *default-logging
+    profiles: [core, commerce, communication, ai, all]
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-local-redis-only}"]
+    volumes: [redisdata:/data]
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD:-local-redis-only}\" ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  gateway-service:
+    <<: *spring-service
+    profiles: [core, all]
+    build: {context: ., dockerfile: gateway-service/Dockerfile}
+    ports: ["8080:8080"]
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus,gateway
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+      AUTH_SERVICE_URL: http://auth-service:8081
+      USER_SERVICE_URL: http://user-service:8082
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
+      NOTIFICATION_EVENTS_ENABLED: ${NOTIFICATION_EVENTS_ENABLED:-true}
+      EVENT_SERVICE_URL: http://event-service:8080
+      TICKET_SERVICE_URL: http://ticket-service:8080
+      ORDER_SERVICE_URL: http://order-service:8080
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+      ROUTE_AUTH_SERVICE_ENABLED: ${ROUTE_AUTH_SERVICE_ENABLED:-true}
+      ROUTE_USER_SERVICE_ENABLED: ${ROUTE_USER_SERVICE_ENABLED:-true}
+      ROUTE_USER_FEEDBACK_ENABLED: ${ROUTE_USER_FEEDBACK_ENABLED:-true}
+      ROUTE_EVENT_SERVICE_ENABLED: ${ROUTE_EVENT_SERVICE_ENABLED:-true}
+      ROUTE_TICKET_TYPES_ENABLED: ${ROUTE_TICKET_TYPES_ENABLED:-true}
+      ROUTE_TICKET_METRICS_ENABLED: ${ROUTE_TICKET_METRICS_ENABLED:-true}
+      ROUTE_TICKET_REPORT_ENABLED: ${ROUTE_TICKET_REPORT_ENABLED:-true}
+      ROUTE_TICKET_CHECKIN_ENABLED: ${ROUTE_TICKET_CHECKIN_ENABLED:-true}
+      ROUTE_ORDER_ORGANIZER_REGISTRATIONS_ENABLED: ${ROUTE_ORDER_ORGANIZER_REGISTRATIONS_ENABLED:-true}
+      ROUTE_ORDER_ATTENDEE_REGISTRATIONS_ENABLED: ${ROUTE_ORDER_ATTENDEE_REGISTRATIONS_ENABLED:-true}
+      ROUTE_ORDER_REGISTRATIONS_ENABLED: ${ROUTE_ORDER_REGISTRATIONS_ENABLED:-true}
+      ROUTE_ORDER_METRICS_ENABLED: ${ROUTE_ORDER_METRICS_ENABLED:-true}
+      ROUTE_ORDER_REPORT_ENABLED: ${ROUTE_ORDER_REPORT_ENABLED:-true}
+      ROUTE_PAYMENT_MOCK_ENABLED: ${ROUTE_PAYMENT_MOCK_ENABLED:-true}
+      ROUTE_PAYMENT_FINANCE_ENABLED: ${ROUTE_PAYMENT_FINANCE_ENABLED:-true}
+      ROUTE_NOTIFICATION_SERVICE_ENABLED: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:-true}
+      MARKETPLACE_SERVICE_URL: http://marketplace-service:8080
+      CHAT_SERVICE_URL: http://chat-service:8080
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8080}
+      ROUTE_MARKETPLACE_SERVICE_ENABLED: ${ROUTE_MARKETPLACE_SERVICE_ENABLED:-false}
+      ROUTE_CHAT_SERVICE_ENABLED: ${ROUTE_CHAT_SERVICE_ENABLED:-false}
+      ROUTE_AI_SERVICE_ENABLED: ${ROUTE_AI_SERVICE_ENABLED:-false}
+    depends_on:
+      auth-service: {condition: service_healthy}
+      user-service: {condition: service_healthy}
+      event-service: {condition: service_healthy}
+      notification-service: {condition: service_healthy}
+
+  auth-service: &service
+    <<: *spring-service
+    profiles: [core, all]
+    build: {context: ., dockerfile: auth-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      AUTH_DATABASE_URL: jdbc:postgresql://core-postgres:5432/auth_db
+      AUTH_DB_USER: auth_owner
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local-auth-only}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-local-redis-only}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      USER_SERVICE_URL: http://user-service:8082
+      AUTH_ISSUER: http://auth-service:8081
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health/readiness | grep -q 'UP'"]
+    depends_on:
+      core-postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
+  user-service:
+    <<: *service
+    build: {context: ., dockerfile: user-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      USER_DATABASE_URL: jdbc:postgresql://core-postgres:5432/user_db
+      USER_DB_USER: user_owner
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD:-local-user-only}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health/readiness | grep -q 'UP'"]
+    depends_on:
+      core-postgres: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
+  event-service:
+    <<: *service
+    build: {context: ., dockerfile: event-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      EVENT_DATABASE_URL: jdbc:postgresql://core-postgres:5432/event_db
+      EVENT_DB_USER: event_owner
+      EVENT_DB_PASSWORD: ${EVENT_DB_PASSWORD:-local-event-only}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+      TICKET_COMPATIBILITY_URL: http://ticket-service:8080
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-event-token}
+      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-ticket-token}
+      EVENT_OUTBOX_PUBLISHER_ENABLED: "true"
+      EVENT_METRICS_CONSUMER_ENABLED: ${EVENT_METRICS_CONSUMER_ENABLED:-false}
+      EVENT_EVENTS_TOPIC: ${EVENT_EVENTS_TOPIC:-prestige-planner.event.events.v1}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
+    depends_on:
+      core-postgres: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      auth-service: {condition: service_healthy}
+      ticket-service: {condition: service_healthy}
+  ticket-service:
+    <<: *service
+    profiles: [core, commerce, all]
+    build: {context: ., dockerfile: ticket-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      TICKET_DATABASE_URL: jdbc:postgresql://core-postgres:5432/ticket_db
+      TICKET_DB_USERNAME: ticket_owner
+      TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:-local-ticket-only}
+      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-ticket-token}
+      TICKET_QR_PROVIDER: ${TICKET_QR_PROVIDER:-cloudinary}
+      TICKET_STORAGE_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      TICKET_STORAGE_API_KEY: ${CLOUDINARY_API_KEY:-}
+      TICKET_STORAGE_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    depends_on:
+      core-postgres: {condition: service_healthy}
+
+  order-service:
+    <<: *service
+    profiles: [commerce, all]
+    build: {context: ., dockerfile: order-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      ORDER_DATABASE_URL: jdbc:postgresql://core-postgres:5432/order_db
+      ORDER_DB_USERNAME: order_owner
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
+      TICKET_SERVICE_URL: http://ticket-service:8080
+      EVENT_SERVICE_URL: http://event-service:8080
+      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-ticket-token}
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-event-token}
+      PAYMENT_MOCK_PUBLIC_URL: ${PAYMENT_MOCK_PUBLIC_URL:-http://localhost:8080}
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+      PAYMENT_PROVIDER_REMOTE: "true"
+      PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
+      PAYMENT_EVENTS_TOPIC: ${PAYMENT_EVENTS_TOPIC:-prestige-planner.payment.events.v1}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    depends_on:
+      core-postgres: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
+      ticket-service: {condition: service_healthy}
+      payment-service: {condition: service_healthy}
+  payment-service:
+    <<: *service
+    profiles: [commerce, all]
+    build: {context: ., dockerfile: payment-service/Dockerfile}
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      PAYMENT_DATABASE_URL: jdbc:postgresql://payment-postgres:5432/payment_db
+      PAYMENT_DB_USERNAME: payment_owner
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-only}
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      USER_SERVICE_URL: http://user-service:8082
+      PAYMENT_PROVIDER_REMOTE: "true"
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+      PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
+      PAYMENT_PERSISTENCE_ENABLED: "true"
+      ROUTE_PAYMENT_FINANCE_ENABLED: ${ROUTE_PAYMENT_FINANCE_ENABLED:-true}
+      PAYMENT_FLYWAY_ENABLED: "true"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    depends_on:
+      payment-postgres: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
+  marketplace-service:
+    <<: *service
+    profiles: [commerce, all]
+    build: {context: ., dockerfile: marketplace-service/Dockerfile}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+  notification-service:
+    <<: *service
+    profiles: [core, all]
+    build: {context: ., dockerfile: notification-service/Dockerfile}
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/actuator/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      NOTIFICATION_DATABASE_URL: jdbc:postgresql://core-postgres:5432/notification_db
+      NOTIFICATION_DB_USER: notification_owner
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-local-notification-only}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      USER_SERVICE_URL: http://user-service:8082
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST in .env}
+      SMTP_PORT: ${SMTP_PORT:?Set SMTP_PORT in .env}
+      SMTP_USER: ${SMTP_USER:?Set SMTP_USER in .env}
+      SMTP_PASS: ${SMTP_PASS:?Set SMTP_PASS in .env}
+      SMTP_AUTH: ${SMTP_AUTH:-true}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      EMAIL_FROM: ${EMAIL_FROM:?Set EMAIL_FROM in .env}
+    depends_on:
+      core-postgres: {condition: service_healthy}
+      user-service: {condition: service_healthy}
+      kafka-topic-bootstrap: {condition: service_completed_successfully}
+  chat-service:
+    <<: *default-logging
+    profiles: [communication, all]
+    build: {context: ./chat-service, dockerfile: Dockerfile}
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      LOG_LEVEL: ${CHAT_LOG_LEVEL:-info}
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:8080/actuator/health/readiness', response => process.exit(response.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+  ai-service:
+    <<: *default-logging
+    profiles: [ai, all]
+    build: {context: ./ai-service, dockerfile: Dockerfile}
+    environment:
+      APP_ENV: production
+      PORT: "8080"
+      LOG_LEVEL: ${AI_LOG_LEVEL:-INFO}
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/actuator/health/readiness', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
 
 volumes:
-  pgdata:
+  core-pgdata:
+  payment-pgdata:
+  kafkadata:
   redisdata:
 
 networks:
-  eventhub-net:
+  prestige-net:
     driver: bridge

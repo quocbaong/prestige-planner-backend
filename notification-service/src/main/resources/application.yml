@@ -1,0 +1,85 @@
+spring:
+  application:
+    name: notification-service
+  datasource:
+    url: ${NOTIFICATION_DATABASE_URL:jdbc:postgresql://localhost:5432/notification_db}
+    username: ${NOTIFICATION_DB_USER:notification_owner}
+    password: ${NOTIFICATION_DB_PASSWORD:local-notification-only}
+  flyway:
+    enabled: ${NOTIFICATION_FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc.time_zone: UTC
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASS:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:false}
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: ${NOTIFICATION_AUTH_EVENTS_GROUP:notification-service-auth-otp}
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
+      auto-startup: ${NOTIFICATION_KAFKA_LISTENER_ENABLED:true}
+  thymeleaf:
+    prefix: classpath:/templates/
+    suffix: .html
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+          issuer-uri: ${AUTH_ISSUER:http://localhost:8081}
+server:
+  port: 8088
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState
+  tracing:
+    sampling:
+      probability: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:0.0}
+  otlp:
+    tracing:
+      endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+prestigeplanner:
+  service: notification-service
+  notification:
+    internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-token}
+    user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
+    email-from: ${EMAIL_FROM:no-reply@localhost}
+    async-email: ${NOTIFICATION_ASYNC_EMAIL:true}
+    auth-events-topic: ${AUTH_EVENTS_TOPIC:prestige-planner.identity.user.events.v1}
+    order-events-topic: ${ORDER_EVENTS_TOPIC:prestige-planner.order.events.v1}
+    event-events-topic: ${EVENT_EVENTS_TOPIC:prestige-planner.event.events.v1}
+    payment-events-topic: ${PAYMENT_EVENTS_TOPIC:prestige-planner.payment.events.v1}
+    events-group: ${NOTIFICATION_EVENTS_GROUP:notification-service-events}
+    commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
+    commands-group: ${NOTIFICATION_COMMANDS_GROUP:notification-service-commands-v1}
+    legacy-domain-topic-consumer-enabled: ${NOTIFICATION_LEGACY_DOMAIN_TOPIC_CONSUMER_ENABLED:false}
+    kafka:
+      retry-backoff-ms: ${NOTIFICATION_KAFKA_RETRY_BACKOFF_MS:1000}
+      retry-attempts: ${NOTIFICATION_KAFKA_RETRY_ATTEMPTS:3}

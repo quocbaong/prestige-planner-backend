@@ -1,0 +1,78 @@
+asyncapi: 2.6.0
+info:
+  title: Prestige Planner events
+  version: 1.0.0
+  description: Event envelope and service-owned domain event channels.
+defaultContentType: application/json
+channels:
+  prestige-planner.identity.user.events.v1:
+    subscribe:
+      operationId: userServiceConsumesIdentityEvents
+      message:
+        oneOf:
+          - $ref: '#/components/messages/UserRegistered'
+          - $ref: '#/components/messages/UserVerificationChanged'
+  prestige-planner.order.events.v1:
+    publish:
+      operationId: consumeOrderCreated
+      message:
+        $ref: '#/components/messages/OrderCreated'
+components:
+  messages:
+    UserRegistered:
+      name: UserRegistered
+      title: Mandatory Auth to User profile synchronization contract
+      payload: {$ref: '#/components/schemas/UserRegisteredEnvelope'}
+    UserVerificationChanged:
+      name: UserVerificationChanged
+      payload: {$ref: '#/components/schemas/EventEnvelope'}
+    OrderCreated:
+      name: order.created
+      title: Order created domain event
+      headers:
+        type: object
+        required: [eventId, eventType, correlationId]
+        properties:
+          eventId: {type: string, format: uuid}
+          eventType: {type: string, const: order.created}
+          correlationId: {type: string}
+          traceparent: {type: string}
+      payload:
+        $ref: '#/components/schemas/EventEnvelope'
+  schemas:
+    UserRegisteredEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/EventEnvelope'
+        - type: object
+          properties:
+            eventType: {type: string, const: UserRegistered}
+            producer: {type: string, const: auth-service}
+            payload:
+              type: object
+              required: [userId, email, role, fullName, isVerified]
+              properties:
+                userId: {type: string, format: uuid}
+                email: {type: string, format: email}
+                role: {type: string, enum: [ADMIN, ORGANIZER, ATTENDEE]}
+                fullName: {type: string}
+                companyName: {type: string}
+                isVerified: {type: boolean}
+    RetryPolicy:
+      type: object
+      required: [maxAttempts, backoff]
+      properties:
+        maxAttempts: {type: integer, minimum: 1, default: 3}
+        backoff: {type: string, enum: [exponential]}
+    EventEnvelope:
+      type: object
+      required: [eventId, eventType, schemaVersion, occurredAt, producer, correlationId, payload]
+      properties:
+        eventId: {type: string, format: uuid}
+        eventType: {type: string}
+        schemaVersion: {type: string, const: v1}
+        occurredAt: {type: string, format: date-time}
+        producer: {type: string}
+        correlationId: {type: string}
+        traceparent: {type: string}
+        aggregateId: {type: string}
+        payload: {type: object, additionalProperties: true}

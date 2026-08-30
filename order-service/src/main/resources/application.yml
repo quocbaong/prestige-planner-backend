@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: order-service
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+  flyway:
+    enabled: ${ORDER_FLYWAY_ENABLED:false}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+          issuer-uri: ${AUTH_ISSUER:http://localhost:8081}
+server:
+  port: 8085
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+prestigeplanner:
+  phase: 7
+  service: order-service
+  order:
+    persistence-enabled: ${ORDER_PERSISTENCE_ENABLED:false}
+    ticket-service-url: ${TICKET_SERVICE_URL:http://localhost:8084}
+    ticket-compatibility-token: ${TICKET_COMPATIBILITY_TOKEN:local-ticket-token}
+    event-service-url: ${EVENT_SERVICE_URL:http://localhost:8083}
+    event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-event-token}
+    payment-mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL:http://localhost:8080}
+    payment-provider: ${PAYMENT_PROVIDER:MOCK}
+    payment-service-url: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+    payment-remote-enabled: ${PAYMENT_PROVIDER_REMOTE:false}
+    payment-service-token: ${PAYMENT_SERVICE_TOKEN:local-payment-token}
+    events-topic: ${ORDER_EVENTS_TOPIC:prestige-planner.order.events.v1}
+    notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
+    outbox-publisher-delay-ms: ${ORDER_OUTBOX_PUBLISHER_DELAY_MS:1000}

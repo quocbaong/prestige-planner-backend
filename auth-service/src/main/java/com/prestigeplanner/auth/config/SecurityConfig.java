@@ -1,0 +1,68 @@
+package com.prestigeplanner.auth.config;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.web.SecurityFilterChain;
+
+import java.util.List;
+import java.util.Locale;
+
+@Configuration
+public class SecurityConfig {
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    SecurityFilterChain authSecurity(HttpSecurity http, ObjectMapper objectMapper) throws Exception {
+        return http.csrf(c -> c.disable())
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(
+                        a -> a.requestMatchers(
+                                                "/actuator/health/**",
+                                                "/.well-known/jwks.json",
+                                                "/api/v1/auth/login",
+                                                "/api/v1/auth/register",
+                                                "/api/v1/auth/verify-otp",
+                                                "/api/v1/auth/resend-otp",
+                                                "/api/v1/auth/forgot-password",
+                                                "/api/v1/auth/verify-reset-otp",
+                                                "/api/v1/auth/reset-password",
+                                                "/api/v1/auth/refresh")
+                                        .permitAll()
+                                .requestMatchers("/api/v1/admin/settings/security")
+                                        .hasRole("ADMIN")
+                                .requestMatchers("/api/v1/auth/logout")
+                                        .authenticated()
+                                .anyRequest()
+                                        .denyAll())
+                .oauth2ResourceServer(
+                        oauth -> oauth.jwt(
+                                jwt -> jwt.jwtAuthenticationConverter(
+                                        token -> {
+                                            String role = token.getClaimAsString("role");
+                                            var authorities = role == null || role.isBlank()
+                                                    ? List.<SimpleGrantedAuthority>of()
+                                                    : List.of(new SimpleGrantedAuthority(
+                                                            "ROLE_" + role.toUpperCase(Locale.ROOT)));
+                                            return new JwtAuthenticationToken(token, authorities);
+                                        })))
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, exception) ->
+                                SecurityErrorResponse.write(objectMapper, request, response,
+                                        HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED", "Authentication required"))
+                        .accessDeniedHandler((request, response, exception) ->
+                                SecurityErrorResponse.write(objectMapper, request, response,
+                                        HttpStatus.FORBIDDEN, "AUTH_ACCESS_DENIED", "Access denied")))
+                .build();
+    }
+}
