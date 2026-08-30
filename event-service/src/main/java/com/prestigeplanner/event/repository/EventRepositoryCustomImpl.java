@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.event.client.TicketCatalogSnapshot;
 import com.prestigeplanner.event.dto.request.*;
 import com.prestigeplanner.event.entity.*;
+import com.prestigeplanner.event.kafka.event.KafkaEventEnvelope;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -341,20 +342,20 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     public void outbox(UUID id, UUID aggregateId, String type, Map<String, Object> payload,
                        String correlationId, String topic) {
         try {
-            Map<String, Object> envelope = new LinkedHashMap<>();
-            envelope.put("eventId", id);
-            envelope.put("eventType", type);
-            envelope.put("eventVersion", 1);
-            envelope.put("schemaVersion", "v1");
-            envelope.put("aggregateId", aggregateId);
-            envelope.put("aggregateType", "Event");
-            envelope.put("occurredAt", Instant.now().toString());
-            envelope.put("producer", "event-service");
-            envelope.put("correlationId", correlationId);
-            envelope.put("causationId", correlationId);
-            envelope.put("userId", payload.get("organizerId"));
-            envelope.put("organizationId", null);
-            envelope.put("payload", payload);
+            var envelope = new KafkaEventEnvelope<>(
+                    id,
+                    type,
+                    1,
+                    "v1",
+                    aggregateId,
+                    "Event",
+                    Instant.now().toString(),
+                    "event-service",
+                    correlationId,
+                    correlationId,
+                    payload.get("organizerId"),
+                    null,
+                    payload);
             outbox.append(id, topic, aggregateId.toString(), type, aggregateId, correlationId,
                     json.writeValueAsString(envelope));
         } catch (Exception error) {

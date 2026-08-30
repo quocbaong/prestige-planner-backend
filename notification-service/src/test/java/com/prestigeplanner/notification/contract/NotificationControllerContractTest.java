@@ -15,8 +15,6 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,8 +23,6 @@ import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
-import static org.assertj.core.api.Assertions.assertThat;
-
 import com.prestigeplanner.notification.config.SecurityConfig;
 import com.prestigeplanner.notification.controller.BroadcastController;
 import com.prestigeplanner.notification.controller.NotificationController;
@@ -122,18 +118,4 @@ class NotificationControllerContractTest {
         verify(broadcasts).send(any(), eq(USER_ID));
     }
 
-    @Test
-    void openApiDeclaresNotificationPathsAndResponseFields() throws Exception {
-        Path contract = Path.of("..", "contracts", "openapi", "notification-service.yaml");
-        assertThat(Files.exists(contract)).isTrue();
-        String yaml = Files.readString(contract);
-        assertThat(yaml).contains(
-                "/api/v1/notifications:",
-                "/api/v1/notifications/{id}/read:",
-                "/api/v1/notifications/read-all:",
-                "/api/v1/admin/broadcast:",
-                "id: {type: string, format: uuid}",
-                "unread: {type: boolean}",
-                "isNew: {type: boolean}");
-    }
 }

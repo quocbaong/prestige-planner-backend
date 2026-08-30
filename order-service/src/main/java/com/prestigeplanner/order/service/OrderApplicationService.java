@@ -3,6 +3,7 @@ package com.prestigeplanner.order.service;
 import com.prestigeplanner.order.dto.request.*;
 import com.prestigeplanner.order.dto.response.*;
 import com.prestigeplanner.order.exception.DuplicateRegistrationException;
+import com.prestigeplanner.order.kafka.event.RegistrationConfirmedEvent;
 import com.prestigeplanner.order.repository.RegistrationRepository;
 import com.prestigeplanner.order.validation.CanonicalTicketLines;
 
@@ -274,34 +275,37 @@ public class OrderApplicationService {
             throw review(id, key);
         if (affected == 1) {
             EventSnapshotResponse eventSnapshot = snapshot(eventId);
-            Map<String, Object> attendee = new LinkedHashMap<>();
-            attendee.put("id", after.get("attendee_id"));
-            attendee.put("email", after.get("attendee_email"));
-            attendee.put("displayName", after.get("attendee_name"));
-            Map<String, Object> organizer = new LinkedHashMap<>();
-            organizer.put("id", eventSnapshot == null ? null : eventSnapshot.getOrganizerId());
-            Map<String, Object> event = new LinkedHashMap<>();
-            event.put("id", eventId);
-            event.put("title", eventSnapshot == null ? null : eventSnapshot.getTitle());
-            event.put("startDate", eventSnapshot == null ? null : eventSnapshot.getStartDate());
-            event.put("venue", eventSnapshot == null ? null : eventSnapshot.getVenue());
-            event.put("address", eventSnapshot == null ? null : eventSnapshot.getAddress());
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("registrationId", id);
-            payload.put("attendee", attendee);
-            payload.put("organizer", organizer);
-            payload.put("event", event);
-            payload.put("finalAmount", after.get("final_amount"));
-            payload.put("tickets", done.getTickets());
+            var message = new RegistrationConfirmedEvent(
+                    id,
+                    new RegistrationConfirmedEvent.Attendee(
+                            uuid(after.get("attendee_id")),
+                            Objects.toString(after.get("attendee_email"), null),
+                            Objects.toString(after.get("attendee_name"), null)),
+                    new RegistrationConfirmedEvent.Organizer(
+                            eventSnapshot == null ? null : eventSnapshot.getOrganizerId()),
+                    new RegistrationConfirmedEvent.EventSnapshot(
+                            eventId,
+                            eventSnapshot == null ? null : eventSnapshot.getTitle(),
+                            eventSnapshot == null ? null : eventSnapshot.getStartDate(),
+                            eventSnapshot == null ? null : eventSnapshot.getVenue(),
+                            eventSnapshot == null ? null : eventSnapshot.getAddress()),
+                    money(after.get("final_amount")),
+                    done.getTickets().stream()
+                            .map(RegistrationConfirmedEvent::ticket)
+                            .toList());
             store.outbox(
                     UUID.randomUUID(),
                     id,
                     "registration.confirmed",
-                    payload,
+                    message.toPayload(),
                     UUID.randomUUID().toString(),
                     "prestige-planner.order.events.v1");
         }
         return done.getTickets();
+    }
+
+    private static UUID uuid(Object value) {
+        return value instanceof UUID id ? id : UUID.fromString(String.valueOf(value));
     }
 
     private RuntimeException downstreamConflict(RuntimeException ex, UUID id, String key) {

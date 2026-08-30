@@ -1,7 +1,9 @@
 package com.prestigeplanner.user.kafka.consumer;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prestigeplanner.user.kafka.event.KafkaEventEnvelope;
+import com.prestigeplanner.user.kafka.event.UserRegisteredEvent;
+import com.prestigeplanner.user.kafka.event.UserVerificationChangedEvent;
 import com.prestigeplanner.user.repository.AttendeeProfileRepository;
 import com.prestigeplanner.user.repository.OrganizerProfileRepository;
 import com.prestigeplanner.user.repository.UserInboxRepository;
@@ -37,26 +39,31 @@ public class UserRegisteredConsumer {
     @KafkaListener(topics = "${prestigeplanner.user.events-topic}")
     @Transactional
     public void consume(String payload) throws Exception {
-        JsonNode envelope = json.readTree(payload);
-        UUID eventId = UUID.fromString(envelope.get("eventId").asText());
-        String type = envelope.get("eventType").asText();
+        KafkaEventEnvelope envelope = json.readValue(payload, KafkaEventEnvelope.class);
+        UUID eventId = envelope.eventId();
+        String type = envelope.eventType();
         if (!"UserRegistered".equals(type) && !"UserVerificationChanged".equals(type)) return;
-        JsonNode e = envelope.get("payload");
-        String correlationId = envelope.path("correlationId").asText(eventId.toString());
+        String correlationId = envelope.correlationId() == null
+                ? eventId.toString()
+                : envelope.correlationId();
         if (!inbox.begin(eventId, type, correlationId)) return;
-        UUID userId = UUID.fromString(e.get("userId").asText());
         if ("UserRegistered".equals(type)) {
-            String role = e.get("role").asText();
+            UserRegisteredEvent event =
+                    json.treeToValue(envelope.payload(), UserRegisteredEvent.class);
+            String role = event.role();
             users.create(
-                    userId, e.get("email").asText(), role, e.path("isVerified").asBoolean(false));
+                    event.userId(), event.email(), role, event.isVerified());
             if ("ORGANIZER".equals(role))
                 organizers.create(
-                        userId,
-                        e.path("companyName").asText().isBlank()
-                                ? e.path("fullName").asText()
-                                : e.path("companyName").asText());
-            else attendees.create(userId, e.path("fullName").asText());
-        } else if ("UserVerificationChanged".equals(type))
-            users.updateVerified(userId, e.get("isVerified").asBoolean());
+                        event.userId(),
+                        event.companyName() == null || event.companyName().isBlank()
+                                ? event.fullName()
+                                : event.companyName());
+            else attendees.create(event.userId(), event.fullName());
+        } else {
+            UserVerificationChangedEvent event =
+                    json.treeToValue(envelope.payload(), UserVerificationChangedEvent.class);
+            users.updateVerified(event.userId(), event.isVerified());
+        }
     }
 }

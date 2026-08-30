@@ -44,6 +44,7 @@ prestigeplanner:
   service: payment-service
   payment:
     persistence-enabled: ${PAYMENT_PERSISTENCE_ENABLED:true}
+    events-topic: ${PAYMENT_EVENTS_TOPIC:prestige-planner.payment.events.v1}
     service-token: ${PAYMENT_SERVICE_TOKEN:local-payment-token}
     mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL:http://localhost:8080}
     remote-enabled: ${PAYMENT_PROVIDER_REMOTE:false}

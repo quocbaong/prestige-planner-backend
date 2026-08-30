@@ -59,14 +59,14 @@ class ServiceBoundaryArchitectureTest {
         List<Path> activeFiles = List.of(
                 root.resolve("pom.xml"),
                 root.resolve("docker-compose.yml"),
-                root.resolve("deploy/postgres/init-core-databases.sh"),
-                root.resolve("deploy/observability/prometheus.yml"));
+                root.resolve("init-databases.sh"),
+                root.resolve("observability/prometheus.yml"));
 
         List<String> violations = new ArrayList<>();
         for (Path file : activeFiles) {
             inspect(root, file, violations);
         }
-        assertThat(violations).as("active build/deploy/bootstrap retired-runtime markers").isEmpty();
+        assertThat(violations).as("active build/runtime/bootstrap retired-runtime markers").isEmpty();
     }
 
     private boolean isProductionSource(Path file) {

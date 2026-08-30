@@ -34,6 +34,7 @@ spring:
     listener:
       ack-mode: record
       auto-startup: ${NOTIFICATION_KAFKA_LISTENER_ENABLED:true}
+      missing-topics-fatal: false
   thymeleaf:
     prefix: classpath:/templates/
     suffix: .html

@@ -1,0 +1,5812 @@
+{
+  "info": {
+    "name": "Prestige Planner API",
+    "description": "Team collection for web, mobile, and backend development. Controllers and DTOs are the API source of truth.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "access_token",
+      "value": ""
+    },
+    {
+      "key": "service_token",
+      "value": "local-service-token"
+    },
+    {
+      "key": "ai_service_url",
+      "value": "http://localhost:8090"
+    },
+    {
+      "key": "auth_service_url",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "chat_service_url",
+      "value": "http://localhost:8089"
+    },
+    {
+      "key": "event_service_url",
+      "value": "http://localhost:8083"
+    },
+    {
+      "key": "gateway_service_url",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "marketplace_service_url",
+      "value": "http://localhost:8087"
+    },
+    {
+      "key": "notification_service_url",
+      "value": "http://localhost:8088"
+    },
+    {
+      "key": "order_service_url",
+      "value": "http://localhost:8085"
+    },
+    {
+      "key": "payment_service_url",
+      "value": "http://localhost:8086"
+    },
+    {
+      "key": "ticket_service_url",
+      "value": "http://localhost:8084"
+    },
+    {
+      "key": "user_service_url",
+      "value": "http://localhost:8080"
+    }
+  ],
+  "item": [
+    {
+      "name": "AI Service Contract",
+      "item": [
+        {
+          "name": "aiserviceLiveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ai_service_url}}/actuator/health/liveness",
+              "host": [
+                "{{ai_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "liveness"
+              ]
+            },
+            "description": "Generated from ai-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aiserviceReadiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ai_service_url}}/actuator/health/readiness",
+              "host": [
+                "{{ai_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": "Generated from ai-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "aiservicePrometheus",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ai_service_url}}/actuator/prometheus",
+              "host": [
+                "{{ai_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "prometheus"
+              ]
+            },
+            "description": "Generated from ai-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "auth-service.yaml",
+      "item": [
+        {
+          "name": "register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{auth_service_url}}/api/v1/auth/register",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{auth_service_url}}/api/v1/auth/login",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "refresh",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{auth_service_url}}/api/v1/auth/refresh",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{auth_service_url}}/api/v1/auth/logout",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/v1/auth/verify-otp",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{auth_service_url}}/api/v1/auth/verify-otp",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "verify-otp"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "resendOtp",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{auth_service_url}}/api/v1/auth/resend-otp",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "resend-otp"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "forgotPassword",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{auth_service_url}}/api/v1/auth/forgot-password",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "forgot-password"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "verifyResetOtp",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{auth_service_url}}/api/v1/auth/verify-reset-otp",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "verify-reset-otp"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "resetPassword",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{auth_service_url}}/api/v1/auth/reset-password",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "reset-password"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "jwks",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{auth_service_url}}/.well-known/jwks.json",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                ".well-known",
+                "jwks.json"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getSecuritySettings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{auth_service_url}}/api/v1/admin/settings/security",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "security"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "updateSecuritySettings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{auth_service_url}}/api/v1/admin/settings/security",
+              "host": [
+                "{{auth_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "security"
+              ]
+            },
+            "description": "Generated from auth-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Chat Service Contract",
+      "item": [
+        {
+          "name": "chatserviceLiveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{chat_service_url}}/actuator/health/liveness",
+              "host": [
+                "{{chat_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "liveness"
+              ]
+            },
+            "description": "Generated from chat-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "chatserviceReadiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{chat_service_url}}/actuator/health/readiness",
+              "host": [
+                "{{chat_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": "Generated from chat-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "chatservicePrometheus",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{chat_service_url}}/actuator/prometheus",
+              "host": [
+                "{{chat_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "prometheus"
+              ]
+            },
+            "description": "Generated from chat-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Event Service Compatibility Contract",
+      "item": [
+        {
+          "name": "listPublicEvents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{event_service_url}}/api/v1/events",
+              "host": [
+                "{{event_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events"
+              ]
+            },
+            "description": "Generated from event-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "publicEventDetail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{event_service_url}}/api/v1/events/{{slug}}",
+              "host": [
+                "{{event_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                "{{slug}}"
+              ]
+            },
+            "description": "Generated from event-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "organizerEvents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{event_service_url}}/api/v1/organizer/events",
+              "host": [
+                "{{event_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events"
+              ]
+            },
+            "description": "Generated from event-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "createEvent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{event_service_url}}/api/v1/organizer/events",
+              "host": [
+                "{{event_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events"
+              ]
+            },
+            "description": "Generated from event-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "organizerEventDetail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{event_service_url}}/api/v1/organizer/events/{{id}}",
+              "host": [
+                "{{event_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from event-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "updateEvent",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{event_service_url}}/api/v1/organizer/events/{{id}}",
+              "host": [
+                "{{event_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from event-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "deleteEvent",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{event_service_url}}/api/v1/organizer/events/{{id}}",
+              "host": [
+                "{{event_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from event-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Gateway Service Contract",
+      "item": [
+        {
+          "name": "gatewayserviceLiveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/actuator/health/liveness",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "liveness"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayserviceReadiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/actuator/health/readiness",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListTicketTypes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-types",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-types"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayCreateTicketType",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-types",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-types"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayUpdateTicketType",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-types/{{id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-types",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayDeleteTicketType",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-types/{{id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-types",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayRegisterEvent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/events/{{eventId}}/registrations/register",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                "{{eventId}}",
+                "registrations",
+                "register"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayConfirmRegistration",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/events/{{eventId}}/registrations/{{registrationId}}/confirm",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                "{{eventId}}",
+                "registrations",
+                "{{registrationId}}",
+                "confirm"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayAttendeeRegistrations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/attendee/registrations",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "attendee",
+                "registrations"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayEventRegistrations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/registrations",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "registrations"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayRegistrationDetail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/registrations/{{registrationId}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "registrations",
+                "{{registrationId}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayCheckInTicket",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/tickets/check-in",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "check-in"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayTicketMetrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/metrics",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "metrics"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayTicketOwnedMetrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-metrics",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-metrics"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayTicketReport",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-report",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-report"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayOrderMetrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/order-metrics",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "order-metrics"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayOrderReport",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/order-report",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "order-report"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayGetSecuritySettings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/security",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "security"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayUpdateSecuritySettings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/security",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "security"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayGetBrandingSettings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/branding",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "branding"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayUpdateBrandingSettings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/branding",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "branding"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayGetNotificationSettings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/notification",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "notification"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayUpdateNotificationSettings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/notification",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "notification"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayLogin",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/auth/login",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayLogout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/auth/logout",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayRegisterAccount",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/auth/register",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayVerifyRegistrationOtp",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/auth/verify-otp",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "verify-otp"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayResendRegistrationOtp",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/auth/resend-otp",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "resend-otp"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayForgotPassword",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/auth/forgot-password",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "forgot-password"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayVerifyResetOtp",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/auth/verify-reset-otp",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "verify-reset-otp"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayResetPassword",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/auth/reset-password",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "reset-password"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayRefreshToken",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/auth/refresh",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "refresh"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayUpdateUserProfile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/users/profile",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "profile"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListFeedback",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/feedback",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "feedback"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayActOnFeedback",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/feedback/action",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "feedback",
+                "action"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListPublicEvents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/events",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListFeaturedEvents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/events/featured",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                "featured"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListUpcomingEvents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/events/upcoming",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                "upcoming"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayGetPublicEvent",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/events/{{eventKey}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                "{{eventKey}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayGetPublicEventSchedules",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/events/{{id}}/schedules",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                "{{id}}",
+                "schedules"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayGetPublicEventTimeline",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/events/{{id}}/timeline",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                "{{id}}",
+                "timeline"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListOrganizerEvents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayCreateEvent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayGetOrganizerEvent",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayUpdateEvent",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayDeleteEvent",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayPublishEvent",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{id}}/publish",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{id}}",
+                "publish"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewaySubmitEventApproval",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{id}}/submit-approval",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{id}}",
+                "submit-approval"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayToggleEventSales",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{id}}/toggle-sales",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{id}}",
+                "toggle-sales"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListEventSchedules",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/schedules",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "schedules"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayCreateEventSchedule",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/schedules",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "schedules"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayUpdateEventSchedule",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/schedules/{{id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "schedules",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayDeleteEventSchedule",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/schedules/{{id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "schedules",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListEventTimelines",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/timelines",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "timelines"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayCreateEventTimeline",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/timelines",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "timelines"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayUpdateEventTimeline",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/timelines/{{id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "timelines",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayDeleteEventTimeline",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/timelines/{{id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "timelines",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListEventInvitations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/invitations",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "invitations"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayCreateEventInvitation",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/events/{{eventId}}/invitations",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "invitations"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayAcceptInvitation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/invitations/{{token}}/accept",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "invitations",
+                "{{token}}",
+                "accept"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListEventTemplates",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/templates",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "templates"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayCreateEventTemplate",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/templates",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "templates"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListVenues",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/venues",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "venues"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayCreateVenue",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/venues",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "venues"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayUpdateVenue",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/venues/{{id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "venues",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayDeleteVenue",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/venues/{{id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "venues",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListAttendeeReviews",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/attendee/reviews",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "attendee",
+                "reviews"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayCreateReview",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/attendee/reviews",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "attendee",
+                "reviews"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListReviewableEvents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/attendee/reviews/events",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "attendee",
+                "reviews",
+                "events"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListAdminEvents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/events",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayApproveEvent",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/events/{{id}}/approve",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                "{{id}}",
+                "approve"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewaySuspendEvent",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/events/{{id}}/suspend",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                "{{id}}",
+                "suspend"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayBulkApproveEvents",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/events/bulk-approve",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                "bulk-approve"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayBulkSuspendEvents",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/events/bulk-suspend",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "events",
+                "bulk-suspend"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayGetEventSettings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/event",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "event"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayUpdateEventSettings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/event",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "event"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayOrganizerFinanceOverview",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/finance/overview",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "finance",
+                "overview"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayOrganizerFinanceTransactions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/finance/transactions",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "finance",
+                "transactions"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayOrganizerWithdrawals",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/finance/withdrawals",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "finance",
+                "withdrawals"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayCreateWithdrawal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/finance/withdrawals",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "finance",
+                "withdrawals"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayOrganizerDashboardFinance",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/dashboard/finance",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "dashboard",
+                "finance"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayOrganizerDashboardRevenue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/dashboard/revenue",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "dashboard",
+                "revenue"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayOrganizerFinancialReport",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/organizer/reports/financial",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "reports",
+                "financial"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayAdminFinanceOverview",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/finance/overview",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "overview"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayAdminFinanceTransactions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/finance/transactions",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "transactions"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayAdminWithdrawals",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/finance/withdrawals",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "withdrawals"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayProcessWithdrawal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/finance/withdrawals/{{withdrawalId}}/process",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "withdrawals",
+                "{{withdrawalId}}",
+                "process"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayExportAdminFinance",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/finance/export",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "export"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayAdminDashboardFinance",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/dashboard/finance",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "dashboard",
+                "finance"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayGetPaymentSettings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/payment",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "payment"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayUpdatePaymentSettings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/payment",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "payment"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayPaymentMockUi",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/test/payment-mock-ui",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "test",
+                "payment-mock-ui"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListNotifications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/notifications",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayMarkNotificationRead",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/notifications/{{id}}/read",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "{{id}}",
+                "read"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayMarkAllNotificationsRead",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/notifications/read-all",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "read-all"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewayListBroadcasts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/broadcast",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "broadcast"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "gatewaySendBroadcast",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/broadcast",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "broadcast"
+              ]
+            },
+            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Marketplace Service Contract",
+      "item": [
+        {
+          "name": "marketplaceserviceLiveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{marketplace_service_url}}/actuator/health/liveness",
+              "host": [
+                "{{marketplace_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "liveness"
+              ]
+            },
+            "description": "Generated from marketplace-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "marketplaceserviceReadiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{marketplace_service_url}}/actuator/health/readiness",
+              "host": [
+                "{{marketplace_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": "Generated from marketplace-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "marketplaceservicePrometheus",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{marketplace_service_url}}/actuator/prometheus",
+              "host": [
+                "{{marketplace_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "prometheus"
+              ]
+            },
+            "description": "Generated from marketplace-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Notification Service Contract",
+      "item": [
+        {
+          "name": "listNotifications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{notification_service_url}}/api/v1/notifications",
+              "host": [
+                "{{notification_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ]
+            },
+            "description": "Generated from notification-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "markNotificationRead",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{notification_service_url}}/api/v1/notifications/{{id}}/read",
+              "host": [
+                "{{notification_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "{{id}}",
+                "read"
+              ]
+            },
+            "description": "Generated from notification-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "markAllNotificationsRead",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{notification_service_url}}/api/v1/notifications/read-all",
+              "host": [
+                "{{notification_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "read-all"
+              ]
+            },
+            "description": "Generated from notification-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getBroadcastPage",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{notification_service_url}}/api/v1/admin/broadcast",
+              "host": [
+                "{{notification_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "broadcast"
+              ]
+            },
+            "description": "Generated from notification-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "sendBroadcast",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{notification_service_url}}/api/v1/admin/broadcast",
+              "host": [
+                "{{notification_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "broadcast"
+              ]
+            },
+            "description": "Generated from notification-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getNotificationSettings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{notification_service_url}}/api/v1/admin/settings/notification",
+              "host": [
+                "{{notification_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "notification"
+              ]
+            },
+            "description": "Generated from notification-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "updateNotificationSettings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{notification_service_url}}/api/v1/admin/settings/notification",
+              "host": [
+                "{{notification_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "notification"
+              ]
+            },
+            "description": "Generated from notification-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "notificationserviceLiveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{notification_service_url}}/actuator/health/liveness",
+              "host": [
+                "{{notification_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "liveness"
+              ]
+            },
+            "description": "Generated from notification-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "notificationserviceReadiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{notification_service_url}}/actuator/health/readiness",
+              "host": [
+                "{{notification_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": "Generated from notification-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Order Service Compatibility Contract",
+      "item": [
+        {
+          "name": "orderLiveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{order_service_url}}/actuator/health/liveness",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "liveness"
+              ]
+            },
+            "description": "Generated from order-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "orderReadiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{order_service_url}}/actuator/health/readiness",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": "Generated from order-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "registerEvent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/events/{{eventId}}/registrations/register",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                "{{eventId}}",
+                "registrations",
+                "register"
+              ]
+            },
+            "description": "Generated from order-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "confirmRegistration",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/events/{{eventId}}/registrations/{{registrationId}}/confirm",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "events",
+                "{{eventId}}",
+                "registrations",
+                "{{registrationId}}",
+                "confirm"
+              ]
+            },
+            "description": "Generated from order-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "attendeeRegistrations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/attendee/registrations",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "attendee",
+                "registrations"
+              ]
+            },
+            "description": "Generated from order-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "eventRegistrations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/organizer/events/{{eventId}}/registrations",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "registrations"
+              ]
+            },
+            "description": "Generated from order-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "registrationDetail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/organizer/events/{{eventId}}/registrations/{{registrationId}}",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "registrations",
+                "{{registrationId}}"
+              ]
+            },
+            "description": "Generated from order-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "orderMetrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/organizer/events/{{eventId}}/order-metrics",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "order-metrics"
+              ]
+            },
+            "description": "Generated from order-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "orderReport",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/organizer/events/{{eventId}}/order-report",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "order-report"
+              ]
+            },
+            "description": "Generated from order-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Payment Service Contract",
+      "item": [
+        {
+          "name": "paymentserviceLiveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/actuator/health/liveness",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "liveness"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "paymentserviceReadiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/actuator/health/readiness",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "authorizePayment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/internal/payments/authorize",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "internal",
+                "payments",
+                "authorize"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "apikey",
+              "apikey": [
+                {
+                  "key": "key",
+                  "value": "X-Service-Token",
+                  "type": "string"
+                },
+                {
+                  "key": "value",
+                  "value": "{{service_token}}",
+                  "type": "string"
+                },
+                {
+                  "key": "in",
+                  "value": "header",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "capturePayment",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/internal/payments/{{registrationId}}/capture",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "internal",
+                "payments",
+                "{{registrationId}}",
+                "capture"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "apikey",
+              "apikey": [
+                {
+                  "key": "key",
+                  "value": "X-Service-Token",
+                  "type": "string"
+                },
+                {
+                  "key": "value",
+                  "value": "{{service_token}}",
+                  "type": "string"
+                },
+                {
+                  "key": "in",
+                  "value": "header",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "paymentMockUi",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/test/payment-mock-ui",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "test",
+                "payment-mock-ui"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getFinanceOverview",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/organizer/finance/overview",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "finance",
+                "overview"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getOrganizerTransactions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/organizer/finance/transactions",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "finance",
+                "transactions"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getOrganizerWithdrawals",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/organizer/finance/withdrawals",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "finance",
+                "withdrawals"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "createWithdrawal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/organizer/finance/withdrawals",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "finance",
+                "withdrawals"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getPaymentDashboardFinance",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/organizer/dashboard/finance",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "dashboard",
+                "finance"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getPaymentRevenueMetrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/organizer/dashboard/revenue",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "dashboard",
+                "revenue"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "exportFinancialReport",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/organizer/reports/financial",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "reports",
+                "financial"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getAdminFinanceOverview",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/admin/finance/overview",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "overview"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getAdminTransactions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/admin/finance/transactions",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "transactions"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getAdminWithdrawals",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/admin/finance/withdrawals",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "withdrawals"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "processWithdrawal",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/admin/finance/withdrawals/{{withdrawalId}}/process",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "withdrawals",
+                "{{withdrawalId}}",
+                "process"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "exportAdminFinanceReport",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/admin/finance/export",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "export"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getAdminDashboardFinance",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/admin/dashboard/finance",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "dashboard",
+                "finance"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getPaymentSettings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/admin/settings/payment",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "payment"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "updatePaymentSettings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{payment_service_url}}/api/v1/admin/settings/payment",
+              "host": [
+                "{{payment_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "payment"
+              ]
+            },
+            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Ticket Service Compatibility Contract",
+      "item": [
+        {
+          "name": "ticketLiveness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ticket_service_url}}/actuator/health/liveness",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "liveness"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "ticketReadiness",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ticket_service_url}}/actuator/health/readiness",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "actuator",
+                "health",
+                "readiness"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "listTicketTypes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-types",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-types"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "createTicketType",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-types",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-types"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "updateTicketType",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-types/{{id}}",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-types",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "deleteTicketType",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-types/{{id}}",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-types",
+                "{{id}}"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "checkInTicket",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/tickets/check-in",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "tickets",
+                "check-in"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "ticketReport",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-report",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-report"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "ticketOwnedMetrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/organizer/events/{{eventId}}/ticket-metrics",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "organizer",
+                "events",
+                "{{eventId}}",
+                "ticket-metrics"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "quoteTicketTypes",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/internal/ticket-types/quote",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "internal",
+                "ticket-types",
+                "quote"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "issueTickets",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/internal/tickets/issue",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "internal",
+                "tickets",
+                "issue"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "repairIssuedTickets",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/internal/tickets/repair-issue",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "internal",
+                "tickets",
+                "repair-issue"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getTicketFulfillmentState",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/internal/tickets/fulfillment-state",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "internal",
+                "tickets",
+                "fulfillment-state"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "confirmIssuedTickets",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/internal/tickets/{{registrationId}}/confirm",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "internal",
+                "tickets",
+                "{{registrationId}}",
+                "confirm"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getRegistrationTickets",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/internal/tickets",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "internal",
+                "tickets"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "ensureDefaultTicketType",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/internal/event-compatibility/events/{{eventId}}/ensure-default-ticket",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "internal",
+                "event-compatibility",
+                "events",
+                "{{eventId}}",
+                "ensure-default-ticket"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getCompatibleTicketTypes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{ticket_service_url}}/api/v1/internal/event-compatibility/events/{{eventId}}/ticket-types",
+              "host": [
+                "{{ticket_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "internal",
+                "event-compatibility",
+                "events",
+                "{{eventId}}",
+                "ticket-types"
+              ]
+            },
+            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "user-service.yaml",
+      "item": [
+        {
+          "name": "updateProfile",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{user_service_url}}/api/v1/users/profile",
+              "host": [
+                "{{user_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "profile"
+              ]
+            },
+            "description": "Generated from user-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getFeedback",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{user_service_url}}/api/v1/admin/feedback",
+              "host": [
+                "{{user_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "feedback"
+              ]
+            },
+            "description": "Generated from user-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "feedbackAction",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{user_service_url}}/api/v1/admin/feedback/action",
+              "host": [
+                "{{user_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "feedback",
+                "action"
+              ]
+            },
+            "description": "Generated from user-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "getBrandingSettings",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{user_service_url}}/api/v1/admin/settings/branding",
+              "host": [
+                "{{user_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "branding"
+              ]
+            },
+            "description": "Generated from user-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "updateBrandingSettings",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{user_service_url}}/api/v1/admin/settings/branding",
+              "host": [
+                "{{user_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "branding"
+              ]
+            },
+            "description": "Generated from user-service.yaml. Source of truth is the service controller and DTOs.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

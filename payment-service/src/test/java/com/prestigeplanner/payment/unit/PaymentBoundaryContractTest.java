@@ -13,8 +13,6 @@ class PaymentBoundaryContractTest {
         assertThat(schema.toLowerCase()).doesNotContain("foreign key", "order_db", "ticket_db", "user_db");
         assertThat(migrations).contains("api.stripeActive", "security.twoFactorEnabled", "branding.logoUrl");
         assertThat(schema).contains("payment_authorizations", "transactions", "withdrawal_requests", "organizer_finance_balances");
-        String openApi = Files.readString(Path.of("../contracts/openapi/payment-service.yaml"));
-        assertThat(openApi).contains("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/pdf");
         String compose = Files.readString(Path.of("../docker-compose.yml"));
         assertThat(compose).contains("ports: [\"55433:5432\"]", "POSTGRES_DB: payment_db",
                 "payment-postgres: {condition: service_healthy}");

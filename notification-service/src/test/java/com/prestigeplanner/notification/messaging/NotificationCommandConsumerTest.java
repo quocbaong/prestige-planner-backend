@@ -1,5 +1,6 @@
 package com.prestigeplanner.notification.messaging;
 
+import com.prestigeplanner.notification.kafka.consumer.NotificationCommandConsumer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.notification.service.NotificationEventService;
 import org.junit.jupiter.api.Test;

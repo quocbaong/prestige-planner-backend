@@ -25,7 +25,7 @@ class PaymentJpaPersistenceContractTest {
             assertThat(source).contains("JpaRepository");
             assertThat(source).doesNotContain("JdbcTemplate", "NamedParameterJdbcTemplate", "EntityManager");
         }
-        String publisher = Files.readString(main.resolve("outbox/PaymentOutboxPublisher.java"));
+        String publisher = Files.readString(main.resolve("kafka/producer/PaymentOutboxPublisher.java"));
         assertThat(publisher).doesNotContain("JdbcTemplate", "NamedParameterJdbcTemplate", "EntityManager")
                 .contains("PaymentOutboxClaimService", "markPublished", "markFailed");
     }
