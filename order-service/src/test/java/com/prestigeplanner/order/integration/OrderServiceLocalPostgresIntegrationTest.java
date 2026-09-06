@@ -44,6 +44,26 @@ class OrderServiceLocalPostgresIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired RegistrationRepository store;
+    @org.springframework.boot.test.mock.mockito.MockBean
+    org.springframework.kafka.core.KafkaTemplate<String, String> kafkaTemplate;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @Test
+    void checkoutIdentitySurvivesDownstreamTransactionRollback() {
+        UUID event = UUID.randomUUID(), attendee = UUID.randomUUID(), type = UUID.randomUUID();
+        String key = UUID.randomUUID().toString();
+        var request = new RegisterEventRequest(List.of(new TicketSelectionRequest(type, 1)), null, null);
+        UUID id = new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status -> {
+            UUID created = store.insertWithIdempotency(event, attendee, "Holder", "holder@example.test", request,
+                    BigDecimal.TEN, null, key, "a".repeat(64));
+            status.setRollbackOnly(); // e.g. Ticket or Payment HTTP failure after order creation
+            return created;
+        });
+        assertThat(store.registration(id).get("status")).isEqualTo("PENDING");
+        assertThat(store.items(id)).containsExactly(new TicketSelectionRequest(type, 1));
+        assertThat(store.idempotency(attendee, key)).isPresent();
+        assertThat(store.idempotency(attendee, key).orElseThrow().get("registration_id")).isEqualTo(id);
+    }
 
     @Test
     void repositoryRoundTripAgainstPostgres() {
@@ -61,6 +81,41 @@ class OrderServiceLocalPostgresIntegrationTest {
                         jdbc.queryForObject(
                                 "select event_id from registrations where id = ?", UUID.class, id))
                 .isEqualTo(eventId);
+    }
+
+    @Test
+    void confirmationRefreshesAnAlreadyLoadedOrderWithinTheSameTransaction() {
+        assertStatusTransitionIsVisible(true);
+    }
+
+    @Test
+    void cancellationRefreshesAnAlreadyLoadedOrderWithinTheSameTransaction() {
+        assertStatusTransitionIsVisible(false);
+    }
+
+    private void assertStatusTransitionIsVisible(boolean confirm) {
+        new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .executeWithoutResult(transaction -> {
+                    try {
+                        var request = new RegisterEventRequest(
+                                List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, null);
+                        UUID id = store.insert(UUID.randomUUID(), UUID.randomUUID(), request,
+                                BigDecimal.TEN, "PENDING");
+                        // Reproduce checkout: load PENDING into the first-level cache before updating.
+                        assertThat(store.registration(id).get("status")).isEqualTo("PENDING");
+                        // Clearing the cache must not discard other unflushed changes.
+                        store.findById(id).orElseThrow().setNotes("preserve pending changes");
+
+                        assertThat(confirm ? store.confirm(id) : store.cancel(id)).isEqualTo(1);
+                        var updated = store.registration(id);
+                        assertThat(updated.get("status")).isEqualTo(confirm ? "CONFIRMED" : "CANCELLED");
+                        assertThat(updated.get(confirm ? "confirmed_at" : "cancelled_at")).isNotNull();
+                        assertThat(updated.get("notes")).isEqualTo("preserve pending changes");
+                        assertThat(confirm ? store.confirm(id) : store.cancel(id)).isZero();
+                    } finally {
+                        transaction.setRollbackOnly();
+                    }
+                });
     }
 
     private static String required(String name) {

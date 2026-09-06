@@ -38,7 +38,7 @@ class TicketServiceCatalogClient implements TicketCatalogPort {
     @Override
     public TicketCatalogSnapshot ensureDefaultTicket(UUID eventId, UUID organizerId) {
         try {
-            TicketCatalogSnapshot snapshot =
+            TicketCatalogSnapshot[] snapshots =
                     client.post()
                             .uri(
                                     "/api/v1/internal/event-compatibility/events/{eventId}/ensure-default-ticket",
@@ -49,12 +49,12 @@ class TicketServiceCatalogClient implements TicketCatalogPort {
                                     "Idempotency-Key",
                                     "event-publish:" + eventId + ":default-ticket")
                             .retrieve()
-                            .body(TicketCatalogSnapshot.class);
-            if (snapshot == null)
+                            .body(TicketCatalogSnapshot[].class);
+            if (snapshots == null || snapshots.length == 0)
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
                         "Ticket compatibility command returned no snapshot");
-            return snapshot;
+            return snapshots[0];
         } catch (RestClientResponseException ex) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,

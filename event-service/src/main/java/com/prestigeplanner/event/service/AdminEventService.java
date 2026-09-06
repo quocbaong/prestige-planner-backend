@@ -9,6 +9,8 @@ public interface AdminEventService {
 
     void approve(UUID id);
 
+    void reject(UUID id);
+
     void suspend(UUID id);
 
     void bulk(List<UUID> ids, boolean approve);

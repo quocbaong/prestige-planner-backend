@@ -45,6 +45,11 @@ public class RegistrationServiceImpl implements RegistrationService {
     }
 
     @Override
+    public RegistrationDetailResponse cancel(UUID eventId, UUID registrationId, UUID attendeeId) {
+        return application.cancel(eventId, registrationId, attendeeId);
+    }
+
+    @Override
     public List<RegistrationDetailResponse> mine(UUID attendeeId) {
         return application.mine(attendeeId);
     }

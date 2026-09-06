@@ -168,6 +168,11 @@ prestigeplanner:
         target: ${EVENT_SERVICE_URL:http://localhost:8083}
         enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
         order: 10
+      - id: event-service-organizer-event-media
+        path: /api/v1/organizer/event-media
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
       - id: event-service-organizer-event
         path: /api/v1/organizer/events/*
         target: ${EVENT_SERVICE_URL:http://localhost:8083}

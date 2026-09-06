@@ -58,4 +58,59 @@ public class RegistrationDetailResponse {
     private List<OrderTicketItemResponse> tickets;
 
     private String paymentUrl;
+
+    /** Public event identifier used by GET /events/{slug}. */
+    private String eventSlug;
+
+    /**
+     * Keeps source compatibility for callers that construct the response before eventSlug was added.
+     */
+    public RegistrationDetailResponse(
+            UUID id,
+            UUID eventId,
+            String eventTitle,
+            Instant eventStartDate,
+            Instant eventEndDate,
+            String eventVenue,
+            String eventCategory,
+            String eventBannerUrl,
+            UUID attendeeId,
+            String attendeeName,
+            String attendeeEmail,
+            String status,
+            BigDecimal totalAmount,
+            BigDecimal discountAmount,
+            BigDecimal finalAmount,
+            String couponCode,
+            String notes,
+            Instant confirmedAt,
+            Instant cancelledAt,
+            Instant createdAt,
+            List<OrderTicketItemResponse> tickets,
+            String paymentUrl) {
+        this(
+                id,
+                eventId,
+                eventTitle,
+                eventStartDate,
+                eventEndDate,
+                eventVenue,
+                eventCategory,
+                eventBannerUrl,
+                attendeeId,
+                attendeeName,
+                attendeeEmail,
+                status,
+                totalAmount,
+                discountAmount,
+                finalAmount,
+                couponCode,
+                notes,
+                confirmedAt,
+                cancelledAt,
+                createdAt,
+                tickets,
+                paymentUrl,
+                null);
+    }
 }

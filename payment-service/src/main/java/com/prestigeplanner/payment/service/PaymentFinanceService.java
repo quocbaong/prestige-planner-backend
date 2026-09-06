@@ -69,10 +69,25 @@ public class PaymentFinanceService {
     @Transactional
     public PaymentAuthorizationResponse authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                                   BigDecimal amount, String description, String provider) {
+        transactions.findByRegistrationId(registrationId).ifPresent(existing -> {
+            if (existing.getAmount().compareTo(amount) != 0
+                    || !java.util.Objects.equals(existing.getUserId(), userId)
+                    || !java.util.Objects.equals(existing.getEventId(), eventId)
+                    || !java.util.Objects.equals(existing.getOrganizerId(), organizerId))
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT, "Payment authorization payload mismatch");
+        });
         PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId, organizerId, amount, description);
         authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
                 provider == null ? "MOCK" : provider, result.status(), result.paymentUrl(), result.message());
         if (userId != null) {
+            if (organizerId != null) {
+                balances.initializeForFirstSale(organizerId);
+                if (!balances.existsById(organizerId))
+                    throw new org.springframework.web.server.ResponseStatusException(
+                            org.springframework.http.HttpStatus.CONFLICT,
+                            "Organizer balance is missing; reconciliation is required");
+            }
             transactions.savePending(UUID.randomUUID(), userId, organizerId, eventId, registrationId, amount, description);
         }
         return new PaymentAuthorizationResponse(result.paymentId(), result.status(), result.paymentUrl(), result.message());
@@ -81,6 +96,9 @@ public class PaymentFinanceService {
     @Transactional
     public void capture(UUID registrationId) {
         PendingTransaction pending = transactions.findPending(registrationId);
+        if (pending == null && !transactions.existsByRegistrationIdAndStatusAndType(registrationId, "SUCCESS", "TICKET_SALE"))
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Payment has not been authorized");
         if (transactions.capture(registrationId) == 1 && pending != null && pending.organizerId() != null) {
             balances.increment(pending.organizerId(), pending.amount());
         }

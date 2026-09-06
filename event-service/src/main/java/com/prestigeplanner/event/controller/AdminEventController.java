@@ -26,6 +26,12 @@ public class AdminEventController {
         return ResponseEntity.ok().build();
     }
 
+    @PostMapping("/api/v1/admin/events/{id}/reject")
+    ResponseEntity<Void> reject(@PathVariable UUID id) {
+        events.reject(id);
+        return ResponseEntity.ok().build();
+    }
+
     @PostMapping("/api/v1/admin/events/{id}/suspend")
     ResponseEntity<Void> suspend(@PathVariable UUID id) {
         events.suspend(id);

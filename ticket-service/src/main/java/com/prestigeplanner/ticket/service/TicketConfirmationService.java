@@ -24,6 +24,11 @@ public final class TicketConfirmationService {
     }
 
     List<TicketItemResponse> confirm(UUID registrationId) {
+        prepare(registrationId, null);
+        return store.activate(registrationId);
+    }
+
+    public List<TicketItemResponse> prepare(UUID registrationId, Integer maxAttendees) {
         List<PendingQrTicketResponse> pending = store.pendingQrTickets(registrationId);
         if (pending.isEmpty()) {
             return store.tickets(registrationId);
@@ -33,14 +38,6 @@ public final class TicketConfirmationService {
                 pending.stream()
                         .map(
                                 ticket -> {
-                                    String content =
-                                            "ticket://event/"
-                                                    + ticket.getEventId()
-                                                    + "/ticket/"
-                                                    + ticket.getTicketCode();
-                                    String imageUrl =
-                                            qrImages.generateAndStore(
-                                                    ticket.getTicketId(), content);
                                     String token =
                                             "QR-"
                                                     + ticket.getTicketId()
@@ -48,11 +45,12 @@ public final class TicketConfirmationService {
                                                             .substring(0, 8)
                                                     + "-"
                                                     + UUID.randomUUID().toString().substring(0, 8);
+                                    String imageUrl = qrImages.generateAndStore(ticket.getTicketId(), token);
                                     return new StaticQrArtifactResponse(
                                             ticket.getTicketId(), token, imageUrl);
                                 })
                         .toList();
 
-        return store.persistConfirmation(registrationId, artifacts);
+        return store.prepareConfirmation(registrationId, artifacts, maxAttendees);
     }
 }

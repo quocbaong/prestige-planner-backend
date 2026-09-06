@@ -33,8 +33,6 @@ public interface RegistrationRepositoryCustom {
 
     Map<String, Object> registration(UUID id);
 
-    Map<String, Object> registration(UUID eventId, UUID attendeeId);
-
     List<Map<String, Object>> byAttendee(UUID id);
 
     List<Map<String, Object>> byEvent(UUID id);
@@ -48,6 +46,8 @@ public interface RegistrationRepositoryCustom {
     List<TicketSelectionRequest> items(UUID registrationId);
 
     int confirm(UUID id);
+
+    int cancel(UUID id);
 
     void outbox(
             UUID eventId,

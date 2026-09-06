@@ -13,6 +13,13 @@ import java.util.UUID;
 
 @Repository
 public interface QrCodeRepository extends JpaRepository<QrCode, UUID> {
+    boolean existsByTicketId(UUID ticketId);
+
+    @Modifying
+    @Transactional
+    @Query("delete from QrCode q where q.ticketId = :ticketId")
+    int deleteByTicketId(@Param("ticketId") UUID ticketId);
+
     @Modifying
     @Transactional
     @Query(value = """

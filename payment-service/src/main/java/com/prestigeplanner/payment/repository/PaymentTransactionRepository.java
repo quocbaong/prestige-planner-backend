@@ -19,12 +19,14 @@ import java.util.UUID;
 @Repository
 @ConditionalOnProperty(name = "prestigeplanner.payment.persistence-enabled", havingValue = "true")
 public interface PaymentTransactionRepository extends JpaRepository<PaymentTransaction, UUID> {
+    boolean existsByRegistrationIdAndStatusAndType(UUID registrationId, String status, String type);
+    java.util.Optional<PaymentTransaction> findByRegistrationId(UUID registrationId);
     @Modifying
     @Transactional
     @Query(value = """
             INSERT INTO transactions(id,user_id,organizer_id,event_id,registration_id,type,status,amount,description)
             VALUES (:id,:userId,:organizerId,:eventId,:registrationId,'TICKET_SALE','PENDING',:amount,:description)
-            ON CONFLICT (registration_id) DO UPDATE SET amount=excluded.amount,description=excluded.description,updated_at=now()
+            ON CONFLICT (registration_id) DO NOTHING
             """, nativeQuery = true)
     int savePending(@Param("id") UUID id, @Param("userId") UUID userId, @Param("organizerId") UUID organizerId,
                     @Param("eventId") UUID eventId, @Param("registrationId") UUID registrationId,

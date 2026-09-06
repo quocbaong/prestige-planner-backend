@@ -21,6 +21,33 @@ public class TicketInternalController {
     private final TicketQueryService queries;
     private final TicketIssuanceService issuance;
     private final ServiceCredentialValidator credentials;
+    private final com.prestigeplanner.ticket.service.TicketConfirmationService confirmation;
+    private final com.prestigeplanner.ticket.repository.TicketRepository store;
+
+    @PostMapping("/api/v1/internal/tickets/{registrationId}/prepare")
+    public List<TicketItemResponse> prepare(
+            @RequestHeader(value = "X-Service-Token", required = false) String token,
+            @PathVariable UUID registrationId,
+            @RequestParam(required = false) Integer maxAttendees) {
+        credentials.validate(token);
+        return confirmation.prepare(registrationId, maxAttendees);
+    }
+
+    @PostMapping("/api/v1/internal/tickets/{registrationId}/activate")
+    public List<TicketItemResponse> activate(
+            @RequestHeader(value = "X-Service-Token", required = false) String token,
+            @PathVariable UUID registrationId) {
+        credentials.validate(token);
+        return store.activate(registrationId);
+    }
+
+    @PostMapping("/api/v1/internal/tickets/{registrationId}/release")
+    public List<TicketItemResponse> release(
+            @RequestHeader(value = "X-Service-Token", required = false) String token,
+            @PathVariable UUID registrationId) {
+        credentials.validate(token);
+        return store.release(registrationId);
+    }
 
     @PostMapping("/api/v1/internal/ticket-types/quote")
     public TicketQuoteResponse quote(

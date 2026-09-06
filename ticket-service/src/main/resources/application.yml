@@ -36,7 +36,7 @@ prestigeplanner:
     event-service-url: ${EVENT_SERVICE_URL:http://localhost:8083}
     event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-event-token}
     qr:
-      provider: ${TICKET_QR_PROVIDER:cloudinary}
+      provider: ${TICKET_QR_PROVIDER:local}
     storage:
       cloud-name: ${TICKET_STORAGE_CLOUD_NAME:}
       api-key: ${TICKET_STORAGE_API_KEY:}

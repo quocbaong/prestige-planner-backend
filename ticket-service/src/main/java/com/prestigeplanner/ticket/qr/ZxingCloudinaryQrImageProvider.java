@@ -46,7 +46,7 @@ public final class ZxingCloudinaryQrImageProvider implements StaticQrImageProvid
         }
     }
 
-    byte[] generatePng(String content) throws WriterException, IOException {
+    static byte[] generatePng(String content) throws WriterException, IOException {
         BitMatrix matrix =
                 new QRCodeWriter()
                         .encode(

@@ -19,6 +19,8 @@ public class EventSnapshotResponse {
 
     private String title;
 
+    private String slug;
+
     private String status;
 
     private String address;
@@ -34,4 +36,8 @@ public class EventSnapshotResponse {
     private String category;
 
     private String bannerUrl;
+
+    private Instant registrationDeadline;
+
+    private Integer maxAttendees;
 }

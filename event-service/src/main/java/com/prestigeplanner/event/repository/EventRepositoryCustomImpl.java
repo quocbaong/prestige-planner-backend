@@ -70,6 +70,7 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
                         filter == null ? null : filter.getCity(),
                         filter == null ? null : filter.getStartDateFrom(),
                         filter == null ? null : filter.getStartDateTo(),
+                        filter == null ? null : filter.getEndDateFrom(),
                         filter == null ? null : filter.getIsFeatured())
                 .stream()
                 .map(this::eventMap)
@@ -441,7 +442,8 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
 
     @Override
     public List<Map<String, Object>> adminEvents(String status) {
-        return events.searchEvents(null, null, null, status, null, null, null, null).stream()
+        return events.searchEvents(null, null, null, status, null, null, null, null, null).stream()
+                .filter(event -> event.getStatus() != EventStatus.DRAFT || event.isPendingApproval())
                 .map(this::eventMap).toList();
     }
 

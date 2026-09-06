@@ -5,7 +5,7 @@ spring:
 prestigeplanner:
   ticket:
     qr:
-      provider: ${TICKET_QR_PROVIDER:cloudinary}
+      provider: ${TICKET_QR_PROVIDER:local}
     storage:
       cloud-name: ${TICKET_STORAGE_CLOUD_NAME:}
       api-key: ${TICKET_STORAGE_API_KEY:}

@@ -7,12 +7,10 @@ import com.prestigeplanner.order.entity.OutboxEvent;
 import com.prestigeplanner.order.entity.OrderIdempotency;
 import com.prestigeplanner.order.entity.Registration;
 import com.prestigeplanner.order.entity.RegistrationItem;
-import com.prestigeplanner.order.exception.DuplicateRegistrationException;
 import com.prestigeplanner.order.exception.IdempotencyClaimLostException;
 import com.prestigeplanner.order.validation.CanonicalTicketLines;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +51,7 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
     }
 
     @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public UUID insert(
             UUID eventId,
             UUID attendeeId,
@@ -66,6 +65,7 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
     }
 
     @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public UUID insertWithIdempotency(
             UUID eventId,
             UUID attendeeId,
@@ -109,13 +109,7 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
                 .createdAt(now)
                 .updatedAt(now)
                 .build();
-        try {
-            registrations.saveAndFlush(registration);
-        } catch (DataIntegrityViolationException e) {
-            if (isConstraint(e, "uq_registration_event_attendee"))
-                throw new DuplicateRegistrationException(e);
-            throw e;
-        }
+        registrations.saveAndFlush(registration);
         Map<UUID, BigDecimal> prices = quote == null || quote.getTickets() == null
                 ? Map.of()
                 : quote.getTickets().stream().collect(Collectors.toMap(
@@ -140,12 +134,6 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
     public Map<String, Object> registration(UUID id) {
         return registrations.findById(id).map(this::registrationMap)
                 .orElseThrow(() -> new EmptyResultDataAccessException(1));
-    }
-
-    @Override
-    public Map<String, Object> registration(UUID eventId, UUID attendeeId) {
-        return registrations.findByEventIdAndAttendeeId(eventId, attendeeId)
-                .map(this::registrationMap).orElse(null);
     }
 
     @Override
@@ -191,6 +179,11 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
     @Override
     public int confirm(UUID id) {
         return registrations.confirm(id, Instant.now());
+    }
+
+    @Override
+    public int cancel(UUID id) {
+        return registrations.cancel(id, Instant.now());
     }
 
     @Override
@@ -294,19 +287,6 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
         values.put("created_at", i.getCreatedAt());
         values.put("updated_at", i.getUpdatedAt());
         return values;
-    }
-
-    private static boolean isConstraint(DataIntegrityViolationException e, String expected) {
-        Throwable x = e.getMostSpecificCause();
-        try {
-            Object server = x.getClass().getMethod("getServerErrorMessage").invoke(x);
-            if (server != null) {
-                Object constraint = server.getClass().getMethod("getConstraint").invoke(server);
-                if (expected.equals(String.valueOf(constraint))) return true;
-            }
-        } catch (Exception ignored) {
-        }
-        return String.valueOf(x.getMessage()).contains(expected);
     }
 
     private static UUID uuid(Object value) {

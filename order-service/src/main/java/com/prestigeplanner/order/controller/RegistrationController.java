@@ -52,6 +52,14 @@ public class RegistrationController {
         return service.confirm(eventId, registrationId, Identity.user(authentication));
     }
 
+    @PostMapping("/api/v1/events/{eventId}/registrations/{registrationId}/cancel")
+    public RegistrationDetailResponse cancel(
+            @PathVariable UUID eventId,
+            @PathVariable UUID registrationId,
+            Authentication authentication) {
+        return service.cancel(eventId, registrationId, Identity.user(authentication));
+    }
+
     @GetMapping("/api/v1/attendee/registrations")
     public List<RegistrationDetailResponse> mine(Authentication authentication) {
         return service.mine(Identity.user(authentication));
