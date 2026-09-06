@@ -39,6 +39,16 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
     List<Ticket> findPendingQrForUpdate(@Param("registrationId") UUID registrationId);
 
     @Query(value = """
+            select t.*
+              from tickets t
+             where t.registration_id = :registrationId
+               and t.status in ('PENDING', 'ACTIVE')
+             order by t.ticket_type_id, t.created_at
+             for update
+            """, nativeQuery = true)
+    List<Ticket> findReleasableForUpdate(@Param("registrationId") UUID registrationId);
+
+    @Query(value = """
             select t.id as "id", t.event_id as "eventId", t.ticket_code as "ticketCode",
                    tt.name as "ticketTypeName", tt.price as "ticketPrice", t.status as "status",
                    q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt"

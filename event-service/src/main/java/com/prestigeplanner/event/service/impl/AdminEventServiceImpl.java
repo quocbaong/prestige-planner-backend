@@ -25,6 +25,11 @@ public class AdminEventServiceImpl implements AdminEventService {
     }
 
     @Override
+    public void reject(UUID id) {
+        events.adminReject(id);
+    }
+
+    @Override
     public void suspend(UUID id) {
         events.adminSuspend(id);
     }

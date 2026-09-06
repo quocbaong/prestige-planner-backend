@@ -20,5 +20,7 @@ public interface RegistrationService {
 
     RegistrationDetailResponse confirm(UUID eventId, UUID registrationId, UUID attendeeId);
 
+    RegistrationDetailResponse cancel(UUID eventId, UUID registrationId, UUID attendeeId);
+
     List<RegistrationDetailResponse> mine(UUID attendeeId);
 }

@@ -39,3 +39,5 @@ prestigeplanner:
     events-topic: ${ORDER_EVENTS_TOPIC:prestige-planner.order.events.v1}
     notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
     outbox-publisher-delay-ms: ${ORDER_OUTBOX_PUBLISHER_DELAY_MS:1000}
+    pending-registration-ttl-minutes: ${ORDER_PENDING_REGISTRATION_TTL_MINUTES:30}
+    pending-cleanup-delay-ms: ${ORDER_PENDING_CLEANUP_DELAY_MS:60000}

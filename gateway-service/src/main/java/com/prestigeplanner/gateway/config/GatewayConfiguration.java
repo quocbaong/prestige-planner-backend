@@ -47,7 +47,7 @@ public class GatewayConfiguration {
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of(
                 HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, HttpHeaders.ACCEPT,
-                CorrelationIdFilter.HEADER, "ngrok-skip-browser-warning"));
+                CorrelationIdFilter.HEADER, "Idempotency-Key", "ngrok-skip-browser-warning"));
         configuration.setExposedHeaders(List.of(CorrelationIdFilter.HEADER));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);

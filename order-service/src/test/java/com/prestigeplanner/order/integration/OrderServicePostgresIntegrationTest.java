@@ -1,14 +1,12 @@
 package com.prestigeplanner.order.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.prestigeplanner.order.OrderServiceApplication;
 import com.prestigeplanner.order.config.*;
 import com.prestigeplanner.order.dto.request.*;
 import com.prestigeplanner.order.dto.response.*;
 import com.prestigeplanner.order.repository.RegistrationRepository;
-import com.prestigeplanner.order.exception.DuplicateRegistrationException;
 import com.prestigeplanner.order.outbox.OrderOutboxClaimService;
 import com.prestigeplanner.order.repository.OutboxEventRepository;
 import com.prestigeplanner.order.service.*;
@@ -79,7 +77,7 @@ class OrderServicePostgresIntegrationTest {
                         order by table_name
                         """,
                         String.class);
-        assertThat(history).isEqualTo(6);
+        assertThat(history).isEqualTo(7);
         assertThat(tables)
                 .containsExactly(
                         "inbox_event",
@@ -96,6 +94,16 @@ class OrderServicePostgresIntegrationTest {
                                 """,
                                 Integer.class))
                 .isEqualTo(2);
+        assertThat(
+                        jdbc.queryForObject(
+                                """
+                                select count(*) from information_schema.table_constraints
+                                where table_schema = 'public'
+                                  and table_name = 'registrations'
+                                  and constraint_name = 'uq_registration_event_attendee'
+                                """,
+                                Integer.class))
+                .isZero();
     }
 
     @Test
@@ -165,16 +173,18 @@ class OrderServicePostgresIntegrationTest {
         OrderMetricsResponse pending = store.metrics(eventId);
         assertThat(pending.getRegistrationCount()).isEqualTo(1);
         assertThat(pending.getPendingCount()).isEqualTo(1);
-        assertThat(pending.getTicketQuantity()).isEqualTo(2);
+        assertThat(pending.getTicketQuantity()).isZero();
         assertThat(pending.getCompletedAmount()).isEqualByComparingTo("0.00");
         assertThat(store.reportRegistrations(eventId)).hasSize(1);
-        assertThat(store.reportItems(eventId).get(0).getUnitPrice()).isEqualByComparingTo("25.00");
+        assertThat(store.reportItems(eventId)).isEmpty();
 
         store.confirm(registrationId);
         OrderMetricsResponse confirmed = store.metrics(eventId);
         assertThat(confirmed.getConfirmedCount()).isEqualTo(1);
+        assertThat(confirmed.getTicketQuantity()).isEqualTo(2);
         assertThat(confirmed.getCompletedAmount()).isEqualByComparingTo("50.00");
         assertThat(confirmed.getAverageOrderValue()).isEqualByComparingTo("50.00");
+        assertThat(store.reportItems(eventId).get(0).getUnitPrice()).isEqualByComparingTo("25.00");
     }
 
     @Test
@@ -213,17 +223,38 @@ class OrderServicePostgresIntegrationTest {
     }
 
     @Test
-    void failedRegistrationRollsBackTheIdempotencyClaim() {
+    void sameAttendeeCanCreateMultipleRegistrationsForOneEvent() {
         UUID eventId = UUID.randomUUID();
         UUID attendeeId = UUID.randomUUID();
         RegisterEventRequest request = new RegisterEventRequest(
-                List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, "rollback");
-        store.insert(eventId, attendeeId, request, new BigDecimal("10.00"), "PENDING");
+                List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, "multiple-orders");
+        UUID firstRegistrationId =
+                store.insert(eventId, attendeeId, request, new BigDecimal("10.00"), "PENDING");
 
-        assertThatThrownBy(() -> store.insertWithIdempotency(
-                eventId, attendeeId, "Alice", "alice@example.com", request,
-                new BigDecimal("10.00"), null, "rollback-key", "rollback-hash"))
-                .isInstanceOf(DuplicateRegistrationException.class);
-        assertThat(store.idempotency(attendeeId, "rollback-key")).isEmpty();
+        UUID secondRegistrationId =
+                store.insertWithIdempotency(
+                        eventId,
+                        attendeeId,
+                        "Alice",
+                        "alice@example.com",
+                        request,
+                        new BigDecimal("10.00"),
+                        null,
+                        "multiple-orders-key",
+                        "multiple-orders-hash");
+
+        assertThat(secondRegistrationId).isNotEqualTo(firstRegistrationId);
+        assertThat(
+                        jdbc.queryForObject(
+                                "select count(*) from registrations where event_id = ? and attendee_id = ?",
+                                Integer.class,
+                                eventId,
+                                attendeeId))
+                .isEqualTo(2);
+        assertThat(
+                        store.idempotency(attendeeId, "multiple-orders-key")
+                                .orElseThrow()
+                                .get("registration_id"))
+                .isEqualTo(secondRegistrationId);
     }
 }

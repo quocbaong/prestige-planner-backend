@@ -31,6 +31,15 @@ public interface TicketRepositoryCustom {
     @Transactional
     List<TicketItemResponse> persistConfirmation(UUID id, List<StaticQrArtifactResponse> artifacts);
 
+    @Transactional
+    List<TicketItemResponse> prepareConfirmation(UUID id, List<StaticQrArtifactResponse> artifacts, Integer maxAttendees);
+
+    @Transactional
+    List<TicketItemResponse> activate(UUID id);
+
+    @Transactional
+    List<TicketItemResponse> release(UUID id);
+
     List<TicketItemResponse> tickets(UUID id);
 
     FulfillmentStateResponse fulfillment(FulfillmentStateRequest r);

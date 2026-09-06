@@ -11,22 +11,27 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 @Repository
 public interface RegistrationRepository
         extends JpaRepository<Registration, UUID>, RegistrationRepositoryCustom {
-    Optional<Registration> findByEventIdAndAttendeeId(UUID eventId, UUID attendeeId);
-
     List<Registration> findByAttendeeIdOrderByCreatedAtDesc(UUID attendeeId);
 
     List<Registration> findByEventIdOrderByCreatedAtDesc(UUID eventId);
 
-    @Modifying
+    List<Registration> findByStatusAndCreatedAtBefore(String status, Instant createdAt);
+
+    // Bulk updates bypass managed entities; subsequent fulfillment reads must see the new status.
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Transactional
     @Query("update Registration r set r.status = 'CONFIRMED', r.confirmedAt = :confirmedAt, r.updatedAt = :confirmedAt where r.id = :id and r.status = 'PENDING'")
     int confirm(@Param("id") UUID id, @Param("confirmedAt") Instant confirmedAt);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query("update Registration r set r.status = 'CANCELLED', r.cancelledAt = :cancelledAt, r.updatedAt = :cancelledAt where r.id = :id and r.status = 'PENDING'")
+    int cancel(@Param("id") UUID id, @Param("cancelledAt") Instant cancelledAt);
 
     @Query(value = """
             select
@@ -37,7 +42,11 @@ public interface RegistrationRepository
               count(*) filter (where r.status = 'CANCELLED') as "cancelledCount",
               count(*) filter (where r.status = 'REFUNDED') as "refundedCount",
               coalesce(sum(r.final_amount) filter (where r.status = 'CONFIRMED'), 0) as "completedAmount",
-              coalesce((select sum(i.quantity) from registration_items i join registrations r2 on r2.id = i.registration_id where r2.event_id = :eventId), 0) as "ticketQuantity"
+              coalesce((select sum(i.quantity)
+                          from registration_items i
+                          join registrations r2 on r2.id = i.registration_id
+                         where r2.event_id = :eventId
+                           and r2.status = 'CONFIRMED'), 0) as "ticketQuantity"
             from registrations r
            where r.event_id = :eventId
             """, nativeQuery = true)
@@ -51,6 +60,7 @@ public interface RegistrationRepository
               from registration_items i
               join registrations r on r.id = i.registration_id
              where r.event_id = :eventId
+               and r.status = 'CONFIRMED'
              group by i.ticket_type_id
              order by i.ticket_type_id
             """, nativeQuery = true)

@@ -106,7 +106,8 @@ class OrderHttpContractTest {
                         now,
                         List.of(item),
                         "http://localhost:8080/api/v1/test/payment-mock-ui?regId="
-                                + registrationId);
+                                + registrationId,
+                        "launch-event");
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new RegistrationController(new RegistrationServiceImpl(service)),
@@ -129,6 +130,7 @@ class OrderHttpContractTest {
                         any(RegisterEventRequest.class)))
                 .thenReturn(detail);
         when(service.confirm(eventId, registrationId, attendeeId)).thenReturn(detail);
+        when(service.cancel(eventId, registrationId, attendeeId)).thenReturn(detail);
         String body =
                 """
                 {"tickets":[{"ticketTypeId":"%s","quantity":1}],
@@ -147,6 +149,7 @@ class OrderHttpContractTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").value(registrationId.toString()))
                 .andExpect(jsonPath("$.eventId").value(eventId.toString()))
+                .andExpect(jsonPath("$.eventSlug").value("launch-event"))
                 .andExpect(jsonPath("$.attendeeId").value(attendeeId.toString()))
                 .andExpect(jsonPath("$.attendeeName").value("Alice"))
                 .andExpect(jsonPath("$.attendeeEmail").value("alice@example.com"))
@@ -173,6 +176,15 @@ class OrderHttpContractTest {
                         jsonPath("$.tickets[0].qrImageUrl")
                                 .value(
                                         "https://res.cloudinary.com/test/image/upload/eventhub/qrcodes/static.png"));
+
+        mvc.perform(
+                        post(
+                                        "/api/v1/events/{eventId}/registrations/{registrationId}/cancel",
+                                        eventId,
+                                        registrationId)
+                                .principal(attendee))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(registrationId.toString()));
     }
 
     @Test

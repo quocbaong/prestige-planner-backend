@@ -2,7 +2,6 @@ package com.prestigeplanner.order.service;
 
 import com.prestigeplanner.order.dto.request.*;
 import com.prestigeplanner.order.dto.response.*;
-import com.prestigeplanner.order.exception.DuplicateRegistrationException;
 import com.prestigeplanner.order.kafka.event.RegistrationConfirmedEvent;
 import com.prestigeplanner.order.repository.RegistrationRepository;
 import com.prestigeplanner.order.validation.CanonicalTicketLines;
@@ -81,6 +80,8 @@ public class OrderApplicationService {
             String email,
             String idempotencyKey,
             RegisterEventRequest request) {
+        if (request.getCouponCode() != null && !request.getCouponCode().isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Coupon codes are not supported yet");
         String hash = requestHash(attendeeId, eventId, request);
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             Optional<Map<String, Object>> idem = store.idempotency(attendeeId, idempotencyKey);
@@ -95,14 +96,8 @@ public class OrderApplicationService {
                         email,
                         request,
                         claim.get("registration_id"),
-                        idempotencyKey,
-                        false);
+                        idempotencyKey);
             }
-        } else {
-            Map<String, Object> existing = store.registration(eventId, attendeeId);
-            if (existing != null)
-                return resolveExisting(
-                        eventId, attendeeId, name, email, request, existing.get("id"), null, true);
         }
         EventSnapshotResponse e = registrationSnapshot(eventId);
         TicketQuoteResponse quote =
@@ -114,36 +109,27 @@ public class OrderApplicationService {
                         .body(TicketQuoteResponse.class);
         if (quote == null)
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Ticket quote unavailable");
-        UUID id;
-        try {
-            id =
-                    idempotencyKey == null || idempotencyKey.isBlank()
-                            ? store.insert(
-                                    eventId,
-                                    attendeeId,
-                                    name,
-                                    email,
-                                    request,
-                                    quote.getTotalAmount(),
-                                    "PENDING",
-                                    quote)
-                            : store.insertWithIdempotency(
-                                    eventId,
-                                    attendeeId,
-                                    name,
-                                    email,
-                                    request,
-                                    quote.getTotalAmount(),
-                                    quote,
-                                    idempotencyKey,
-                                    hash);
-        } catch (DuplicateRegistrationException duplicate) {
-            Map<String, Object> existing = store.registration(eventId, attendeeId);
-            if (existing != null)
-                return resolveExisting(
-                        eventId, attendeeId, name, email, request, existing.get("id"), null, true);
-            throw conflict("REGISTRATION_ALREADY_EXISTS");
-        }
+        UUID id =
+                idempotencyKey == null || idempotencyKey.isBlank()
+                        ? store.insert(
+                                eventId,
+                                attendeeId,
+                                name,
+                                email,
+                                request,
+                                quote.getTotalAmount(),
+                                "PENDING",
+                                quote)
+                        : store.insertWithIdempotency(
+                                eventId,
+                                attendeeId,
+                                name,
+                                email,
+                                request,
+                                quote.getTotalAmount(),
+                                quote,
+                                idempotencyKey,
+                                hash);
         Target target = quote.getTotalAmount().signum() == 0 ? Target.CONFIRMED : Target.ISSUED;
         try {
             issue(id, eventId, attendeeId, name, email, store.items(id));
@@ -174,25 +160,19 @@ public class OrderApplicationService {
             String email,
             RegisterEventRequest request,
             Object registrationId,
-            String key,
-            boolean noKey) {
-        if (registrationId == null) throw conflict("REGISTRATION_ALREADY_EXISTS");
+            String key) {
+        if (registrationId == null) throw conflict("IDEMPOTENCY_CLAIM_INVALID");
         UUID id = UUID.fromString(String.valueOf(registrationId));
         Map<String, Object> r = store.registration(id);
         String wanted = requestHash(attendeeId, eventId, request);
         if (!wanted.equals(store.storedOrderHash(r)))
-            throw conflict(noKey ? "REGISTRATION_ALREADY_EXISTS" : "IDEMPOTENCY_PAYLOAD_MISMATCH");
-        String status = String.valueOf(r.get("status"));
-        if (status.equals("CANCELLED") || status.equals("REFUNDED"))
-            throw conflict("REGISTRATION_ALREADY_EXISTS");
+            throw conflict("IDEMPOTENCY_PAYLOAD_MISMATCH");
         Target target =
                 money(r.get("final_amount")).signum() == 0 ? Target.CONFIRMED : Target.ISSUED;
         FulfillmentStateResponse before = fulfillmentState(id, eventId, store.items(id));
-        if (noKey
-                && target == Target.CONFIRMED
-                && "CONFIRMED".equals(status)
-                && converged(before, status)) throw conflict("REGISTRATION_ALREADY_EXISTS");
-        if (noKey && target == Target.ISSUED && "PENDING".equals(status) && before.isItemsMatch()) {
+        if (target == Target.ISSUED
+                && "PENDING".equals(String.valueOf(r.get("status")))
+                && before.isItemsMatch()) {
             String url =
                     payment.authorize(id, attendeeId, eventId, snapshot(eventId).getOrganizerId(), money(r.get("final_amount")), "Ticket purchase")
                             .getPaymentUrl();
@@ -222,6 +202,29 @@ public class OrderApplicationService {
         return confirmUnchecked(eventId, id, attendeeId);
     }
 
+    @Transactional
+    public RegistrationDetailResponse cancel(UUID eventId, UUID id, UUID attendeeId) {
+        Map<String, Object> r = store.registration(id);
+        if (!eventId.equals(r.get("event_id"))) throw nf("Registration not found for event");
+        if (attendeeId != null && !attendeeId.equals(r.get("attendee_id")))
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Registration belongs to another attendee");
+        if (!"PENDING".equals(r.get("status")))
+            throw conflict("Only pending registrations can be cancelled");
+
+        // Read the event snapshot before mutating anything. This keeps a failed
+        // event-service call from cancelling an order while unable to build its response.
+        EventSnapshotResponse eventSnapshot = snapshot(eventId);
+
+        if (store.cancel(id) == 0) {
+            Map<String, Object> current = store.registration(id);
+            if (!"CANCELLED".equals(current.get("status")))
+                throw conflict("Registration is no longer cancellable");
+        }
+        List<OrderTicketItemResponse> released = releaseTickets(id);
+        return detail(store.registration(id), eventSnapshot, released, null);
+    }
+
     private RegistrationDetailResponse confirmUnchecked(UUID eventId, UUID id, UUID attendeeId) {
         Map<String, Object> r = store.registration(id);
         if (!eventId.equals(r.get("event_id"))) throw nf("Registration not found for event");
@@ -231,7 +234,6 @@ public class OrderApplicationService {
         if ("CANCELLED".equals(r.get("status")) || "REFUNDED".equals(r.get("status")))
             throw conflict("Registration is not payable");
         List<OrderTicketItemResponse> items = fulfill(id, eventId, Target.CONFIRMED, null);
-        payment.capture(id);
         return detail(store.registration(id), snapshot(eventId), items, null);
     }
 
@@ -251,7 +253,7 @@ public class OrderApplicationService {
         if (target == Target.ISSUED) return state.getTickets();
         if (!state.isQrComplete()) {
             try {
-                confirmTickets(id);
+                prepareTickets(id, registrationSnapshot(eventId).getMaxAttendees());
             } catch (RuntimeException ex) {
                 throw downstreamConflict(ex, id, key);
             }
@@ -259,6 +261,14 @@ public class OrderApplicationService {
         }
         if (!state.isItemsMatch() || !state.isQrComplete()) throw review(id, key);
         Map<String, Object> current = store.registration(id);
+        // Preparation commits inventory and QR, but tickets remain unusable until capture succeeds.
+        // On a downstream failure the durable ticket state can be completed with the same order id.
+        if (!"CONFIRMED".equals(current.get("status"))) {
+            if (money(current.get("final_amount")).signum() > 0) payment.capture(id);
+            activateTickets(id);
+            state = fulfillmentState(id, eventId, lines);
+        }
+        if (!converged(state, "CONFIRMED")) throw review(id, key);
         if ("CONFIRMED".equals(current.get("status"))) {
             if (converged(state, "CONFIRMED")) return state.getTickets();
             throw review(id, key);
@@ -376,12 +386,33 @@ public class OrderApplicationService {
                 .body(List.class);
     }
 
-    private void confirmTickets(UUID id) {
+    private void prepareTickets(UUID id, Integer maxAttendees) {
         ticket.post()
-                .uri("/api/v1/internal/tickets/{id}/confirm", id)
+                .uri(builder -> {
+                    builder.path("/api/v1/internal/tickets/{id}/prepare");
+                    if (maxAttendees != null) builder.queryParam("maxAttendees", maxAttendees);
+                    return builder.build(id);
+                })
                 .header("X-Service-Token", token)
                 .retrieve()
                 .body(List.class);
+    }
+
+    private void activateTickets(UUID id) {
+        ticket.post()
+                .uri("/api/v1/internal/tickets/{id}/activate", id)
+                .header("X-Service-Token", token)
+                .retrieve()
+                .body(List.class);
+    }
+
+    private List<OrderTicketItemResponse> releaseTickets(UUID id) {
+        List<?> body = ticket.post()
+                .uri("/api/v1/internal/tickets/{id}/release", id)
+                .header("X-Service-Token", token)
+                .retrieve()
+                .body(List.class);
+        return ticketsFrom(body);
     }
 
     public RegistrationDetailResponse detail(
@@ -411,7 +442,8 @@ public class OrderApplicationService {
                 instant(r.get("cancelled_at")),
                 instant(r.get("created_at")),
                 items,
-                paymentUrl);
+                paymentUrl,
+                e == null ? null : e.getSlug());
     }
 
     public RegistrationDetailResponse detail(
@@ -509,6 +541,11 @@ public class OrderApplicationService {
                 || !"PUBLISHED".equals(e.getStatus())
                 || Boolean.FALSE.equals(e.getIsSalesActive()))
             throw conflict("Event is not available for registration");
+        Instant now = Instant.now();
+        if (e.getRegistrationDeadline() != null && !now.isBefore(e.getRegistrationDeadline()))
+            throw conflict("Registration deadline has passed");
+        if (e.getStartDate() != null && !now.isBefore(e.getStartDate()))
+            throw conflict("Event has already started");
         return e;
     }
 
@@ -583,7 +620,9 @@ public class OrderApplicationService {
     }
 
     private static boolean converged(FulfillmentStateResponse s, String status) {
-        return s.isItemsMatch() && s.isQrComplete() && "CONFIRMED".equals(status);
+        return s.isItemsMatch() && s.isQrComplete() && "CONFIRMED".equals(status)
+                && !s.getTickets().isEmpty()
+                && s.getTickets().stream().allMatch(t -> Set.of("ACTIVE", "USED").contains(t.getStatus()));
     }
 
     private static BigDecimal money(Object x) {

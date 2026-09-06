@@ -1,6 +1,10 @@
 spring:
   application:
     name: event-service
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 5MB
   datasource:
     url: ${EVENT_DATABASE_URL:jdbc:postgresql://localhost:55432/event_db}
     username: ${EVENT_DB_USER:event_owner}
@@ -60,3 +64,6 @@ prestigeplanner:
     metrics-consumer:
       enabled: ${EVENT_METRICS_CONSUMER_ENABLED:false}
     metrics-topic: ${EVENT_METRICS_TOPIC:prestige-planner.analytics.events.v1}
+    lifecycle:
+      poll-delay-ms: ${EVENT_LIFECYCLE_POLL_DELAY_MS:60000}
+      initial-delay-ms: ${EVENT_LIFECYCLE_INITIAL_DELAY_MS:10000}

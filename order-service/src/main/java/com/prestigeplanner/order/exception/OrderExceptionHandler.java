@@ -26,10 +26,6 @@ public class OrderExceptionHandler {
     ResponseEntity<ApiError> denied(AccessDeniedException ex, HttpServletRequest request) {
         return error(HttpStatus.FORBIDDEN, "ORDER_ACCESS_DENIED", ex.getMessage(), request, List.of());
     }
-    @ExceptionHandler(DuplicateRegistrationException.class)
-    ResponseEntity<ApiError> duplicate(DuplicateRegistrationException ex, HttpServletRequest request) {
-        return error(HttpStatus.CONFLICT, "ORDER_DUPLICATE_REGISTRATION", ex.getMessage(), request, List.of());
-    }
     @ExceptionHandler(IllegalArgumentException.class)
     ResponseEntity<ApiError> invalid(IllegalArgumentException ex, HttpServletRequest request) {
         return error(HttpStatus.BAD_REQUEST, "ORDER_INVALID_REQUEST", ex.getMessage(), request, List.of());

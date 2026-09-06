@@ -45,4 +45,5 @@ Thumbs.db
 
 # Local database exports
 backups/
-
+.codegraph
+.agents

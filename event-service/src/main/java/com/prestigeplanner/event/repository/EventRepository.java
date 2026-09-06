@@ -33,6 +33,8 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
                     or start_date >= cast(:startDateFrom as timestamptz))
                and (cast(:startDateTo as timestamptz) is null
                     or start_date <= cast(:startDateTo as timestamptz))
+               and (cast(:endDateFrom as timestamptz) is null
+                    or end_date > cast(:endDateFrom as timestamptz))
                and (cast(:featured as boolean) is null
                     or is_featured = cast(:featured as boolean))
              order by created_at desc, id desc
@@ -45,7 +47,20 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
             @Param("city") String city,
             @Param("startDateFrom") Instant startDateFrom,
             @Param("startDateTo") Instant startDateTo,
+            @Param("endDateFrom") Instant endDateFrom,
             @Param("featured") Boolean featured);
+
+    @Modifying
+    @Transactional
+    @Query(value = """
+            update events
+               set status = 'COMPLETED'::event_status,
+                   is_sales_active = false,
+                   updated_at = now()
+             where status in ('PUBLISHED', 'ON_SALE', 'SOLD_OUT', 'ONGOING')
+               and end_date <= :now
+            """, nativeQuery = true)
+    int completeElapsedEvents(@Param("now") Instant now);
 
     Optional<Event> findByIdAndOrganizerId(UUID id, UUID organizerId);
 

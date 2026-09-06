@@ -11,6 +11,6 @@ import java.time.Instant;
 @AllArgsConstructor
 public class EventFilterRequest {
     private String search, category, status, city;
-    private Instant startDateFrom, startDateTo;
+    private Instant startDateFrom, startDateTo, endDateFrom;
     private Boolean isFeatured;
 }

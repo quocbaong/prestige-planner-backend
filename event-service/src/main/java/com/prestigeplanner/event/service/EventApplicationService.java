@@ -41,6 +41,7 @@ public class EventApplicationService {
     public List<EventSummaryResponse> publicEvents(EventFilterRequest f) {
         if (f == null) f = new EventFilterRequest();
         f.setStatus("PUBLISHED");
+        f.setEndDateFrom(Instant.now());
         return repo.events(null, null, f).stream().map(this::summary).toList();
     }
 
@@ -341,6 +342,7 @@ public class EventApplicationService {
     }
 
     public List<EventResponse> adminEvents(String status) {
+        repo.completeElapsedEvents(Instant.now());
         return repo.adminEvents(status).stream().map(this::response).toList();
     }
 
@@ -353,9 +355,29 @@ public class EventApplicationService {
                                         new ResponseStatusException(
                                                 HttpStatus.NOT_FOUND,
                                                 "Event not found with id: " + id));
+        if (!bool(e, "is_pending_approval"))
+            throw conflict("Only events pending approval can be approved");
         if (bool(e, "is_approved")) return;
         repo.adminState(id, "APPROVE");
         emit("EventApproved", id, new EventApprovedEvent(id, uuid(e.get("organizer_id"))));
+    }
+
+    @Transactional
+    public void adminReject(UUID id) {
+        Map<String, Object> e =
+                repo.byId(id)
+                        .orElseThrow(
+                                () ->
+                                        new ResponseStatusException(
+                                                HttpStatus.NOT_FOUND,
+                                                "Event not found with id: " + id));
+        if (!bool(e, "is_pending_approval"))
+            throw conflict("Only events pending approval can be rejected");
+        repo.adminState(id, "SUSPEND");
+        emit(
+                "EventCancelled",
+                id,
+                new EventCancelledEvent(id, uuid(e.get("organizer_id")), "admin_reject"));
     }
 
     @Transactional
@@ -368,6 +390,10 @@ public class EventApplicationService {
                                                 HttpStatus.NOT_FOUND,
                                                 "Event not found with id: " + id));
         if ("CANCELLED".equals(str(e, "status"))) return;
+        if (bool(e, "is_pending_approval")) {
+            adminReject(id);
+            return;
+        }
         repo.adminState(id, "SUSPEND");
         emit(
                 "EventCancelled",
@@ -381,7 +407,11 @@ public class EventApplicationService {
         ids.forEach(
                 x -> {
                     if (approve) adminApprove(x);
-                    else adminSuspend(x);
+                    else {
+                        Map<String, Object> event = repo.byId(x).orElseThrow();
+                        if (bool(event, "is_pending_approval")) adminReject(x);
+                        else adminSuspend(x);
+                    }
                 });
     }
 

@@ -24,6 +24,8 @@ import java.util.stream.Collectors;
 @ConditionalOnProperty(name = "prestigeplanner.ticket.persistence-enabled", havingValue = "true")
 @Transactional
 public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
     private final TicketRepository tickets;
     private final TicketTypeRepository typesRepository;
     private final TicketIssuanceRepository issuances;
@@ -162,7 +164,7 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
                         .ticketTypeId(line.getTicketTypeId())
                         .ticketCode("TKT-" + UUID.randomUUID().toString().replace("-", "")
                                 .substring(0, 8).toUpperCase(Locale.ROOT))
-                        .status("ACTIVE").holderName(holderName).holderEmail(holderEmail).holderPhone(holderPhone)
+                        .status("PENDING").holderName(holderName).holderEmail(holderEmail).holderPhone(holderPhone)
                         .createdAt(now).updatedAt(now).build());
             }
         }
@@ -179,13 +181,33 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
     @Override
     public List<TicketItemResponse> persistConfirmation(UUID registrationId,
             List<StaticQrArtifactResponse> artifacts) {
+        prepareConfirmation(registrationId, artifacts, null);
+        return activate(registrationId);
+    }
+
+    @Override
+    public List<TicketItemResponse> prepareConfirmation(UUID registrationId,
+            List<StaticQrArtifactResponse> artifacts, Integer maxAttendees) {
+        List<Ticket> all = tickets.findByRegistrationIdOrderByTicketTypeIdAscCreatedAtAsc(registrationId);
+        if (all.isEmpty()) throw nf("Registration has no tickets");
+        UUID eventId = all.get(0).getEventId();
+        // Serialize checkout across ALL ticket types of the same event, on every service replica.
+        entityManager.createNativeQuery("select pg_advisory_xact_lock(hashtextextended(cast(:eventId as text), 0))")
+                .setParameter("eventId", eventId.toString()).getSingleResult();
         List<Ticket> pending = tickets.findPendingQrForUpdate(registrationId);
         if (pending.isEmpty()) return tickets(registrationId);
+        if (maxAttendees != null) {
+            long occupied = ((Number) entityManager.createNativeQuery(
+                    "select coalesce(sum(sold_quantity), 0) from ticket_types where event_id = :eventId")
+                    .setParameter("eventId", eventId).getSingleResult()).longValue();
+            if (occupied + pending.size() > maxAttendees) throw conflict("Event attendee capacity exceeded");
+        }
         Map<UUID, StaticQrArtifactResponse> byId = artifacts.stream()
                 .collect(Collectors.toMap(StaticQrArtifactResponse::getTicketId, Function.identity()));
         Map<UUID, Long> counts = pending.stream().collect(Collectors.groupingBy(Ticket::getTicketTypeId, Collectors.counting()));
-        for (Map.Entry<UUID, Long> entry : counts.entrySet()) {
+        for (Map.Entry<UUID, Long> entry : new TreeMap<>(counts).entrySet()) {
             TicketType type = typesRepository.findByIdForUpdate(entry.getKey()).orElseThrow();
+            saleable(type);
             long next = (long) type.getSoldQuantity() + entry.getValue();
             if (next > type.getTotalQuantity()) throw conflict("FULFILLMENT_CAPACITY_CONFLICT");
             type.setSoldQuantity((int) next); type.setUpdatedAt(Instant.now()); typesRepository.save(type);
@@ -196,6 +218,55 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
             qrCodes.insertIfAbsent(UUID.randomUUID(), ticket.getId(), artifact.getToken(), artifact.getImageUrl());
             ticket.setUpdatedAt(Instant.now()); tickets.save(ticket);
         }
+        return tickets(registrationId);
+    }
+
+    @Override
+    public List<TicketItemResponse> activate(UUID registrationId) {
+        List<Ticket> all = tickets.findByRegistrationIdOrderByTicketTypeIdAscCreatedAtAsc(registrationId);
+        if (all.isEmpty() || tickets.countPendingQr(registrationId) != 0)
+            throw conflict("Tickets are not prepared for activation");
+        UUID eventId = all.get(0).getEventId();
+        lockEvent(eventId);
+        all = tickets.findByRegistrationIdOrderByTicketTypeIdAscCreatedAtAsc(registrationId);
+        if (all.stream().anyMatch(t -> !Set.of("PENDING", "ACTIVE", "USED").contains(t.getStatus())))
+            throw conflict("Ticket is not activatable");
+        entityManager.createQuery("update Ticket t set t.status = 'ACTIVE', t.updatedAt = :now where t.registrationId = :id and t.status = 'PENDING'")
+                .setParameter("now", Instant.now()).setParameter("id", registrationId).executeUpdate();
+        entityManager.flush();
+        entityManager.clear();
+        return tickets(registrationId);
+    }
+
+    @Override
+    public List<TicketItemResponse> release(UUID registrationId) {
+        List<Ticket> all = tickets.findByRegistrationIdOrderByTicketTypeIdAscCreatedAtAsc(registrationId);
+        if (all.isEmpty()) return List.of();
+
+        // Serialize with preparation and activation so an in-flight checkout cannot
+        // recreate the reservation after it has been released.
+        lockEvent(all.get(0).getEventId());
+        List<Ticket> releasable = tickets.findReleasableForUpdate(registrationId);
+        if (releasable.isEmpty()) return tickets(registrationId);
+
+        Map<UUID, Long> preparedByType = new HashMap<>();
+        for (Ticket ticket : releasable) {
+            if (qrCodes.existsByTicketId(ticket.getId())) {
+                preparedByType.merge(ticket.getTicketTypeId(), 1L, Long::sum);
+                qrCodes.deleteByTicketId(ticket.getId());
+            }
+            ticket.setStatus("CANCELLED");
+            ticket.setUpdatedAt(Instant.now());
+        }
+        for (Map.Entry<UUID, Long> entry : preparedByType.entrySet()) {
+            TicketType type = typesRepository.findByIdForUpdate(entry.getKey()).orElseThrow();
+            type.setSoldQuantity(Math.max(0, type.getSoldQuantity() - entry.getValue().intValue()));
+            type.setUpdatedAt(Instant.now());
+            typesRepository.save(type);
+        }
+        tickets.saveAll(releasable);
+        entityManager.flush();
+        entityManager.clear();
         return tickets(registrationId);
     }
 
@@ -246,6 +317,11 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
         return tickets.findRowsByEventId(eventId).stream().map(this::item).toList();
     }
 
+    private void lockEvent(UUID eventId) {
+        entityManager.createNativeQuery("select pg_advisory_xact_lock(hashtextextended(cast(:eventId as text), 0))")
+                .setParameter("eventId", eventId.toString()).getSingleResult();
+    }
+
     private void validateIssuance(UUID eventId, List<TicketLineRequest> lines) {
         for (TicketLineRequest line : lines) {
             TicketType type = findType(line.getTicketTypeId()); belongs(type, eventId); saleable(type);
@@ -283,7 +359,7 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
         if (name == null || name.isBlank()) throw bad("Ticket type name is required");
         if (price == null || price.signum() < 0) throw bad("Ticket price must be non-negative");
         if (total == null || total < 0) throw bad("Ticket capacity must be non-negative");
-        if (max < 0) throw bad("maxPerOrder must be non-negative");
+        if (max < 1) throw bad("maxPerOrder must be positive");
         if (start != null && end != null && !start.isBefore(end)) throw bad("Sale start date must be before sale end date");
     }
     private boolean matches(List<Ticket> actual, List<TicketLineRequest> wanted) {

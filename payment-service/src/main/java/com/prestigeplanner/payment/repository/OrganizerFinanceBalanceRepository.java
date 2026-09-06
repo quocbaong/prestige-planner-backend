@@ -16,6 +16,17 @@ import java.util.UUID;
 @Repository
 @ConditionalOnProperty(name = "prestigeplanner.payment.persistence-enabled", havingValue = "true")
 public interface OrganizerFinanceBalanceRepository extends JpaRepository<OrganizerFinanceBalance, UUID> {
+    @Modifying
+    @Transactional
+    @Query(value = """
+            INSERT INTO organizer_finance_balances(organizer_id,total_revenue,available_balance)
+            SELECT :organizerId, 0, 0
+            WHERE NOT EXISTS (SELECT 1 FROM transactions WHERE organizer_id=:organizerId AND status='SUCCESS')
+              AND NOT EXISTS (SELECT 1 FROM withdrawal_requests WHERE organizer_id=:organizerId)
+            ON CONFLICT (organizer_id) DO NOTHING
+            """, nativeQuery = true)
+    int initializeForFirstSale(@Param("organizerId") UUID organizerId);
+
     default Optional<OrganizerFinanceBalance> findByOrganizer(UUID organizerId) {
         return findById(organizerId);
     }
