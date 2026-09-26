@@ -50,12 +50,6 @@ public interface EventRepositoryCustom {
 
     Optional<Map<String, Object>> child(String table, UUID id, UUID eid);
 
-    UUID insertSchedule(UUID eid, ScheduleRequest r);
-
-    void updateSchedule(UUID id, UUID eid, ScheduleRequest r);
-
-    void deleteChild(String table, UUID id, UUID eid);
-
     List<Map<String, Object>> invitations(UUID eid);
 
     List<UUID> insertInvites(UUID eid, UUID owner, InvitationRequest r);

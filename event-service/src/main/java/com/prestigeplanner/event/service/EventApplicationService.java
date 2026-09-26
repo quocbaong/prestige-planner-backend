@@ -91,11 +91,6 @@ public class EventApplicationService {
         return repo.schedules(id).stream().map(this::schedule).toList();
     }
 
-    public List<ScheduleResponse> ownerSchedules(UUID id, UUID owner) {
-        ensureOwner(id, owner);
-        return repo.schedules(id).stream().map(this::schedule).toList();
-    }
-
     public List<TimelineResponse> timelines(UUID id) {
         ensurePublicEvent(id);
         return repo.timelines(id).stream().map(this::timeline).toList();
@@ -176,31 +171,6 @@ public class EventApplicationService {
             throw bad("Only published events can pause/resume sales.");
         repo.state(id, null, null, null, !bool(e, "is_sales_active"));
         return response(repo.byId(id).orElseThrow());
-    }
-
-    public ScheduleResponse createSchedule(UUID eid, UUID o, ScheduleRequest r) {
-        ensureOwner(eid, o);
-        if (blank(r.getTitle())) throw bad("Schedule title is required");
-        validateDates(r.getStartTime(), r.getEndTime());
-        UUID id = repo.insertSchedule(eid, r);
-        return schedule(repo.child("event_schedules", id, eid).orElseThrow());
-    }
-
-    public ScheduleResponse updateSchedule(UUID eid, UUID id, UUID o, ScheduleRequest r) {
-        ensureOwner(eid, o);
-        Map<String, Object> current =
-                repo.child("event_schedules", id, eid).orElseThrow(() -> notFound("Schedule", id));
-        validateDates(
-                r.getStartTime() == null ? instant(current, "start_time") : r.getStartTime(),
-                r.getEndTime() == null ? instant(current, "end_time") : r.getEndTime());
-        repo.updateSchedule(id, eid, r);
-        return schedule(repo.child("event_schedules", id, eid).orElseThrow());
-    }
-
-    public void deleteSchedule(UUID eid, UUID id, UUID o) {
-        ensureOwner(eid, o);
-        if (repo.child("event_schedules", id, eid).isEmpty()) throw notFound("Schedule", id);
-        repo.deleteChild("event_schedules", id, eid);
     }
 
     public List<InvitationResponse> invitations(UUID eid, UUID o) {
@@ -563,10 +533,6 @@ public class EventApplicationService {
         int i = 1;
         while (repo.slugExists(s)) s = b + "-" + i++;
         return s;
-    }
-
-    private static boolean blank(String value) {
-        return value == null || value.isBlank();
     }
 
     private void validateDates(Instant a, Instant b) {

@@ -195,44 +195,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public UUID insertSchedule(UUID eventId, ScheduleRequest request) {
-        UUID id = UUID.randomUUID();
-        Instant now = Instant.now();
-        schedules.save(EventSchedule.builder()
-                .id(id).eventId(eventId).title(request.getTitle()).description(request.getDescription())
-                .startTime(request.getStartTime()).endTime(request.getEndTime()).speaker(request.getSpeaker())
-                .location(request.getLocation()).icon(request.getIcon()).sortOrder(value(request.getSortOrder()))
-                .createdAt(now).updatedAt(now).build());
-        return id;
-    }
-
-    @Override
-    public void updateSchedule(UUID id, UUID eventId, ScheduleRequest request) {
-        schedules.findByIdAndEventId(id, eventId).ifPresent(schedule -> {
-            if (request.getTitle() != null) schedule.setTitle(request.getTitle());
-            if (request.getDescription() != null) schedule.setDescription(request.getDescription());
-            if (request.getStartTime() != null) schedule.setStartTime(request.getStartTime());
-            if (request.getEndTime() != null) schedule.setEndTime(request.getEndTime());
-            if (request.getSpeaker() != null) schedule.setSpeaker(request.getSpeaker());
-            if (request.getLocation() != null) schedule.setLocation(request.getLocation());
-            if (request.getIcon() != null) schedule.setIcon(request.getIcon());
-            if (request.getSortOrder() != null) schedule.setSortOrder(request.getSortOrder());
-            schedule.setUpdatedAt(Instant.now());
-            schedules.save(schedule);
-        });
-    }
-
-    @Override
-    public void deleteChild(String table, UUID id, UUID eventId) {
-        switch (table) {
-            case "event_schedules" -> schedules.findByIdAndEventId(id, eventId).ifPresent(schedules::delete);
-            case "event_timelines" -> timelines.findByIdAndEventId(id, eventId).ifPresent(timelines::delete);
-            case "invitations" -> invitations.findByIdAndEventId(id, eventId).ifPresent(invitations::delete);
-            default -> throw new IllegalArgumentException("Unsupported child table: " + table);
-        }
-    }
-
-    @Override
     public List<Map<String, Object>> invitations(UUID eventId) {
         String title = eventTitle(eventId);
         return invitations.findByEventIdOrderByCreatedAtDesc(eventId).stream()
@@ -449,7 +411,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     private static String category(String value) { return value == null || value.isBlank() ? "OTHER" : value.toUpperCase(Locale.ROOT); }
     private static String nullableCategory(String value) { return value == null || value.isBlank() ? null : value.toUpperCase(Locale.ROOT); }
     private static String timezone(String value) { return value == null || value.isBlank() ? "UTC" : value; }
-    private static int value(Integer value) { return value == null ? 0 : value; }
     private static <T> T defaultValue(T value, T fallback) { return value == null ? fallback : value; }
     private static String pgArray(List<String> values) {
         if (values == null || values.isEmpty()) return "{}";
