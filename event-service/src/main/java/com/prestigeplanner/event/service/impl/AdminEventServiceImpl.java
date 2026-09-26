@@ -10,7 +10,7 @@ import com.prestigeplanner.event.kafka.event.EventApprovedEvent;
 import com.prestigeplanner.event.kafka.event.EventCancelledEvent;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.service.AdminEventService;
-import com.prestigeplanner.event.service.EventApplicationService;
+import com.prestigeplanner.event.support.EventResponseMapper;
 
 import lombok.RequiredArgsConstructor;
 
@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -60,20 +61,23 @@ public class AdminEventServiceImpl implements AdminEventService {
     private static final String SUSPEND_REASON = "admin_suspend";
 
     /**
-     * Transitional. Only {@link #findAll} still goes through the god-class, because listing maps
-     * each row with the event core's full {@code response} mapper - that mapper is event-core logic,
-     * not admin's, and it travels with the command/query split. When the split lands, the read and
-     * the mapper leave together and this field goes with them.
+     * The admin listing maps each row with the shared {@link EventResponseMapper}, so the read
+     * carries over from {@code EventApplicationService} without a mapper of its own.
      */
-    private final EventApplicationService application;
-
     private final EventRepository events;
 
     private final ObjectMapper json;
 
+    private final EventResponseMapper mapper;
+
     @Override
     public List<EventResponse> findAll(String status) {
-        return application.adminEvents(status);
+        // Sweeps the elapsed events first, so the listing shows them already completed rather than
+        // reporting the status the lifecycle job has not reached yet.
+        events.completeElapsedEvents(Instant.now());
+        // Admin sees everything a visitor must not: drafts that nobody asked to approve, plus
+        // every non-draft state.
+        return events.adminEvents(status).stream().map(mapper::response).toList();
     }
 
     @Override
@@ -154,10 +158,10 @@ public class AdminEventServiceImpl implements AdminEventService {
     }
 
     /**
-     * Deliberately duplicated from {@code EventApplicationService}, which still emits for the event
-     * slice. The two must be collapsed into one publisher rather than kept in step by hand - that is
-     * the remaining phase of this refactor, and until then a change to the topic or the envelope has
-     * to be made in both places.
+     * Deliberately duplicated from {@code InvitationServiceImpl} and from
+     * {@code EventManagementServiceImpl}. The copies must be collapsed into one publisher rather
+     * than kept in step by hand - that is the remaining phase of this refactor, and until then a
+     * change to the topic or the envelope has to be made in all three places.
      */
     private void emit(String type, UUID id, Object event) {
         events.outbox(

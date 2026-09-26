@@ -64,8 +64,8 @@ public class EventSettingServiceImpl implements EventSettingService {
     }
 
     /**
-     * Duplicated from {@code EventApplicationService} on purpose - the god-class answers with a
-     * {@code ResponseStatusException} and so must this, to keep the 400 the test pins.
+     * A {@code ResponseStatusException} rather than a custom error type, so the 400 the test pins
+     * comes out of the same Spring mechanism the rest of the module answers with.
      */
     private static ResponseStatusException badRequest(String message) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);

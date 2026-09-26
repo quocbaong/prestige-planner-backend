@@ -27,8 +27,8 @@ import com.prestigeplanner.event.repository.InvitationRepository;
 import com.prestigeplanner.event.repository.ReviewRepository;
 import com.prestigeplanner.event.repository.TemplateRepository;
 import com.prestigeplanner.event.service.AdminEventService;
-import com.prestigeplanner.event.service.EventApplicationService;
 import com.prestigeplanner.event.service.EventManagementService;
+import com.prestigeplanner.event.service.EventQueryService;
 import com.prestigeplanner.event.service.ReviewService;
 
 import org.flywaydb.core.Flyway;
@@ -78,7 +78,7 @@ class EventServicePostgresIntegrationTest {
         registry.add("spring.datasource.password", postgres::getPassword);
     }
 
-    @Autowired EventApplicationService service;
+    @Autowired EventQueryService query;
     @Autowired EventManagementService management;
     @Autowired AdminEventService admin;
     @Autowired ReviewService reviews;
@@ -160,11 +160,11 @@ class EventServicePostgresIntegrationTest {
         EventFilterRequest filter = new EventFilterRequest();
         filter.setSearch("postgresql");
         filter.setStatus("PUBLISHED");
-        EventPageResponse page = service.publicPage(filter, 0, 1);
+        EventPageResponse page = query.page(filter, 0, 1);
         assertThat(page.getTotalElements()).isEqualTo(2);
         assertThat(page.getContent()).hasSize(1);
         assertThat(page.getContent().get(0).getTitle()).isEqualTo("PostgreSQL Round Trip");
-        EventPageResponse secondPage = service.publicPage(filter, 1, 1);
+        EventPageResponse secondPage = query.page(filter, 1, 1);
         assertThat(secondPage.getNumber()).isEqualTo(1);
         assertThat(secondPage.getSize()).isEqualTo(1);
         assertThat(secondPage.getTotalElements()).isEqualTo(2);

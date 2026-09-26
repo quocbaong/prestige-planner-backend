@@ -168,10 +168,10 @@ public class InvitationServiceImpl implements InvitationService {
     }
 
     /**
-     * Deliberately duplicated from {@code EventApplicationService}, which still emits for the event
-     * slice. The two must be collapsed into one publisher rather than kept in step by hand - that
-     * is the remaining phase of this refactor, and until then a change to the topic or the
-     * envelope has to be made in both places.
+     * Deliberately duplicated from {@code EventManagementServiceImpl} and
+     * {@code AdminEventServiceImpl}. The three copies must be collapsed into one publisher rather
+     * than kept in step by hand - that is the remaining phase of this refactor, and until then a
+     * change to the topic or the envelope has to be made in all three places.
      */
     private void emit(String type, UUID id, Object event) {
         events.outbox(

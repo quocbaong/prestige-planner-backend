@@ -61,10 +61,9 @@ public class EventMetricsServiceImpl implements EventMetricsService {
     }
 
     /**
-     * Duplicated from {@code EventApplicationService.ensureOwner} on purpose: that one reads
-     * through the Map-based repository layer, this one goes straight to the typed
-     * {@link EventRepository}. Both answer the same 404, which is what the characterization test
-     * pins - the event's existence stays hidden from a stranger either way.
+     * The 404 the owner scope answers with, worded to match the one {@code
+     * EventManagementServiceImpl.owned} throws - the event's existence stays hidden from a stranger
+     * either way, which is what the characterization test pins.
      */
     private void ensureOwner(UUID eventId, UUID owner) {
         if (events.findByIdAndOrganizerId(eventId, owner).isEmpty())

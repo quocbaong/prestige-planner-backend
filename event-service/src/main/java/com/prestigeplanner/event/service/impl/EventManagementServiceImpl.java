@@ -3,30 +3,26 @@ package com.prestigeplanner.event.service.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.prestigeplanner.event.client.TicketCatalogPort;
-import com.prestigeplanner.event.client.TicketCatalogSnapshot;
 import com.prestigeplanner.event.config.CorrelationContext;
 import com.prestigeplanner.event.dto.request.CreateEventRequest;
 import com.prestigeplanner.event.dto.request.UpdateEventRequest;
 import com.prestigeplanner.event.dto.response.EventResponse;
 import com.prestigeplanner.event.dto.response.EventSummaryResponse;
-import com.prestigeplanner.event.dto.response.TicketTypeResponse;
 import com.prestigeplanner.event.entity.Event;
-import com.prestigeplanner.event.entity.EventTicketTypeProjection;
 import com.prestigeplanner.event.kafka.event.EventApprovalRequestedEvent;
 import com.prestigeplanner.event.kafka.event.EventCreatedEvent;
 import com.prestigeplanner.event.kafka.event.EventPublishedEvent;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.service.EventManagementService;
+import com.prestigeplanner.event.support.EventResponseMapper;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -63,11 +59,11 @@ import java.util.UUID;
  *       status, so a failed catalogue read fails the whole call.
  * </ul>
  *
- * <p>The public read paths - {@code page}, {@code featured}, {@code upcoming}, {@code detail} and
- * the two child listings - are deliberately NOT here: they are queries, they stay on the god-class
- * for now, and they are the remaining half of this slice.
+ * <p>The response bodies are built by {@link EventResponseMapper}, the single mapper shared with
+ * {@code EventQueryServiceImpl} and {@code AdminEventServiceImpl}. The write methods return the
+ * read model of what they just wrote - re-read from the row, not mapped from the request, because
+ * category and timezone are filled in by the repository.
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class EventManagementServiceImpl implements EventManagementService {
@@ -77,6 +73,7 @@ public class EventManagementServiceImpl implements EventManagementService {
     private final EventRepository events;
     private final ObjectMapper json;
     private final TicketCatalogPort ticketCatalog;
+    private final EventResponseMapper mapper;
 
     @Override
     @Transactional
@@ -85,9 +82,7 @@ public class EventManagementServiceImpl implements EventManagementService {
         String slug = slug(r.getTitle());
         UUID id = events.insertEvent(owner, r, slug);
         emit("EventCreated", id, new EventCreatedEvent(id, owner));
-        // Read the row back rather than mapping what was sent: category and timezone are filled in
-        // by the repository, and created_at only exists in the stored row.
-        return response(events.byId(id).orElseThrow());
+        return mapper.response(events.byId(id).orElseThrow());
     }
 
     @Override
@@ -103,7 +98,7 @@ public class EventManagementServiceImpl implements EventManagementService {
         // has. Null is the only value that leaves the slug alone.
         String slug = r.getTitle() == null ? null : slug(r.getTitle());
         events.updateEvent(id, r, slug);
-        return response(owned(id, owner));
+        return mapper.response(owned(id, owner));
     }
 
     @Override
@@ -129,7 +124,7 @@ public class EventManagementServiceImpl implements EventManagementService {
         // Asks for approval; it does not grant it, so the status stays DRAFT.
         events.state(id, null, null, true, null);
         emit("EventApprovalRequested", id, new EventApprovalRequestedEvent(id, owner));
-        return response(events.byId(id).orElseThrow());
+        return mapper.response(events.byId(id).orElseThrow());
     }
 
     @Override
@@ -144,7 +139,7 @@ public class EventManagementServiceImpl implements EventManagementService {
         events.replaceTicketProjections(id, ticketCatalog.ensureTicketCatalog(id, owner));
         events.state(id, "PUBLISHED", null, false, null);
         emit("EventPublished", id, new EventPublishedEvent(id, owner));
-        return response(events.byId(id).orElseThrow());
+        return mapper.response(events.byId(id).orElseThrow());
     }
 
     @Override
@@ -154,18 +149,18 @@ public class EventManagementServiceImpl implements EventManagementService {
         if (!"PUBLISHED".equals(status(e)))
             throw bad("Only published events can pause/resume sales.");
         events.state(id, null, null, null, !e.isSalesActive());
-        return response(events.byId(id).orElseThrow());
+        return mapper.response(events.byId(id).orElseThrow());
     }
 
     @Override
     public List<EventSummaryResponse> findByOwner(UUID owner) {
         // Ordering is the repository's: created_at desc.
-        return events.events(owner.toString(), null, null).stream().map(this::summary).toList();
+        return events.events(owner.toString(), null, null).stream().map(mapper::summary).toList();
     }
 
     @Override
     public EventResponse findOwned(UUID id, UUID owner) {
-        return response(owned(id, owner));
+        return mapper.response(owned(id, owner));
     }
 
     /** The owner scope: an event that exists but belongs to someone else reads as missing. */
@@ -175,112 +170,6 @@ public class EventManagementServiceImpl implements EventManagementService {
                         () ->
                                 new ResponseStatusException(
                                         HttpStatus.NOT_FOUND, "Event not found with id: " + id));
-    }
-
-    private EventResponse response(Event e) {
-        EventResponse x = new EventResponse();
-        copy(x, e);
-        x.setOrganizerId(e.getOrganizerId());
-        // The row carries no organizer profile, only the id - so the name and the e-mail are not
-        // read here rather than being read and dropped.
-        x.setOrganizerEmail(null);
-        x.setOrganizerName(null);
-        x.setDescription(e.getDescription());
-        x.setAddress(e.getAddress());
-        x.setLatitude(e.getLatitude());
-        x.setLongitude(e.getLongitude());
-        x.setRegistrationDeadline(e.getRegistrationDeadline());
-        x.setUpdatedAt(e.getUpdatedAt());
-        x.setIsFeatured(e.isFeatured());
-        x.setTags(e.getTags() == null ? List.of() : e.getTags());
-        x.setTimezone(e.getTimezone());
-        x.setTicketTypes(ticketTypes(x.getId()));
-        applyTicketTotals(x, x.getTicketTypes());
-        return x;
-    }
-
-    private EventSummaryResponse summary(Event e) {
-        EventSummaryResponse x = new EventSummaryResponse();
-        copy(x, e);
-        applyTicketTotals(x, ticketTypes(x.getId()));
-        return x;
-    }
-
-    private static void copy(EventSummaryResponse x, Event e) {
-        x.setId(e.getId());
-        x.setTitle(e.getTitle());
-        x.setSlug(e.getSlug());
-        x.setShortDesc(e.getShortDescription());
-        x.setCategory(e.getCategory() == null ? null : e.getCategory().name());
-        x.setStatus(status(e));
-        x.setIsApproved(e.isApproved());
-        x.setIsPendingApproval(e.isPendingApproval());
-        x.setIsSalesActive(e.isSalesActive());
-        x.setBannerUrl(e.getBannerUrl());
-        x.setThumbnailUrl(e.getThumbnailUrl());
-        x.setVenue(e.getVenue());
-        x.setCity(e.getCity());
-        x.setStartDate(e.getStartDate());
-        x.setEndDate(e.getEndDate());
-        x.setCurrentAttendees(e.getCurrentAttendees());
-        x.setMaxAttendees(e.getMaxAttendees());
-        x.setPublishedAt(e.getPublishedAt());
-        x.setCreatedAt(e.getCreatedAt());
-        // Overwritten by applyTicketTotals; set here so a caller that never reaches that line still
-        // sees a number rather than null.
-        x.setRevenue(BigDecimal.ZERO);
-    }
-
-    private List<TicketTypeResponse> ticketTypes(UUID eventId) {
-        try {
-            List<TicketCatalogSnapshot> live = ticketCatalog.snapshots(eventId);
-            // An empty reply is a degraded read, not a catalogue. ticket-service seeds a
-            // "Standard" type for every event, so a published event never legitimately has
-            // none - while replaceTicketProjections() reads an empty list as "delete every
-            // stored row". Refreshing with it let a plain event GET wipe the projection, and
-            // with it the sale window and is_active flags bookingAvailability() relies on.
-            if (!live.isEmpty()) events.replaceTicketProjections(eventId, live);
-        } catch (RuntimeException ex) {
-            // Serving the stored projection is the intended fallback when ticket-service is
-            // unreachable, but staying silent here hides genuine contract breakage - exactly
-            // how the isActive/active mismatch went unnoticed.
-            log.warn(
-                    "Serving stored ticket projection for event {} because the live catalog read failed: {}",
-                    eventId,
-                    ex.toString());
-        }
-        return events.projections(eventId).stream()
-                .map(EventManagementServiceImpl::ticket)
-                .toList();
-    }
-
-    private void applyTicketTotals(EventSummaryResponse event, List<TicketTypeResponse> tickets) {
-        event.setCurrentAttendees(
-                tickets.stream()
-                                .filter(t -> t.getSoldQuantity() != null)
-                                .mapToInt(t -> t.getSoldQuantity())
-                                .sum()
-                        + events.acceptedInvitationCount(event.getId()));
-        event.setRevenue(
-                tickets.stream()
-                        .filter(t -> t.getPrice() != null && t.getSoldQuantity() != null)
-                        .map(t -> t.getPrice().multiply(BigDecimal.valueOf(t.getSoldQuantity())))
-                        .reduce(BigDecimal.ZERO, BigDecimal::add));
-    }
-
-    private static TicketTypeResponse ticket(EventTicketTypeProjection p) {
-        TicketTypeResponse x = new TicketTypeResponse();
-        x.setId(p.getId());
-        x.setName(p.getName());
-        x.setDescription(p.getDescription());
-        x.setPrice(p.getPrice());
-        x.setTotalQuantity(p.getTotalQuantity());
-        x.setSoldQuantity(p.getSoldQuantity());
-        x.setMaxPerOrder(p.getMaxPerOrder());
-        x.setSaleStartDate(p.getSaleStartDate());
-        x.setSaleEndDate(p.getSaleEndDate());
-        x.setIsActive(p.isActive());
-        return x;
     }
 
     /** The slug is derived from the title, and the first free suffix wins. */
@@ -318,11 +207,10 @@ public class EventManagementServiceImpl implements EventManagementService {
     }
 
     /**
-     * Deliberately duplicated from {@code EventApplicationService} - and from
-     * {@code InvitationServiceImpl} and {@code AdminEventServiceImpl}. Every copy must be collapsed
-     * into one publisher bean rather than kept in step by hand: that is the remaining phase of this
-     * refactor, and until it lands a change to the topic or the envelope has to be made in all of
-     * them.
+     * Deliberately duplicated from {@code InvitationServiceImpl} and from
+     * {@code AdminEventServiceImpl}. Every copy must be collapsed into one publisher bean rather
+     * than kept in step by hand - that is the remaining phase of this refactor, and until it lands a
+     * change to the topic or the envelope has to be made in all three.
      */
     private void emit(String type, UUID id, Object event) {
         events.outbox(
