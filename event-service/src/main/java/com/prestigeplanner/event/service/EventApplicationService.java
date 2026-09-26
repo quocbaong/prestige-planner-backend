@@ -9,6 +9,7 @@ import com.prestigeplanner.event.dto.request.*;
 import com.prestigeplanner.event.dto.response.*;
 import com.prestigeplanner.event.kafka.event.*;
 import com.prestigeplanner.event.repository.EventRepository;
+import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 
+@Slf4j
 @Service
 public class EventApplicationService {
     private final EventRepository repo;
@@ -167,7 +169,7 @@ public class EventApplicationService {
         if (!bool(e, "is_approved"))
             throw conflict("Event is not approved. Cannot open ticket sales.");
         validateDates(instant(e, "start_date"), instant(e, "end_date"));
-        repo.upsertTicketProjection(id, ticketCatalog.ensureDefaultTicket(id, owner));
+        repo.replaceTicketProjections(id, ticketCatalog.ensureTicketCatalog(id, owner));
         repo.state(id, "PUBLISHED", null, false, null);
         emit("EventPublished", id, new EventPublishedEvent(id, owner));
         return response(repo.byId(id).orElseThrow());
@@ -492,6 +494,8 @@ public class EventApplicationService {
         x.setTotalQuantity(num(e, "total_quantity"));
         x.setSoldQuantity(num(e, "sold_quantity"));
         x.setMaxPerOrder(num(e, "max_per_order"));
+        x.setSaleStartDate(instant(e, "sale_start_date"));
+        x.setSaleEndDate(instant(e, "sale_end_date"));
         x.setIsActive(bool(e, "is_active"));
         return x;
     }
@@ -567,8 +571,20 @@ public class EventApplicationService {
     private List<TicketTypeResponse> ticketTypes(UUID eventId) {
         try {
             List<TicketCatalogSnapshot> live = ticketCatalog.snapshots(eventId);
-            if (live != null) repo.replaceTicketProjections(eventId, live);
-        } catch (RuntimeException ignored) {
+            // An empty reply is a degraded read, not a catalogue. ticket-service seeds a
+            // "Standard" type for every event, so a published event never legitimately has
+            // none - while replaceTicketProjections() reads an empty list as "delete every
+            // stored row". Refreshing with it let a plain event GET wipe the projection, and
+            // with it the sale window and is_active flags bookingAvailability() relies on.
+            if (!live.isEmpty()) repo.replaceTicketProjections(eventId, live);
+        } catch (RuntimeException ex) {
+            // Serving the stored projection is the intended fallback when ticket-service is
+            // unreachable, but staying silent here hides genuine contract breakage - exactly
+            // how the isActive/active mismatch went unnoticed.
+            log.warn(
+                    "Serving stored ticket projection for event {} because the live catalog read failed: {}",
+                    eventId,
+                    ex.toString());
         }
         return repo.projections(eventId).stream().map(this::ticket).toList();
     }

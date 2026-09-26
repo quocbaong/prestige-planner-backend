@@ -33,6 +33,12 @@ public interface EventRepositoryCustom {
 
     void upsertTicketProjection(UUID eid, TicketCatalogSnapshot t);
 
+    /**
+     * Replaces the event's entire ticket projection with {@code snapshots}. An empty list
+     * means "this event has no ticket types" and deletes every stored row - so a caller that
+     * cannot tell an empty catalogue apart from a degraded read (the event GET path, say)
+     * has to filter the empty case out before calling this.
+     */
     @Transactional
     void replaceTicketProjections(UUID eid, List<TicketCatalogSnapshot> snapshots);
 

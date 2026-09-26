@@ -32,10 +32,13 @@ public interface TicketProjectionRepository
     @Query(value = """
             insert into event_ticket_type_projection(
                 id, event_id, name, description, price, total_quantity,
-                sold_quantity, max_per_order, is_active, source_event_id, updated_at)
+                sold_quantity, max_per_order, sale_start_date, sale_end_date,
+                is_active, source_event_id, updated_at)
             values(:id, :eventId, :name, :description, :price, :totalQuantity,
-                   :soldQuantity, :maxPerOrder, :active, :sourceEventId,
-                   coalesce(:updatedAt, now()))
+                   :soldQuantity, :maxPerOrder,
+                   cast(:saleStartDate as timestamptz), cast(:saleEndDate as timestamptz),
+                   :active, :sourceEventId,
+                   coalesce(cast(:updatedAt as timestamptz), now()))
             on conflict(id) do update set
                 name = excluded.name,
                 description = excluded.description,
@@ -43,6 +46,8 @@ public interface TicketProjectionRepository
                 total_quantity = excluded.total_quantity,
                 sold_quantity = excluded.sold_quantity,
                 max_per_order = excluded.max_per_order,
+                sale_start_date = excluded.sale_start_date,
+                sale_end_date = excluded.sale_end_date,
                 is_active = excluded.is_active,
                 source_event_id = excluded.source_event_id,
                 updated_at = excluded.updated_at
@@ -56,6 +61,10 @@ public interface TicketProjectionRepository
             @Param("totalQuantity") Integer totalQuantity,
             @Param("soldQuantity") Integer soldQuantity,
             @Param("maxPerOrder") Integer maxPerOrder,
+            // The sale window is null for most ticket types, so these are cast explicitly:
+            // Postgres cannot infer a bind type for a null parameter inside coalesce().
+            @Param("saleStartDate") java.time.Instant saleStartDate,
+            @Param("saleEndDate") java.time.Instant saleEndDate,
             @Param("active") Boolean active,
             @Param("sourceEventId") UUID sourceEventId,
             @Param("updatedAt") java.time.Instant updatedAt);

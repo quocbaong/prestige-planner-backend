@@ -48,6 +48,12 @@ public class EventTicketTypeProjection {
     @Column(name = "max_per_order")
     private int maxPerOrder;
 
+    @Column(name = "sale_start_date")
+    private Instant saleStartDate;
+
+    @Column(name = "sale_end_date")
+    private Instant saleEndDate;
+
     @Column(name = "is_active")
     private boolean active;
 
