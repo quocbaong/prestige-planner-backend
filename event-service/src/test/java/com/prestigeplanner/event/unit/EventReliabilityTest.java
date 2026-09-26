@@ -8,8 +8,8 @@ import com.prestigeplanner.event.entity.EventOutboxEvent;
 import com.prestigeplanner.event.kafka.consumer.EventMetricConsumer;
 import com.prestigeplanner.event.kafka.producer.EventOutboxPublisher;
 import com.prestigeplanner.event.repository.EventInboxRepository;
-import com.prestigeplanner.event.repository.EventMetricsRepository;
 import com.prestigeplanner.event.repository.EventOutboxRepository;
+import com.prestigeplanner.event.service.EventMetricsService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -25,7 +25,7 @@ class EventReliabilityTest {
     @Test
     void inboxMakesMetricConsumptionIdempotentAndPreservesCorrelationMetadata() throws Exception {
         EventInboxRepository inbox = mock(EventInboxRepository.class);
-        EventMetricsRepository metrics = mock(EventMetricsRepository.class);
+        EventMetricsService metrics = mock(EventMetricsService.class);
         UUID messageId = UUID.randomUUID();
         UUID eventId = UUID.randomUUID();
         when(inbox.begin(eq(messageId), eq("OrderCompleted"), eq("c-1")))
@@ -39,7 +39,9 @@ class EventReliabilityTest {
         consumer.consume(envelope);
 
         verify(inbox, times(2)).begin(messageId, "OrderCompleted", "c-1");
-        verify(metrics, times(1)).incrementCompletedCount(eventId);
+        // The column is asserted by name: the consumer still owns the event type -> counter
+        // mapping, the service owns only what to do with the column it is handed.
+        verify(metrics, times(1)).increment(eventId, "completed_count");
     }
 
     @Test

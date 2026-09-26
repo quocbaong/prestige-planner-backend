@@ -64,13 +64,9 @@ public interface EventRepositoryCustom {
 
     boolean beginInbox(UUID messageId, String type, String correlationId);
 
-    void incrementMetric(UUID eventId, String column);
-
     List<Map<String, Object>> adminEvents(String status);
 
     void adminState(UUID id, String state);
-
-    EventMetricResponse metric(UUID id);
 
     void saveSetting(String k, String v, String type, UUID by);
 

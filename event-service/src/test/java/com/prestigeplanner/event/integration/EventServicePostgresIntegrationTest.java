@@ -179,7 +179,7 @@ class EventServicePostgresIntegrationTest {
                     assertThat(row.getCorrelationId()).isEqualTo("corr-123");
                     assertThat(row.getDeliveryCount()).isEqualTo(2);
                 });
-        assertThat(repository.metric(eventId).getCompletedCount()).isEqualTo(1);
+        assertThat(metrics.findById(eventId).orElseThrow().getCompletedCount()).isEqualTo(1);
     }
 
     @Test

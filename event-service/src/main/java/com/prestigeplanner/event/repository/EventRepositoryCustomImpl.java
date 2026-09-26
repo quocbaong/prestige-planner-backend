@@ -232,19 +232,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public void incrementMetric(UUID eventId, String column) {
-        metrics.ensure(eventId);
-        switch (column) {
-            case "page_views" -> metrics.incrementPageViews(eventId);
-            case "ticket_clicks" -> metrics.incrementTicketClicks(eventId);
-            case "checkout_count" -> metrics.incrementCheckoutCount(eventId);
-            case "completed_count" -> metrics.incrementCompletedCount(eventId);
-            case "checked_in_count" -> metrics.incrementCheckedInCount(eventId);
-            default -> throw new IllegalArgumentException("Unsupported metric column");
-        }
-    }
-
-    @Override
     public List<Map<String, Object>> adminEvents(String status) {
         return events.searchEvents(null, null, null, status, null, null, null, null, null).stream()
                 .filter(event -> event.getStatus() != EventStatus.DRAFT || event.isPendingApproval())
@@ -255,21 +242,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     public void adminState(UUID id, String state) {
         if ("APPROVE".equals(state)) state(id, null, true, false, null);
         else state(id, "CANCELLED", false, false, null);
-    }
-
-    @Override
-    public com.prestigeplanner.event.dto.response.EventMetricResponse metric(UUID id) {
-        metrics.ensure(id);
-        EventOwnedMetrics metric = metrics.findById(id).orElseThrow();
-        com.prestigeplanner.event.dto.response.EventMetricResponse response =
-                new com.prestigeplanner.event.dto.response.EventMetricResponse();
-        response.setEventId(id);
-        response.setPageViews(metric.getPageViews());
-        response.setTicketClicks(metric.getTicketClicks());
-        response.setCheckoutCount(metric.getCheckoutCount());
-        response.setCompletedCount(metric.getCompletedCount());
-        response.setCheckedInCount(metric.getCheckedInCount());
-        return response;
     }
 
     @Override

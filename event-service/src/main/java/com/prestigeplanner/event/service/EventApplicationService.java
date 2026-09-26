@@ -241,11 +241,6 @@ public class EventApplicationService {
                 });
     }
 
-    public EventMetricResponse metric(UUID id, UUID owner) {
-        ensureOwner(id, owner);
-        return repo.metric(id);
-    }
-
     public List<EventSettingResponse> settings() {
         return repo.settings().stream()
                 .map(

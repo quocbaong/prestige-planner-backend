@@ -3,7 +3,6 @@ package com.prestigeplanner.event.integration;
 import com.prestigeplanner.event.EventServiceApplication;
 import com.prestigeplanner.event.client.TicketCatalogPort;
 import com.prestigeplanner.event.dto.response.EventMetricResponse;
-import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.service.EventMetricsService;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
@@ -11,7 +10,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -36,12 +34,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Characterization tests for the metrics slice - the safety net for moving the metrics logic out
  * of {@code EventApplicationService} into {@code EventMetricsServiceImpl}.
  *
- * <p>The read path is asserted through {@link EventMetricsService}. The write path is not on that
- * interface: {@code incrementMetric} lives on
- * {@link com.prestigeplanner.event.repository.EventRepositoryCustom} and is reached today by the
- * Kafka consumer, so it is pinned through the repository here. It moves into
- * {@code EventMetricsServiceImpl} in the next step of the plan and this test follows it there -
- * leaving the unknown-column branch untested would be worse than a test that has to move.
+ * <p>Both paths are asserted through {@link EventMetricsService}. The write path is not on the HTTP
+ * surface: {@code increment} is reached by the Kafka consumer, which maps a message's event type
+ * onto a counter column. It used to be pinned through {@code EventRepositoryCustom.incrementMetric}
+ * and moved with the logic, as this class always said it would.
  *
  * <p>Reading is a write: {@code find} calls {@code ensure} before it reads, so a GET on an event
  * that has never been counted leaves a zero row behind. That is pinned as-is rather than fixed.
@@ -75,9 +71,6 @@ class EventMetricsServiceCharacterizationTest {
     @MockBean TicketCatalogPort ticketCatalog;
 
     @Autowired EventMetricsService metrics;
-
-    /** The write path is not on the service interface yet - see the class comment. */
-    @Autowired EventRepository eventRepository;
 
     /** Read the table directly, so "stored" is proved separately from "mapped back". */
     @Autowired JdbcTemplate jdbc;
@@ -167,13 +160,13 @@ class EventMetricsServiceCharacterizationTest {
         UUID eventId = draftEvent(owner);
         assertThat(metricRows(eventId)).isZero();
 
-        // No read first: incrementMetric ensures the row itself.
-        eventRepository.incrementMetric(eventId, "ticket_clicks");
+        // No read first: increment ensures the row itself.
+        metrics.increment(eventId, "ticket_clicks");
 
         assertThat(counters(eventId)).containsExactly(0L, 1L, 0L, 0L, 0L);
 
-        eventRepository.incrementMetric(eventId, "ticket_clicks");
-        eventRepository.incrementMetric(eventId, "checked_in_count");
+        metrics.increment(eventId, "ticket_clicks");
+        metrics.increment(eventId, "checked_in_count");
 
         assertThat(counters(eventId)).containsExactly(0L, 2L, 0L, 0L, 1L);
         assertThat(metricRows(eventId)).isEqualTo(1);
@@ -186,16 +179,13 @@ class EventMetricsServiceCharacterizationTest {
         UUID owner = UUID.randomUUID();
         UUID eventId = draftEvent(owner);
 
-        // The type below is an artifact of the call still going through the Spring Data proxy,
-        // which runs anything the fragment throws through HibernateJpaDialect and so re-wraps the
-        // plain IllegalArgumentException as InvalidDataAccessApiUsageException. Moving this method
-        // into EventMetricsServiceImpl takes it off the proxy and the raw IllegalArgumentException
-        // surfaces instead - the root cause stays either way, so that is what the message is
-        // asserted on, and this instanceof line is expected to change in the next step.
-        assertThatThrownBy(() -> eventRepository.incrementMetric(eventId, "page_viewz"))
-                .isInstanceOf(InvalidDataAccessApiUsageException.class)
-                .hasMessageContaining("Unsupported metric column")
-                .hasRootCauseInstanceOf(IllegalArgumentException.class);
+        // The type below changed when this moved into EventMetricsServiceImpl: the call no longer
+        // goes through the Spring Data proxy, so HibernateJpaDialect no longer re-wraps the plain
+        // IllegalArgumentException as InvalidDataAccessApiUsageException. The message is what the
+        // assertion is really about, and it is unchanged.
+        assertThatThrownBy(() -> metrics.increment(eventId, "page_viewz"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Unsupported metric column");
 
         // The rejection comes after ensure(), which commits in its own transaction, so the
         // refused call still wrote the zero row before it failed.
@@ -203,15 +193,16 @@ class EventMetricsServiceCharacterizationTest {
     }
 
     @Test
-    void anUnknownEventFailsAtTheForeignKeyBecauseOnlyTheServiceChecksItExists() {
-        // There is no existence check at the repository layer - the guard is ensureOwner() in the
-        // service. A consumer receiving a metric for an event this database has never seen gets a
-        // data-integrity failure rather than a quiet no-op.
+    void anUnknownEventFailsAtTheForeignKeyBecauseIncrementChecksNothing() {
+        // increment() has no owner and no existence check - the guard is ensureOwner(), and only
+        // the read path calls it. A consumer receiving a metric for an event this database has
+        // never seen gets a data-integrity failure rather than a quiet no-op.
+        //
+        // The read path can no longer be probed this way: it checks the event exists before it
+        // touches the table, so an unknown id is a 404 (pinned above) and never reaches the FK.
         UUID unknown = UUID.randomUUID();
 
-        assertThatThrownBy(() -> eventRepository.incrementMetric(unknown, "page_views"))
-                .isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> eventRepository.metric(unknown))
+        assertThatThrownBy(() -> metrics.increment(unknown, "page_views"))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
