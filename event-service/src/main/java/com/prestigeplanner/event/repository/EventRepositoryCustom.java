@@ -54,10 +54,6 @@ public interface EventRepositoryCustom {
 
     void updateSchedule(UUID id, UUID eid, ScheduleRequest r);
 
-    UUID insertTimeline(UUID eid, TimelineRequest r);
-
-    void updateTimeline(UUID id, UUID eid, TimelineRequest r);
-
     void deleteChild(String table, UUID id, UUID eid);
 
     List<Map<String, Object>> invitations(UUID eid);

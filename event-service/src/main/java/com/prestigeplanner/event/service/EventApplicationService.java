@@ -101,11 +101,6 @@ public class EventApplicationService {
         return repo.timelines(id).stream().map(this::timeline).toList();
     }
 
-    public List<TimelineResponse> organizerTimelines(UUID id, UUID owner) {
-        ensureOwner(id, owner);
-        return repo.timelines(id).stream().map(this::timeline).toList();
-    }
-
     public List<EventSummaryResponse> ownerEvents(UUID owner) {
         return repo.events(owner.toString(), null, null).stream().map(this::summary).toList();
     }
@@ -206,27 +201,6 @@ public class EventApplicationService {
         ensureOwner(eid, o);
         if (repo.child("event_schedules", id, eid).isEmpty()) throw notFound("Schedule", id);
         repo.deleteChild("event_schedules", id, eid);
-    }
-
-    public TimelineResponse createTimeline(UUID eid, UUID o, TimelineRequest r) {
-        ensureOwner(eid, o);
-        if (blank(r.getTitle()) || r.getDueDate() == null)
-            throw bad("Timeline title and dueDate are required");
-        UUID id = repo.insertTimeline(eid, r);
-        return timeline(repo.child("event_timelines", id, eid).orElseThrow());
-    }
-
-    public TimelineResponse updateTimeline(UUID eid, UUID id, UUID o, TimelineRequest r) {
-        ensureOwner(eid, o);
-        if (repo.child("event_timelines", id, eid).isEmpty()) throw notFound("Timeline", id);
-        repo.updateTimeline(id, eid, r);
-        return timeline(repo.child("event_timelines", id, eid).orElseThrow());
-    }
-
-    public void deleteTimeline(UUID eid, UUID id, UUID o) {
-        ensureOwner(eid, o);
-        if (repo.child("event_timelines", id, eid).isEmpty()) throw notFound("Timeline", id);
-        repo.deleteChild("event_timelines", id, eid);
     }
 
     public List<InvitationResponse> invitations(UUID eid, UUID o) {

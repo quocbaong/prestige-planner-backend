@@ -223,35 +223,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public UUID insertTimeline(UUID eventId, TimelineRequest request) {
-        UUID id = UUID.randomUUID();
-        Instant now = Instant.now();
-        timelines.save(EventTimeline.builder()
-                .id(id).eventId(eventId).title(request.getTitle()).description(request.getDescription())
-                .dueDate(request.getDueDate()).status(defaultText(request.getStatus(), "PENDING"))
-                .assignee(request.getAssignee()).priority(defaultText(request.getPriority(), "NORMAL"))
-                .progress(value(request.getProgress())).sortOrder(value(request.getSortOrder()))
-                .createdAt(now).updatedAt(now).build());
-        return id;
-    }
-
-    @Override
-    public void updateTimeline(UUID id, UUID eventId, TimelineRequest request) {
-        timelines.findByIdAndEventId(id, eventId).ifPresent(timeline -> {
-            if (request.getTitle() != null) timeline.setTitle(request.getTitle());
-            if (request.getDescription() != null) timeline.setDescription(request.getDescription());
-            if (request.getDueDate() != null) timeline.setDueDate(request.getDueDate());
-            if (request.getStatus() != null) timeline.setStatus(request.getStatus());
-            if (request.getAssignee() != null) timeline.setAssignee(request.getAssignee());
-            if (request.getPriority() != null) timeline.setPriority(request.getPriority());
-            if (request.getProgress() != null) timeline.setProgress(request.getProgress());
-            if (request.getSortOrder() != null) timeline.setSortOrder(request.getSortOrder());
-            timeline.setUpdatedAt(Instant.now());
-            timelines.save(timeline);
-        });
-    }
-
-    @Override
     public void deleteChild(String table, UUID id, UUID eventId) {
         switch (table) {
             case "event_schedules" -> schedules.findByIdAndEventId(id, eventId).ifPresent(schedules::delete);
@@ -479,7 +450,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     private static String nullableCategory(String value) { return value == null || value.isBlank() ? null : value.toUpperCase(Locale.ROOT); }
     private static String timezone(String value) { return value == null || value.isBlank() ? "UTC" : value; }
     private static int value(Integer value) { return value == null ? 0 : value; }
-    private static String defaultText(String value, String fallback) { return value == null || value.isBlank() ? fallback : value; }
     private static <T> T defaultValue(T value, T fallback) { return value == null ? fallback : value; }
     private static String pgArray(List<String> values) {
         if (values == null || values.isEmpty()) return "{}";
