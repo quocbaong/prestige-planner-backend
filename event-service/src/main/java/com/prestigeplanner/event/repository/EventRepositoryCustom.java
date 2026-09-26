@@ -65,6 +65,4 @@ public interface EventRepositoryCustom {
     boolean beginInbox(UUID messageId, String type, String correlationId);
 
     List<Map<String, Object>> adminEvents(String status);
-
-    void adminState(UUID id, String state);
 }

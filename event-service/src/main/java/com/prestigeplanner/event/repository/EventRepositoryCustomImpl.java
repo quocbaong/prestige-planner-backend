@@ -235,12 +235,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
                 .map(this::eventMap).toList();
     }
 
-    @Override
-    public void adminState(UUID id, String state) {
-        if ("APPROVE".equals(state)) state(id, null, true, false, null);
-        else state(id, "CANCELLED", false, false, null);
-    }
-
     private Map<String, Object> eventMap(Event event) {
         Map<String, Object> map = new LinkedHashMap<>();
         put(map, "id", event.getId()); put(map, "organizer_id", event.getOrganizerId()); put(map, "title", event.getTitle());

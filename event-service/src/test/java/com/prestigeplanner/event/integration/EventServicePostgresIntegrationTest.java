@@ -24,6 +24,7 @@ import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.repository.InvitationRepository;
 import com.prestigeplanner.event.repository.ReviewRepository;
 import com.prestigeplanner.event.repository.TemplateRepository;
+import com.prestigeplanner.event.service.AdminEventService;
 import com.prestigeplanner.event.service.EventApplicationService;
 import com.prestigeplanner.event.service.ReviewService;
 
@@ -76,6 +77,7 @@ class EventServicePostgresIntegrationTest {
     }
 
     @Autowired EventApplicationService service;
+    @Autowired AdminEventService admin;
     @Autowired ReviewService reviews;
     @Autowired EventRepository repository;
     @Autowired EventOutboxRepository outbox;
@@ -240,7 +242,7 @@ class EventServicePostgresIntegrationTest {
         CreateEventRequest create = request("Phase Five Event");
         EventResponse event = service.create(owner, create);
         assertThat(service.submit(event.getId(), owner).getIsPendingApproval()).isTrue();
-        service.adminApprove(event.getId());
+        admin.approve(event.getId());
         Instant saleStart = Instant.parse("2026-10-01T00:00:00Z");
         Instant saleEnd = Instant.parse("2026-11-01T00:00:00Z");
         TicketCatalogSnapshot standard = new TicketCatalogSnapshot(
