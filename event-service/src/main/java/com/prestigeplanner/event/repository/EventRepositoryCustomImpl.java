@@ -20,7 +20,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     private final TicketProjectionRepository ticketProjections;
     private final ScheduleRepository schedules;
     private final TimelineRepository timelines;
-    private final VenueRepository venues;
     private final InvitationRepository invitations;
     private final TemplateRepository templates;
     private final ReviewRepository reviews;
@@ -35,7 +34,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
             TicketProjectionRepository ticketProjections,
             ScheduleRepository schedules,
             TimelineRepository timelines,
-            VenueRepository venues,
             InvitationRepository invitations,
             TemplateRepository templates,
             ReviewRepository reviews,
@@ -48,7 +46,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         this.ticketProjections = ticketProjections;
         this.schedules = schedules;
         this.timelines = timelines;
-        this.venues = venues;
         this.invitations = invitations;
         this.templates = templates;
         this.reviews = reviews;
@@ -271,44 +268,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public List<Map<String, Object>> venues(UUID owner) {
-        return venues.findByOrganizerIdOrderByNameAsc(owner).stream().map(this::venueMap).toList();
-    }
-
-    @Override
-    public Optional<Map<String, Object>> venue(UUID id, UUID owner) {
-        return venues.findByIdAndOrganizerId(id, owner).map(this::venueMap);
-    }
-
-    @Override
-    public UUID insertVenue(UUID owner, VenueRequest request) {
-        UUID id = UUID.randomUUID();
-        Instant now = Instant.now();
-        venues.save(Venue.builder().id(id).organizerId(owner).name(request.getName()).address(request.getAddress())
-                .city(request.getCity()).capacity(request.getCapacity()).imageUrl(request.getImageUrl())
-                .createdAt(now).updatedAt(now).build());
-        return id;
-    }
-
-    @Override
-    public void updateVenue(UUID id, UUID owner, VenueRequest request) {
-        venues.findByIdAndOrganizerId(id, owner).ifPresent(venue -> {
-            if (request.getName() != null) venue.setName(request.getName());
-            if (request.getAddress() != null) venue.setAddress(request.getAddress());
-            if (request.getCity() != null) venue.setCity(request.getCity());
-            if (request.getCapacity() != null) venue.setCapacity(request.getCapacity());
-            if (request.getImageUrl() != null) venue.setImageUrl(request.getImageUrl());
-            venue.setUpdatedAt(Instant.now());
-            venues.save(venue);
-        });
-    }
-
-    @Override
-    public void deleteVenue(UUID id, UUID owner) {
-        venues.findByIdAndOrganizerId(id, owner).ifPresent(venues::delete);
-    }
-
-    @Override
     public List<Map<String, Object>> invitations(UUID eventId) {
         String title = eventTitle(eventId);
         return invitations.findByEventIdOrderByCreatedAtDesc(eventId).stream()
@@ -519,14 +478,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         put(map, "description", timeline.getDescription()); put(map, "due_date", timeline.getDueDate()); put(map, "status", timeline.getStatus());
         put(map, "assignee", timeline.getAssignee()); put(map, "priority", timeline.getPriority()); put(map, "progress", timeline.getProgress());
         put(map, "sort_order", timeline.getSortOrder()); put(map, "created_at", timeline.getCreatedAt()); put(map, "updated_at", timeline.getUpdatedAt());
-        return map;
-    }
-
-    private Map<String, Object> venueMap(Venue venue) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        put(map, "id", venue.getId()); put(map, "organizer_id", venue.getOrganizerId()); put(map, "name", venue.getName());
-        put(map, "address", venue.getAddress()); put(map, "city", venue.getCity()); put(map, "capacity", venue.getCapacity());
-        put(map, "image_url", venue.getImageUrl()); put(map, "created_at", venue.getCreatedAt()); put(map, "updated_at", venue.getUpdatedAt());
         return map;
     }
 

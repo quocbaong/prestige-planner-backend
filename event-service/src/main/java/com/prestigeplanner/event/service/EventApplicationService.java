@@ -184,32 +184,6 @@ public class EventApplicationService {
         return response(repo.byId(id).orElseThrow());
     }
 
-    public List<VenueResponse> venues(UUID owner) {
-        return repo.venues(owner).stream().map(this::venue).toList();
-    }
-
-    public VenueResponse createVenue(UUID o, VenueRequest r) {
-        if (blank(r.getName())
-                || blank(r.getAddress())
-                || blank(r.getCity())
-                || r.getCapacity() == null
-                || r.getCapacity() <= 0)
-            throw bad("Venue name, address, city and positive capacity are required");
-        UUID id = repo.insertVenue(o, r);
-        return venue(repo.venue(id, o).orElseThrow());
-    }
-
-    public VenueResponse updateVenue(UUID id, UUID o, VenueRequest r) {
-        if (repo.venue(id, o).isEmpty()) throw notFound("Venue", id);
-        repo.updateVenue(id, o, r);
-        return venue(repo.venue(id, o).orElseThrow());
-    }
-
-    public void deleteVenue(UUID id, UUID o) {
-        if (repo.venue(id, o).isEmpty()) throw notFound("Venue", id);
-        repo.deleteVenue(id, o);
-    }
-
     public ScheduleResponse createSchedule(UUID eid, UUID o, ScheduleRequest r) {
         ensureOwner(eid, o);
         if (blank(r.getTitle())) throw bad("Schedule title is required");
@@ -632,19 +606,6 @@ public class EventApplicationService {
         x.setPriority(str(e, "priority"));
         x.setProgress(num(e, "progress"));
         x.setSortOrder(num(e, "sort_order"));
-        x.setCreatedAt(instant(e, "created_at"));
-        x.setUpdatedAt(instant(e, "updated_at"));
-        return x;
-    }
-
-    private VenueResponse venue(Map<String, Object> e) {
-        VenueResponse x = new VenueResponse();
-        x.setId((UUID) e.get("id"));
-        x.setName(str(e, "name"));
-        x.setAddress(str(e, "address"));
-        x.setCity(str(e, "city"));
-        x.setCapacity(num(e, "capacity"));
-        x.setImageUrl(str(e, "image_url"));
         x.setCreatedAt(instant(e, "created_at"));
         x.setUpdatedAt(instant(e, "updated_at"));
         return x;

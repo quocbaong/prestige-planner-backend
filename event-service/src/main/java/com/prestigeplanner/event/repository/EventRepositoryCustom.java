@@ -60,16 +60,6 @@ public interface EventRepositoryCustom {
 
     void deleteChild(String table, UUID id, UUID eid);
 
-    List<Map<String, Object>> venues(UUID owner);
-
-    Optional<Map<String, Object>> venue(UUID id, UUID owner);
-
-    UUID insertVenue(UUID owner, VenueRequest r);
-
-    void updateVenue(UUID id, UUID owner, VenueRequest r);
-
-    void deleteVenue(UUID id, UUID owner);
-
     List<Map<String, Object>> invitations(UUID eid);
 
     List<UUID> insertInvites(UUID eid, UUID owner, InvitationRequest r);
