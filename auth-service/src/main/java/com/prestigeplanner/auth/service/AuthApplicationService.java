@@ -35,6 +35,17 @@ import java.util.UUID;
 @Service
 public class AuthApplicationService {
     private static final Duration OTP_TTL = Duration.ofMinutes(5);
+
+    /**
+     * Roles a caller may claim through public self-registration. ADMIN is deliberately absent:
+     * the only path that mints an ADMIN is
+     * {@link com.prestigeplanner.auth.config.AdminBootstrapRunner}, driven by deploy-time
+     * environment variables. Widening this set re-opens privilege escalation via
+     * POST /api/v1/auth/register.
+     */
+    public static final java.util.Set<String> ALLOWED_ROLES =
+            java.util.Set.of("ORGANIZER", "ATTENDEE");
+
     private final CredentialRepository credentials;
     private final RefreshSessionRepository sessions;
     private final LoginAuditRepository audits;
@@ -75,7 +86,7 @@ public class AuthApplicationService {
         if (credentials.existsEmail(request.getEmail()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already exists");
         String role = request.getRole() == null ? "ATTENDEE" : request.getRole().toUpperCase();
-        if (!java.util.Set.of("ADMIN", "ORGANIZER", "ATTENDEE").contains(role))
+        if (!ALLOWED_ROLES.contains(role))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role");
         UUID userId = UUID.randomUUID();
         Credential credential =
@@ -109,14 +120,60 @@ public class AuthApplicationService {
         issueOtp("otp:", request.getEmail(), "Xác thực tài khoản Prestige Planner", userId);
     }
 
+    /**
+     * Creates an ADMIN out of band, for deploy-time bootstrapping via
+     * {@link com.prestigeplanner.auth.config.AdminBootstrapRunner}.
+     *
+     * <p>This deliberately mirrors {@link #register} minus the OTP: it writes the credential and
+     * appends the UserRegistered event to the outbox. The event is not optional -- user-service
+     * builds the profile row from it, and token issuance calls user-service for that profile. An
+     * ADMIN without the event can authenticate but never receives a token; login fails with 503
+     * "User profile is not synchronized yet".
+     *
+     * <p>The account is created verified and active because it is provisioned out of band and has
+     * no OTP to confirm.
+     *
+     * @return false when an account with this email already exists, so callers stay idempotent
+     */
+    @Transactional
+    public boolean provisionAdmin(String email, String rawPassword) {
+        if (credentials.existsEmail(email)) return false;
+        UUID userId = UUID.randomUUID();
+        credentials.insert(
+                new Credential(userId, email, passwords.encode(rawPassword), "ADMIN", true, true));
+        UUID eventId = UUID.randomUUID();
+        outbox.append(
+                eventId,
+                "UserRegistered",
+                userId,
+                toJson(
+                        envelope(
+                                eventId,
+                                "UserRegistered",
+                                userId,
+                                new UserRegisteredEvent(
+                                        userId, email, "ADMIN", "Administrator", "", true))));
+        return true;
+    }
+
     public AuthResponse login(LoginRequest request) {
         Credential c = credentials.byEmail(request.getEmail()).orElse(null);
-        boolean ok =
+        boolean passwordOk =
                 c != null
                         && c.isActive()
                         && passwords.matches(request.getPassword(), c.getPasswordHash());
-        audits.record(request.getEmail(), c == null ? null : c.getUserId(), ok);
-        if (!ok) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Bad credentials");
+        boolean verified = passwordOk && c.isVerified();
+        // Audit the outcome that actually happened: a correct password on an unverified account
+        // yields no tokens, so it is recorded as a failed login, not a success.
+        audits.record(request.getEmail(), c == null ? null : c.getUserId(), verified);
+        if (!passwordOk) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Bad credentials");
+        // An account that never confirmed its OTP must not receive tokens. This is checked after
+        // the password so that only a caller who already knows the password can learn that an
+        // address is registered-but-unverified.
+        if (!verified)
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Tài khoản chưa được xác thực. Vui lòng xác thực email trước khi đăng nhập.");
         return tokens(c);
     }
 
@@ -133,6 +190,7 @@ public class AuthApplicationService {
                 credentials
                         .byId(userId)
                         .filter(Credential::isActive)
+                        .filter(Credential::isVerified)
                         .orElseThrow(
                                 () ->
                                         new ResponseStatusException(
