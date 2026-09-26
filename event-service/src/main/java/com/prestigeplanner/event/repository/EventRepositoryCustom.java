@@ -48,16 +48,6 @@ public interface EventRepositoryCustom {
 
     List<Map<String, Object>> timelines(UUID eid);
 
-    Optional<Map<String, Object>> child(String table, UUID id, UUID eid);
-
-    List<Map<String, Object>> invitations(UUID eid);
-
-    List<UUID> insertInvites(UUID eid, UUID owner, InvitationRequest r);
-
-    Optional<Map<String, Object>> invite(String token);
-
-    void acceptInvite(UUID id);
-
     void outbox(
             UUID id,
             UUID aggregateId,

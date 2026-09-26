@@ -13,7 +13,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -26,17 +25,12 @@ public class EventApplicationService {
     private final EventRepository repo;
     private final ObjectMapper json;
     private final TicketCatalogPort ticketCatalog;
-    private final String frontendUrl;
 
     public EventApplicationService(
-            EventRepository repo,
-            ObjectMapper json,
-            TicketCatalogPort ticketCatalog,
-            @Value("${prestigeplanner.event.frontend-url:http://localhost:5173}") String frontendUrl) {
+            EventRepository repo, ObjectMapper json, TicketCatalogPort ticketCatalog) {
         this.repo = repo;
         this.json = json;
         this.ticketCatalog = ticketCatalog;
-        this.frontendUrl = frontendUrl;
     }
 
     public List<EventSummaryResponse> publicEvents(EventFilterRequest f) {
@@ -171,50 +165,6 @@ public class EventApplicationService {
             throw bad("Only published events can pause/resume sales.");
         repo.state(id, null, null, null, !bool(e, "is_sales_active"));
         return response(repo.byId(id).orElseThrow());
-    }
-
-    public List<InvitationResponse> invitations(UUID eid, UUID o) {
-        ensureOwner(eid, o);
-        return repo.invitations(eid).stream().map(this::invite).toList();
-    }
-
-    @Transactional
-    public List<InvitationResponse> createInvitations(UUID eid, UUID o, InvitationRequest r) {
-        ensureOwner(eid, o);
-        if (r.getEmails() == null || r.getEmails().isEmpty())
-            throw bad("At least one invitation email is required");
-        Map<String, Object> e = repo.byId(eid).orElseThrow();
-        return repo.insertInvites(eid, o, r).stream()
-                .map(id -> {
-                    Map<String, Object> invitation = repo.child("invitations", id, eid).orElseThrow();
-                    String token = String.valueOf(invitation.get("token"));
-                    var payload = new InvitationCreatedEvent(
-                            id,
-                            token,
-                            new InvitationCreatedEvent.Invitee(String.valueOf(invitation.get("email"))),
-                            new InvitationCreatedEvent.Organizer(o),
-                            new InvitationCreatedEvent.EventSnapshot(
-                                    eid,
-                                    str(e, "title"),
-                                    instant(e, "start_date"),
-                                    str(e, "venue"),
-                                    str(e, "address")),
-                            frontendUrl + "/invitations/" + token);
-                    emit("invitation.created", id, payload);
-                    return invite(invitation);
-                })
-                .toList();
-    }
-
-    public InvitationResponse accept(String token) {
-        Map<String, Object> i =
-                repo.invite(token)
-                        .orElseThrow(
-                                () ->
-                                        new ResponseStatusException(
-                                                HttpStatus.NOT_FOUND, "Invitation not found"));
-        if (!"ACCEPTED".equals(str(i, "status"))) repo.acceptInvite((UUID) i.get("id"));
-        return invite(repo.invite(token).orElseThrow());
     }
 
     public List<EventResponse> adminEvents(String status) {
@@ -502,20 +452,6 @@ public class EventApplicationService {
         x.setSortOrder(num(e, "sort_order"));
         x.setCreatedAt(instant(e, "created_at"));
         x.setUpdatedAt(instant(e, "updated_at"));
-        return x;
-    }
-
-    private InvitationResponse invite(Map<String, Object> e) {
-        InvitationResponse x = new InvitationResponse();
-        x.setId((UUID) e.get("id"));
-        x.setEventId((UUID) e.get("event_id"));
-        x.setEventTitle(str(e, "event_title"));
-        x.setEmail(str(e, "email"));
-        x.setToken(str(e, "token"));
-        x.setStatus(str(e, "status"));
-        x.setSentAt(instant(e, "sent_at"));
-        x.setRespondedAt(instant(e, "responded_at"));
-        x.setCreatedAt(instant(e, "created_at"));
         return x;
     }
 

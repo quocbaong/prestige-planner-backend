@@ -185,48 +185,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public Optional<Map<String, Object>> child(String table, UUID id, UUID eventId) {
-        return switch (table) {
-            case "event_schedules" -> schedules.findByIdAndEventId(id, eventId).map(this::scheduleMap);
-            case "event_timelines" -> timelines.findByIdAndEventId(id, eventId).map(this::timelineMap);
-            case "invitations" -> invitations.findByIdAndEventId(id, eventId).map(i -> invitationMap(i, eventTitle(eventId)));
-            default -> throw new IllegalArgumentException("Unsupported child table: " + table);
-        };
-    }
-
-    @Override
-    public List<Map<String, Object>> invitations(UUID eventId) {
-        String title = eventTitle(eventId);
-        return invitations.findByEventIdOrderByCreatedAtDesc(eventId).stream()
-                .map(invitation -> invitationMap(invitation, title)).toList();
-    }
-
-    @Override
-    @Transactional
-    public List<UUID> insertInvites(UUID eventId, UUID owner, InvitationRequest request) {
-        Set<String> existing = invitations.findByEventIdOrderByCreatedAtDesc(eventId).stream()
-                .map(Invitation::getEmail).collect(java.util.stream.Collectors.toSet());
-        List<UUID> ids = new ArrayList<>();
-        for (String email : request.getEmails()) {
-            if (!existing.add(email)) continue;
-            UUID id = UUID.randomUUID();
-            invitations.insertInvitation(id, eventId, owner, email, UUID.randomUUID().toString());
-            ids.add(id);
-        }
-        return ids;
-    }
-
-    @Override
-    public Optional<Map<String, Object>> invite(String token) {
-        return invitations.findByToken(token).map(invitation -> invitationMap(invitation, eventTitle(invitation.getEventId())));
-    }
-
-    @Override
-    public void acceptInvite(UUID id) {
-        invitations.accept(id);
-    }
-
-    @Override
     public void outbox(UUID id, UUID aggregateId, String type, Map<String, Object> payload,
                        String correlationId, String topic) {
         try {
@@ -329,10 +287,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         return settings.findAll(org.springframework.data.domain.Sort.by("key")).stream().map(this::settingMap).toList();
     }
 
-    private String eventTitle(UUID eventId) {
-        return events.findById(eventId).map(Event::getTitle).orElse(null);
-    }
-
     private Map<String, Object> eventMap(Event event) {
         Map<String, Object> map = new LinkedHashMap<>();
         put(map, "id", event.getId()); put(map, "organizer_id", event.getOrganizerId()); put(map, "title", event.getTitle());
@@ -364,15 +318,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         put(map, "description", timeline.getDescription()); put(map, "due_date", timeline.getDueDate()); put(map, "status", timeline.getStatus());
         put(map, "assignee", timeline.getAssignee()); put(map, "priority", timeline.getPriority()); put(map, "progress", timeline.getProgress());
         put(map, "sort_order", timeline.getSortOrder()); put(map, "created_at", timeline.getCreatedAt()); put(map, "updated_at", timeline.getUpdatedAt());
-        return map;
-    }
-
-    private Map<String, Object> invitationMap(Invitation invitation, String eventTitle) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        put(map, "id", invitation.getId()); put(map, "event_id", invitation.getEventId()); put(map, "event_title", eventTitle);
-        put(map, "invited_by", invitation.getInvitedBy()); put(map, "email", invitation.getEmail()); put(map, "token", invitation.getToken());
-        put(map, "status", enumName(invitation.getStatus())); put(map, "sent_at", invitation.getSentAt()); put(map, "responded_at", invitation.getRespondedAt());
-        put(map, "created_at", invitation.getCreatedAt()); put(map, "updated_at", invitation.getUpdatedAt());
         return map;
     }
 
