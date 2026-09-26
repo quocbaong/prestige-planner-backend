@@ -21,7 +21,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     private final ScheduleRepository schedules;
     private final TimelineRepository timelines;
     private final InvitationRepository invitations;
-    private final TemplateRepository templates;
     private final ReviewRepository reviews;
     private final EventMetricsRepository metrics;
     private final EventInboxRepository inbox;
@@ -35,7 +34,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
             ScheduleRepository schedules,
             TimelineRepository timelines,
             InvitationRepository invitations,
-            TemplateRepository templates,
             ReviewRepository reviews,
             EventMetricsRepository metrics,
             EventInboxRepository inbox,
@@ -47,7 +45,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         this.schedules = schedules;
         this.timelines = timelines;
         this.invitations = invitations;
-        this.templates = templates;
         this.reviews = reviews;
         this.metrics = metrics;
         this.inbox = inbox;
@@ -360,20 +357,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public List<Map<String, Object>> templates(UUID owner) {
-        return templates.findByOrganizerIdOrderByCreatedAtDesc(owner).stream().map(this::templateMap).toList();
-    }
-
-    @Override
-    public UUID insertTemplate(UUID owner, TemplateRequest request, String json1, String json2, String json3) {
-        UUID id = UUID.randomUUID();
-        templates.insertTemplate(id, owner, request.getName(), request.getDescription(), request.getCategory(),
-                request.getVenue(), request.getAddress(), request.getCity(), request.getBannerUrl(),
-                pgArray(request.getTags()), json1, json2, json3);
-        return id;
-    }
-
-    @Override
     public Optional<Map<String, Object>> review(UUID eventId, UUID userId) {
         return reviews.findByEventIdAndUserId(eventId, userId)
                 .map(review -> reviewMap(review, eventTitle(eventId)));
@@ -490,17 +473,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         return map;
     }
 
-    private Map<String, Object> templateMap(EventTemplate template) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        put(map, "id", template.getId()); put(map, "organizer_id", template.getOrganizerId()); put(map, "name", template.getName());
-        put(map, "description", template.getDescription()); put(map, "category", enumName(template.getCategory())); put(map, "venue", template.getVenue());
-        put(map, "address", template.getAddress()); put(map, "city", template.getCity()); put(map, "banner_url", template.getBannerUrl());
-        put(map, "tags", template.getTags() == null ? new String[0] : template.getTags().toArray(String[]::new));
-        put(map, "ticket_types_json", template.getTicketTypes()); put(map, "schedules_json", template.getSchedules());
-        put(map, "timelines_json", template.getTimelines()); put(map, "created_at", template.getCreatedAt()); put(map, "updated_at", template.getUpdatedAt());
-        return map;
-    }
-
     private Map<String, Object> reviewMap(Review review, String eventTitle) {
         Map<String, Object> map = new LinkedHashMap<>();
         put(map, "id", review.getId()); put(map, "event_id", review.getEventId()); put(map, "user_id", review.getUserId());
@@ -545,12 +517,12 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     private static String category(String value) { return value == null || value.isBlank() ? "OTHER" : value.toUpperCase(Locale.ROOT); }
     private static String nullableCategory(String value) { return value == null || value.isBlank() ? null : value.toUpperCase(Locale.ROOT); }
     private static String timezone(String value) { return value == null || value.isBlank() ? "UTC" : value; }
-    private static String pgArray(List<String> values) {
-        if (values == null || values.isEmpty()) return "{}";
-        return "{" + values.stream().map(v -> "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\"").collect(java.util.stream.Collectors.joining(",")) + "}";
-    }
-    private static String nullablePgArray(List<String> values) { return values == null ? null : pgArray(values); }
     private static int value(Integer value) { return value == null ? 0 : value; }
     private static String defaultText(String value, String fallback) { return value == null || value.isBlank() ? fallback : value; }
     private static <T> T defaultValue(T value, T fallback) { return value == null ? fallback : value; }
+    private static String pgArray(List<String> values) {
+        if (values == null || values.isEmpty()) return "{}";
+        return "{" + values.stream().map(value -> "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"").collect(java.util.stream.Collectors.joining(",")) + "}";
+    }
+    private static String nullablePgArray(List<String> values) { return values == null ? null : pgArray(values); }
 }

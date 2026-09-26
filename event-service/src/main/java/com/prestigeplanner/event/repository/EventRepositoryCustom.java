@@ -86,10 +86,6 @@ public interface EventRepositoryCustom {
 
     void incrementMetric(UUID eventId, String column);
 
-    List<Map<String, Object>> templates(UUID owner);
-
-    UUID insertTemplate(UUID owner, TemplateRequest r, String json1, String json2, String json3);
-
     Optional<Map<String, Object>> review(UUID eid, UUID uid);
 
     List<Map<String, Object>> reviews(UUID uid);

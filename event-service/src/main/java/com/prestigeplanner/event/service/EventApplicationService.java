@@ -1,6 +1,5 @@
 package com.prestigeplanner.event.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.event.client.TicketCatalogPort;
 import com.prestigeplanner.event.client.TicketCatalogSnapshot;
@@ -272,29 +271,6 @@ public class EventApplicationService {
                                                 HttpStatus.NOT_FOUND, "Invitation not found"));
         if (!"ACCEPTED".equals(str(i, "status"))) repo.acceptInvite((UUID) i.get("id"));
         return invite(repo.invite(token).orElseThrow());
-    }
-
-    public List<TemplateResponse> templates(UUID o) {
-        return repo.templates(o).stream().map(this::template).toList();
-    }
-
-    public TemplateResponse createTemplate(UUID o, TemplateRequest r) {
-        try {
-            UUID id =
-                    repo.insertTemplate(
-                            o,
-                            r,
-                            node(r.getTicketTypes()),
-                            node(r.getSchedules()),
-                            node(r.getTimelines()));
-            return template(
-                    repo.templates(o).stream()
-                            .filter(x -> id.equals(x.get("id")))
-                            .findFirst()
-                            .orElseThrow());
-        } catch (Exception e) {
-            throw bad("Invalid template payload");
-        }
     }
 
     public List<ReviewResponse> reviews(UUID uid) {
@@ -625,36 +601,6 @@ public class EventApplicationService {
         return x;
     }
 
-    private TemplateResponse template(Map<String, Object> e) {
-        TemplateResponse x = new TemplateResponse();
-        x.setId((UUID) e.get("id"));
-        x.setName(str(e, "name"));
-        x.setDescription(str(e, "description"));
-        x.setCategory(str(e, "category"));
-        x.setVenue(str(e, "venue"));
-        x.setAddress(str(e, "address"));
-        x.setCity(str(e, "city"));
-        x.setBannerUrl(str(e, "banner_url"));
-        x.setTags(tags(e.get("tags")));
-        try {
-            x.setTicketTypes(
-                    e.get("ticket_types_json") == null
-                            ? null
-                            : json.readTree(String.valueOf(e.get("ticket_types_json"))));
-            x.setSchedules(
-                    e.get("schedules_json") == null
-                            ? null
-                            : json.readTree(String.valueOf(e.get("schedules_json"))));
-            x.setTimelines(
-                    e.get("timelines_json") == null
-                            ? null
-                            : json.readTree(String.valueOf(e.get("timelines_json"))));
-        } catch (Exception ignored) {
-        }
-        x.setCreatedAt(instant(e, "created_at"));
-        return x;
-    }
-
     private ReviewResponse review(Map<String, Object> e) {
         ReviewResponse x = new ReviewResponse();
         x.setId((UUID) e.get("id"));
@@ -699,10 +645,6 @@ public class EventApplicationService {
 
     private RuntimeException conflict(String x) {
         return new ResponseStatusException(HttpStatus.CONFLICT, x);
-    }
-
-    private String node(JsonNode n) {
-        return n == null ? null : n.toString();
     }
 
     private void emit(String type, UUID id, Object event) {
