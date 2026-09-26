@@ -67,8 +67,4 @@ public interface EventRepositoryCustom {
     List<Map<String, Object>> adminEvents(String status);
 
     void adminState(UUID id, String state);
-
-    void saveSetting(String k, String v, String type, UUID by);
-
-    List<Map<String, Object>> settings();
 }

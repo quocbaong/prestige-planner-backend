@@ -241,24 +241,6 @@ public class EventApplicationService {
                 });
     }
 
-    public List<EventSettingResponse> settings() {
-        return repo.settings().stream()
-                .map(
-                        x ->
-                                new EventSettingResponse(
-                                        str(x, "setting_key"),
-                                        str(x, "setting_value"),
-                                        str(x, "value_type")))
-                .toList();
-    }
-
-    public void setting(UUID user, String k, String v, String type) {
-        if (k == null || !k.startsWith("event."))
-            throw bad("Only event namespace settings are owned here");
-        if (v == null) throw bad("settingValue is required");
-        repo.saveSetting(k, v, type == null ? "string" : type, user);
-    }
-
     private Map<String, Object> ensureOwner(UUID id, UUID o) {
         return repo.byOwner(id, o)
                 .orElseThrow(

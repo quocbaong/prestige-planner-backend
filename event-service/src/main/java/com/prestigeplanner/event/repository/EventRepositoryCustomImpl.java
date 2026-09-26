@@ -24,7 +24,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     private final EventMetricsRepository metrics;
     private final EventInboxRepository inbox;
     private final EventOutboxRepository outbox;
-    private final EventSettingRepository settings;
     private final ObjectMapper json;
 
     public EventRepositoryCustomImpl(
@@ -36,7 +35,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
             EventMetricsRepository metrics,
             EventInboxRepository inbox,
             EventOutboxRepository outbox,
-            EventSettingRepository settings,
             ObjectMapper json) {
         this.events = events;
         this.ticketProjections = ticketProjections;
@@ -46,7 +44,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         this.metrics = metrics;
         this.inbox = inbox;
         this.outbox = outbox;
-        this.settings = settings;
         this.json = json;
     }
 
@@ -244,21 +241,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         else state(id, "CANCELLED", false, false, null);
     }
 
-    @Override
-    public void saveSetting(String key, String value, String valueType, UUID updatedBy) {
-        EventSetting setting = settings.findById(key).orElseGet(() -> EventSetting.builder().key(key).build());
-        setting.setValue(value);
-        setting.setValueType(valueType);
-        setting.setUpdatedBy(updatedBy);
-        setting.setUpdatedAt(Instant.now());
-        settings.save(setting);
-    }
-
-    @Override
-    public List<Map<String, Object>> settings() {
-        return settings.findAll(org.springframework.data.domain.Sort.by("key")).stream().map(this::settingMap).toList();
-    }
-
     private Map<String, Object> eventMap(Event event) {
         Map<String, Object> map = new LinkedHashMap<>();
         put(map, "id", event.getId()); put(map, "organizer_id", event.getOrganizerId()); put(map, "title", event.getTitle());
@@ -313,13 +295,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         put(map, "sale_start_date", projection.getSaleStartDate()); put(map, "sale_end_date", projection.getSaleEndDate());
         put(map, "is_active", projection.isActive());
         put(map, "source_event_id", projection.getSourceEventId()); put(map, "updated_at", projection.getUpdatedAt());
-        return map;
-    }
-
-    private Map<String, Object> settingMap(EventSetting setting) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        put(map, "setting_key", setting.getKey()); put(map, "setting_value", setting.getValue()); put(map, "value_type", setting.getValueType());
-        put(map, "updated_at", setting.getUpdatedAt()); put(map, "updated_by", setting.getUpdatedBy());
         return map;
     }
 
