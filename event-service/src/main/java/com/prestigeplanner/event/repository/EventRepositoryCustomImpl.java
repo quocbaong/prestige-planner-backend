@@ -48,21 +48,18 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public List<Map<String, Object>> events(String owner, String path, EventFilterRequest filter) {
+    public List<Event> events(String owner, String path, EventFilterRequest filter) {
         UUID ownerId = owner == null ? null : UUID.fromString(owner);
         return events.searchEvents(
-                        ownerId,
-                        search(filter),
-                        filter == null ? null : filter.getCategory(),
-                        filter == null ? null : filter.getStatus(),
-                        filter == null ? null : filter.getCity(),
-                        filter == null ? null : filter.getStartDateFrom(),
-                        filter == null ? null : filter.getStartDateTo(),
-                        filter == null ? null : filter.getEndDateFrom(),
-                        filter == null ? null : filter.getIsFeatured())
-                .stream()
-                .map(this::eventMap)
-                .toList();
+                ownerId,
+                search(filter),
+                filter == null ? null : filter.getCategory(),
+                filter == null ? null : filter.getStatus(),
+                filter == null ? null : filter.getCity(),
+                filter == null ? null : filter.getStartDateFrom(),
+                filter == null ? null : filter.getStartDateTo(),
+                filter == null ? null : filter.getEndDateFrom(),
+                filter == null ? null : filter.getIsFeatured());
     }
 
     private static String search(EventFilterRequest filter) {
@@ -71,25 +68,23 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public Optional<Map<String, Object>> byId(UUID id) {
-        return events.findById(id).map(this::eventMap);
+    public Optional<Event> byId(UUID id) {
+        return events.findById(id);
     }
 
     @Override
-    public Optional<Map<String, Object>> publicById(UUID id) {
-        return events.findById(id)
-                .filter(e -> EventStatus.PUBLISHED.equals(e.getStatus()))
-                .map(this::eventMap);
+    public Optional<Event> publicById(UUID id) {
+        return events.findById(id).filter(e -> EventStatus.PUBLISHED.equals(e.getStatus()));
     }
 
     @Override
-    public Optional<Map<String, Object>> byOwner(UUID id, UUID owner) {
-        return events.findByIdAndOrganizerId(id, owner).map(this::eventMap);
+    public Optional<Event> byOwner(UUID id, UUID owner) {
+        return events.findByIdAndOrganizerId(id, owner);
     }
 
     @Override
-    public Optional<Map<String, Object>> bySlug(String slug) {
-        return events.findPublishedBySlug(slug).map(this::eventMap);
+    public Optional<Event> bySlug(String slug) {
+        return events.findPublishedBySlug(slug);
     }
 
     @Override
@@ -133,10 +128,8 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public List<Map<String, Object>> projections(UUID eventId) {
-        return ticketProjections.findByEventIdOrderByUpdatedAtAsc(eventId).stream()
-                .map(this::ticketMap)
-                .toList();
+    public List<EventTicketTypeProjection> projections(UUID eventId) {
+        return ticketProjections.findByEventIdOrderByUpdatedAtAsc(eventId);
     }
 
     @Override
@@ -168,17 +161,13 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public List<Map<String, Object>> schedules(UUID eventId) {
-        return schedules.findByEventIdOrderBySortOrderAscStartTimeAsc(eventId).stream()
-                .map(this::scheduleMap)
-                .toList();
+    public List<EventSchedule> schedules(UUID eventId) {
+        return schedules.findByEventIdOrderBySortOrderAscStartTimeAsc(eventId);
     }
 
     @Override
-    public List<Map<String, Object>> timelines(UUID eventId) {
-        return timelines.findByEventIdOrderBySortOrderAscDueDateAsc(eventId).stream()
-                .map(this::timelineMap)
-                .toList();
+    public List<EventTimeline> timelines(UUID eventId) {
+        return timelines.findByEventIdOrderBySortOrderAscDueDateAsc(eventId);
     }
 
     @Override
@@ -229,44 +218,10 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public List<Map<String, Object>> adminEvents(String status) {
+    public List<Event> adminEvents(String status) {
         return events.searchEvents(null, null, null, status, null, null, null, null, null).stream()
                 .filter(event -> event.getStatus() != EventStatus.DRAFT || event.isPendingApproval())
-                .map(this::eventMap).toList();
-    }
-
-    private Map<String, Object> eventMap(Event event) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        put(map, "id", event.getId()); put(map, "organizer_id", event.getOrganizerId()); put(map, "title", event.getTitle());
-        put(map, "slug", event.getSlug()); put(map, "description", event.getDescription()); put(map, "short_desc", event.getShortDescription());
-        put(map, "category", enumName(event.getCategory())); put(map, "status", enumName(event.getStatus())); put(map, "is_approved", event.isApproved());
-        put(map, "is_pending_approval", event.isPendingApproval()); put(map, "is_sales_active", event.isSalesActive());
-        put(map, "banner_url", event.getBannerUrl()); put(map, "thumbnail_url", event.getThumbnailUrl()); put(map, "venue", event.getVenue());
-        put(map, "address", event.getAddress()); put(map, "city", event.getCity()); put(map, "latitude", event.getLatitude());
-        put(map, "longitude", event.getLongitude()); put(map, "timezone", event.getTimezone()); put(map, "start_date", event.getStartDate());
-        put(map, "end_date", event.getEndDate()); put(map, "registration_deadline", event.getRegistrationDeadline());
-        put(map, "max_attendees", event.getMaxAttendees()); put(map, "current_attendees", event.getCurrentAttendees());
-        put(map, "is_featured", event.isFeatured()); put(map, "tags", event.getTags() == null ? new String[0] : event.getTags().toArray(String[]::new));
-        put(map, "published_at", event.getPublishedAt()); put(map, "created_at", event.getCreatedAt()); put(map, "updated_at", event.getUpdatedAt());
-        return map;
-    }
-
-    private Map<String, Object> scheduleMap(EventSchedule schedule) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        put(map, "id", schedule.getId()); put(map, "event_id", schedule.getEventId()); put(map, "title", schedule.getTitle());
-        put(map, "description", schedule.getDescription()); put(map, "start_time", schedule.getStartTime()); put(map, "end_time", schedule.getEndTime());
-        put(map, "speaker", schedule.getSpeaker()); put(map, "location", schedule.getLocation()); put(map, "icon", schedule.getIcon());
-        put(map, "sort_order", schedule.getSortOrder()); put(map, "created_at", schedule.getCreatedAt()); put(map, "updated_at", schedule.getUpdatedAt());
-        return map;
-    }
-
-    private Map<String, Object> timelineMap(EventTimeline timeline) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        put(map, "id", timeline.getId()); put(map, "event_id", timeline.getEventId()); put(map, "title", timeline.getTitle());
-        put(map, "description", timeline.getDescription()); put(map, "due_date", timeline.getDueDate()); put(map, "status", timeline.getStatus());
-        put(map, "assignee", timeline.getAssignee()); put(map, "priority", timeline.getPriority()); put(map, "progress", timeline.getProgress());
-        put(map, "sort_order", timeline.getSortOrder()); put(map, "created_at", timeline.getCreatedAt()); put(map, "updated_at", timeline.getUpdatedAt());
-        return map;
+                .toList();
     }
 
     private Map<String, Object> outboxMap(EventOutboxEvent event) {
@@ -281,19 +236,7 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         return map;
     }
 
-    private Map<String, Object> ticketMap(EventTicketTypeProjection projection) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        put(map, "id", projection.getId()); put(map, "event_id", projection.getEventId()); put(map, "name", projection.getName());
-        put(map, "description", projection.getDescription()); put(map, "price", projection.getPrice()); put(map, "total_quantity", projection.getTotalQuantity());
-        put(map, "sold_quantity", projection.getSoldQuantity()); put(map, "max_per_order", projection.getMaxPerOrder());
-        put(map, "sale_start_date", projection.getSaleStartDate()); put(map, "sale_end_date", projection.getSaleEndDate());
-        put(map, "is_active", projection.isActive());
-        put(map, "source_event_id", projection.getSourceEventId()); put(map, "updated_at", projection.getUpdatedAt());
-        return map;
-    }
-
     private static void put(Map<String, Object> map, String key, Object value) { map.put(key, value); }
-    private static String enumName(Enum<?> value) { return value == null ? null : value.name(); }
     private static String category(String value) { return value == null || value.isBlank() ? "OTHER" : value.toUpperCase(Locale.ROOT); }
     private static String nullableCategory(String value) { return value == null || value.isBlank() ? null : value.toUpperCase(Locale.ROOT); }
     private static String timezone(String value) { return value == null || value.isBlank() ? "UTC" : value; }

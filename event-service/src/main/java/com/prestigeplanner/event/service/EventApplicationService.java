@@ -1,35 +1,54 @@
 package com.prestigeplanner.event.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.event.client.TicketCatalogPort;
 import com.prestigeplanner.event.client.TicketCatalogSnapshot;
-import com.prestigeplanner.event.config.CorrelationContext;
 import com.prestigeplanner.event.dto.request.*;
 import com.prestigeplanner.event.dto.response.*;
-import com.prestigeplanner.event.kafka.event.*;
+import com.prestigeplanner.event.entity.Event;
+import com.prestigeplanner.event.entity.EventSchedule;
+import com.prestigeplanner.event.entity.EventTicketTypeProjection;
+import com.prestigeplanner.event.entity.EventTimeline;
 import com.prestigeplanner.event.repository.EventRepository;
 import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 
+/**
+ * What is left of the god-class: the query half of the event slice - the three public listings,
+ * the public detail, and the two child listings - plus the {@code adminEvents} read that
+ * {@code AdminEventServiceImpl} delegates to.
+ *
+ * <p>Every command moved out (see {@code EventManagementServiceImpl}), taking with it the
+ * {@code Map}-shaped guards and the {@code emit} call. What remains reads through typed repository
+ * methods and maps {@link Event} entities, so the silent-drop hazard is gone from both halves of
+ * this file's life: there is no key left to rename.
+ *
+ * <p>Two mapping quirks are preserved because tests pin them:
+ * <ul>
+ *   <li>{@code publicEvents} MUTATES the filter it is handed - forcing {@code status=PUBLISHED} and
+ *       {@code endDateFrom=now}. A caller that reuses its request object sees it changed.
+ *   <li>{@code publicPage} slices in memory: every page reads the whole published set, and
+ *       {@code page}/{@code size} are clamped rather than rejected.
+ * </ul>
+ *
+ * <p>Still to come: the six public reads and this file's mappers move into
+ * {@code EventQueryServiceImpl}, which collapses the {@code response} mapper that now exists in two
+ * copies. Until then this class stays a Spring bean and the two callers above keep delegating.
+ */
 @Slf4j
 @Service
 public class EventApplicationService {
     private final EventRepository repo;
-    private final ObjectMapper json;
     private final TicketCatalogPort ticketCatalog;
 
-    public EventApplicationService(
-            EventRepository repo, ObjectMapper json, TicketCatalogPort ticketCatalog) {
+    public EventApplicationService(EventRepository repo, TicketCatalogPort ticketCatalog) {
         this.repo = repo;
-        this.json = json;
         this.ticketCatalog = ticketCatalog;
     }
 
@@ -64,7 +83,7 @@ public class EventApplicationService {
         EventFilterRequest f = new EventFilterRequest();
         f.setStatus("PUBLISHED");
         return repo.events(null, null, f).stream()
-                .sorted(Comparator.comparing(x -> instant(x, "start_date")))
+                .sorted(Comparator.comparing(Event::getStartDate))
                 .limit(10)
                 .map(this::summary)
                 .toList();
@@ -90,94 +109,9 @@ public class EventApplicationService {
         return repo.timelines(id).stream().map(this::timeline).toList();
     }
 
-    public List<EventSummaryResponse> ownerEvents(UUID owner) {
-        return repo.events(owner.toString(), null, null).stream().map(this::summary).toList();
-    }
-
-    public EventResponse ownerEvent(UUID id, UUID owner) {
-        return response(ensureOwner(id, owner));
-    }
-
-    @Transactional
-    public EventResponse create(UUID owner, CreateEventRequest r) {
-        validateDates(r.getStartDate(), r.getEndDate());
-        String slug = slug(r.getTitle());
-        UUID id = repo.insertEvent(owner, r, slug);
-        emit("EventCreated", id, new EventCreatedEvent(id, owner));
-        return response(repo.byId(id).orElseThrow());
-    }
-
-    @Transactional
-    public EventResponse update(UUID id, UUID owner, UpdateEventRequest r) {
-        Map<String, Object> current = ensureOwner(id, owner);
-        Instant start =
-                r.getStartDate() == null ? instant(current, "start_date") : r.getStartDate();
-        Instant end = r.getEndDate() == null ? instant(current, "end_date") : r.getEndDate();
-        validateDates(start, end);
-        String slug = r.getTitle() == null ? null : slug(r.getTitle());
-        repo.updateEvent(id, r, slug);
-        return response(ensureOwner(id, owner));
-    }
-
-    @Transactional
-    public void delete(UUID id, UUID owner) {
-        Map<String, Object> e = ensureOwner(id, owner);
-        String s = str(e, "status");
-        if (!"DRAFT".equals(s) && !"CANCELLED".equals(s))
-            throw bad(
-                    "Cannot delete event with status "
-                            + s
-                            + ". Only DRAFT or CANCELLED events can be deleted.");
-        repo.deleteEvent(id);
-    }
-
-    @Transactional
-    public EventResponse submit(UUID id, UUID owner) {
-        Map<String, Object> e = ensureOwner(id, owner);
-        if (!"DRAFT".equals(str(e, "status")))
-            throw conflict("Only DRAFT events can be submitted for approval");
-        if (bool(e, "is_approved")) throw conflict("Event is already approved");
-        if (bool(e, "is_pending_approval")) throw conflict("Event approval is already pending");
-        repo.state(id, null, null, true, null);
-        emit("EventApprovalRequested", id, new EventApprovalRequestedEvent(id, owner));
-        return response(repo.byId(id).orElseThrow());
-    }
-
-    @Transactional
-    public EventResponse publish(UUID id, UUID owner) {
-        Map<String, Object> e = ensureOwner(id, owner);
-        String status = str(e, "status");
-        if ("PUBLISHED".equals(status)) throw conflict("Event is already published");
-        if (!"DRAFT".equals(status)) throw conflict("Only DRAFT events can be published");
-        if (!bool(e, "is_approved"))
-            throw conflict("Event is not approved. Cannot open ticket sales.");
-        validateDates(instant(e, "start_date"), instant(e, "end_date"));
-        repo.replaceTicketProjections(id, ticketCatalog.ensureTicketCatalog(id, owner));
-        repo.state(id, "PUBLISHED", null, false, null);
-        emit("EventPublished", id, new EventPublishedEvent(id, owner));
-        return response(repo.byId(id).orElseThrow());
-    }
-
-    @Transactional
-    public EventResponse toggleSales(UUID id, UUID owner) {
-        Map<String, Object> e = ensureOwner(id, owner);
-        if (!"PUBLISHED".equals(str(e, "status")))
-            throw bad("Only published events can pause/resume sales.");
-        repo.state(id, null, null, null, !bool(e, "is_sales_active"));
-        return response(repo.byId(id).orElseThrow());
-    }
-
     public List<EventResponse> adminEvents(String status) {
         repo.completeElapsedEvents(Instant.now());
         return repo.adminEvents(status).stream().map(this::response).toList();
-    }
-
-    private Map<String, Object> ensureOwner(UUID id, UUID o) {
-        return repo.byOwner(id, o)
-                .orElseThrow(
-                        () ->
-                                new ResponseStatusException(
-                                        HttpStatus.NOT_FOUND, "Event not found with id: " + id));
     }
 
     private void ensurePublicEvent(UUID id) {
@@ -186,47 +120,44 @@ public class EventApplicationService {
                     HttpStatus.NOT_FOUND, "Published event not found with id: " + id);
     }
 
-    private ResponseStatusException notFound(String resource, UUID id) {
-        return new ResponseStatusException(
-                HttpStatus.NOT_FOUND, resource + " not found with id: " + id);
-    }
-
-    private EventResponse response(Map<String, Object> e) {
+    private EventResponse response(Event e) {
         EventResponse x = new EventResponse();
         copy(x, e);
-        x.setOrganizerId((UUID) e.get("organizer_id"));
+        x.setOrganizerId(e.getOrganizerId());
+        // The row carries no organizer profile, only the id - so the name and the e-mail are not
+        // read here rather than being read and dropped.
         x.setOrganizerEmail(null);
         x.setOrganizerName(null);
-        x.setDescription(str(e, "description"));
-        x.setAddress(str(e, "address"));
-        x.setLatitude(dbl(e, "latitude"));
-        x.setLongitude(dbl(e, "longitude"));
-        x.setRegistrationDeadline(instant(e, "registration_deadline"));
-        x.setUpdatedAt(instant(e, "updated_at"));
-        x.setIsFeatured(bool(e, "is_featured"));
-        x.setTags(tags(e.get("tags")));
-        x.setTimezone(str(e, "timezone"));
+        x.setDescription(e.getDescription());
+        x.setAddress(e.getAddress());
+        x.setLatitude(e.getLatitude());
+        x.setLongitude(e.getLongitude());
+        x.setRegistrationDeadline(e.getRegistrationDeadline());
+        x.setUpdatedAt(e.getUpdatedAt());
+        x.setIsFeatured(e.isFeatured());
+        x.setTags(e.getTags() == null ? List.of() : e.getTags());
+        x.setTimezone(e.getTimezone());
         x.setTicketTypes(ticketTypes(x.getId()));
         applyTicketTotals(x, x.getTicketTypes());
         return x;
     }
 
-    private TicketTypeResponse ticket(Map<String, Object> e) {
+    private TicketTypeResponse ticket(EventTicketTypeProjection p) {
         TicketTypeResponse x = new TicketTypeResponse();
-        x.setId((UUID) e.get("id"));
-        x.setName(str(e, "name"));
-        x.setDescription(str(e, "description"));
-        x.setPrice((BigDecimal) e.get("price"));
-        x.setTotalQuantity(num(e, "total_quantity"));
-        x.setSoldQuantity(num(e, "sold_quantity"));
-        x.setMaxPerOrder(num(e, "max_per_order"));
-        x.setSaleStartDate(instant(e, "sale_start_date"));
-        x.setSaleEndDate(instant(e, "sale_end_date"));
-        x.setIsActive(bool(e, "is_active"));
+        x.setId(p.getId());
+        x.setName(p.getName());
+        x.setDescription(p.getDescription());
+        x.setPrice(p.getPrice());
+        x.setTotalQuantity(p.getTotalQuantity());
+        x.setSoldQuantity(p.getSoldQuantity());
+        x.setMaxPerOrder(p.getMaxPerOrder());
+        x.setSaleStartDate(p.getSaleStartDate());
+        x.setSaleEndDate(p.getSaleEndDate());
+        x.setIsActive(p.isActive());
         return x;
     }
 
-    private EventDetailResponse detail(Map<String, Object> e) {
+    private EventDetailResponse detail(Event e) {
         EventDetailResponse x = new EventDetailResponse();
         EventResponse b = response(e);
         x.setId(b.getId());
@@ -259,38 +190,42 @@ public class EventApplicationService {
         x.setUpdatedAt(b.getUpdatedAt());
         x.setTicketTypes(b.getTicketTypes());
         x.setRevenue(b.getRevenue());
+        // The organizer of a public event is an id and nothing else - the profile fields of
+        // OrganizerResponse stay null on this path.
         x.setOrganizer(new OrganizerResponse());
-        x.getOrganizer().setId((UUID) e.get("organizer_id"));
+        x.getOrganizer().setId(e.getOrganizerId());
         return x;
     }
 
-    private EventSummaryResponse summary(Map<String, Object> e) {
+    private EventSummaryResponse summary(Event e) {
         EventSummaryResponse x = new EventSummaryResponse();
         copy(x, e);
         applyTicketTotals(x, ticketTypes(x.getId()));
         return x;
     }
 
-    private void copy(EventSummaryResponse x, Map<String, Object> e) {
-        x.setId((UUID) e.get("id"));
-        x.setTitle(str(e, "title"));
-        x.setSlug(str(e, "slug"));
-        x.setShortDesc(str(e, "short_desc"));
-        x.setCategory(str(e, "category"));
-        x.setStatus(str(e, "status"));
-        x.setIsApproved(bool(e, "is_approved"));
-        x.setIsPendingApproval(bool(e, "is_pending_approval"));
-        x.setIsSalesActive(bool(e, "is_sales_active"));
-        x.setBannerUrl(str(e, "banner_url"));
-        x.setThumbnailUrl(str(e, "thumbnail_url"));
-        x.setVenue(str(e, "venue"));
-        x.setCity(str(e, "city"));
-        x.setStartDate(instant(e, "start_date"));
-        x.setEndDate(instant(e, "end_date"));
-        x.setCurrentAttendees(((Number) e.getOrDefault("current_attendees", 0)).intValue());
-        x.setMaxAttendees(num(e, "max_attendees"));
-        x.setPublishedAt(instant(e, "published_at"));
-        x.setCreatedAt(instant(e, "created_at"));
+    private void copy(EventSummaryResponse x, Event e) {
+        x.setId(e.getId());
+        x.setTitle(e.getTitle());
+        x.setSlug(e.getSlug());
+        x.setShortDesc(e.getShortDescription());
+        x.setCategory(e.getCategory() == null ? null : e.getCategory().name());
+        x.setStatus(e.getStatus() == null ? null : e.getStatus().name());
+        x.setIsApproved(e.isApproved());
+        x.setIsPendingApproval(e.isPendingApproval());
+        x.setIsSalesActive(e.isSalesActive());
+        x.setBannerUrl(e.getBannerUrl());
+        x.setThumbnailUrl(e.getThumbnailUrl());
+        x.setVenue(e.getVenue());
+        x.setCity(e.getCity());
+        x.setStartDate(e.getStartDate());
+        x.setEndDate(e.getEndDate());
+        x.setCurrentAttendees(e.getCurrentAttendees());
+        x.setMaxAttendees(e.getMaxAttendees());
+        x.setPublishedAt(e.getPublishedAt());
+        x.setCreatedAt(e.getCreatedAt());
+        // Overwritten by applyTicketTotals; set here so a caller that never reaches that line still
+        // sees a number rather than null.
         x.setRevenue(BigDecimal.ZERO);
     }
 
@@ -329,114 +264,37 @@ public class EventApplicationService {
                         .reduce(BigDecimal.ZERO, BigDecimal::add));
     }
 
-    private ScheduleResponse schedule(Map<String, Object> e) {
+    private ScheduleResponse schedule(EventSchedule e) {
         ScheduleResponse x = new ScheduleResponse();
-        x.setId((UUID) e.get("id"));
-        x.setEventId((UUID) e.get("event_id"));
-        x.setTitle(str(e, "title"));
-        x.setDescription(str(e, "description"));
-        x.setStartTime(instant(e, "start_time"));
-        x.setEndTime(instant(e, "end_time"));
-        x.setSpeaker(str(e, "speaker"));
-        x.setLocation(str(e, "location"));
-        x.setIcon(str(e, "icon"));
-        x.setSortOrder(num(e, "sort_order"));
-        x.setCreatedAt(instant(e, "created_at"));
-        x.setUpdatedAt(instant(e, "updated_at"));
+        x.setId(e.getId());
+        x.setEventId(e.getEventId());
+        x.setTitle(e.getTitle());
+        x.setDescription(e.getDescription());
+        x.setStartTime(e.getStartTime());
+        x.setEndTime(e.getEndTime());
+        x.setSpeaker(e.getSpeaker());
+        x.setLocation(e.getLocation());
+        x.setIcon(e.getIcon());
+        x.setSortOrder(e.getSortOrder());
+        x.setCreatedAt(e.getCreatedAt());
+        x.setUpdatedAt(e.getUpdatedAt());
         return x;
     }
 
-    private TimelineResponse timeline(Map<String, Object> e) {
+    private TimelineResponse timeline(EventTimeline e) {
         TimelineResponse x = new TimelineResponse();
-        x.setId((UUID) e.get("id"));
-        x.setEventId((UUID) e.get("event_id"));
-        x.setTitle(str(e, "title"));
-        x.setDescription(str(e, "description"));
-        x.setDueDate(instant(e, "due_date"));
-        x.setStatus(str(e, "status"));
-        x.setAssignee(str(e, "assignee"));
-        x.setPriority(str(e, "priority"));
-        x.setProgress(num(e, "progress"));
-        x.setSortOrder(num(e, "sort_order"));
-        x.setCreatedAt(instant(e, "created_at"));
-        x.setUpdatedAt(instant(e, "updated_at"));
+        x.setId(e.getId());
+        x.setEventId(e.getEventId());
+        x.setTitle(e.getTitle());
+        x.setDescription(e.getDescription());
+        x.setDueDate(e.getDueDate());
+        x.setStatus(e.getStatus());
+        x.setAssignee(e.getAssignee());
+        x.setPriority(e.getPriority());
+        x.setProgress(e.getProgress());
+        x.setSortOrder(e.getSortOrder());
+        x.setCreatedAt(e.getCreatedAt());
+        x.setUpdatedAt(e.getUpdatedAt());
         return x;
-    }
-
-    private String slug(String title) {
-        String b =
-                title == null
-                        ? "event"
-                        : title.toLowerCase(Locale.ROOT)
-                                .replaceAll("[^a-z0-9\\s-]", "")
-                                .replaceAll("\\s+", "-")
-                                .replaceAll("-+", "-")
-                                .replaceAll("^-|-$", "");
-        if (b.isBlank()) b = "event";
-        String s = b;
-        int i = 1;
-        while (repo.slugExists(s)) s = b + "-" + i++;
-        return s;
-    }
-
-    private void validateDates(Instant a, Instant b) {
-        if (a == null || b == null) throw bad("Event must have valid start and end dates");
-        if (!a.isBefore(b)) throw bad("Start date must be before end date");
-    }
-
-    private RuntimeException bad(String x) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, x);
-    }
-
-    private RuntimeException conflict(String x) {
-        return new ResponseStatusException(HttpStatus.CONFLICT, x);
-    }
-
-    private void emit(String type, UUID id, Object event) {
-        UUID eventId = UUID.randomUUID();
-        repo.outbox(
-                eventId,
-                id,
-                type,
-                json.convertValue(event, Map.class),
-                CorrelationContext.current(),
-                "prestige-planner.event.events.v1");
-    }
-
-    private static String str(Map<String, Object> m, String k) {
-        Object x = m.get(k);
-        return x == null ? null : String.valueOf(x);
-    }
-
-    private static boolean bool(Map<String, Object> m, String k) {
-        Object x = m.get(k);
-        return x instanceof Boolean b ? b : Boolean.parseBoolean(String.valueOf(x));
-    }
-
-    private static Integer num(Map<String, Object> m, String k) {
-        Object x = m.get(k);
-        return x instanceof Number n ? n.intValue() : null;
-    }
-
-    private static Double dbl(Map<String, Object> m, String k) {
-        Object x = m.get(k);
-        return x instanceof Number n ? n.doubleValue() : null;
-    }
-
-    private static Instant instant(Map<String, Object> m, String k) {
-        Object x = m.get(k);
-        if (x instanceof java.sql.Timestamp t) return t.toInstant();
-        if (x instanceof java.time.OffsetDateTime o) return o.toInstant();
-        return x instanceof Instant i ? i : null;
-    }
-
-    private static List<String> tags(Object x) {
-        if (x instanceof String[] a) return Arrays.asList(a);
-        if (x instanceof java.sql.Array a)
-            try {
-                return Arrays.asList((String[]) a.getArray());
-            } catch (Exception ignored) {
-            }
-        return List.of();
     }
 }

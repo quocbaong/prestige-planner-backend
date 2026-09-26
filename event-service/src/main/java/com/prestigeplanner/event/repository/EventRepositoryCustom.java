@@ -2,22 +2,22 @@ package com.prestigeplanner.event.repository;
 
 import com.prestigeplanner.event.client.TicketCatalogSnapshot;
 import com.prestigeplanner.event.dto.request.*;
-import com.prestigeplanner.event.dto.response.*;
+import com.prestigeplanner.event.entity.*;
 
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 
 public interface EventRepositoryCustom {
-    List<Map<String, Object>> events(String owner, String path, EventFilterRequest f);
+    List<Event> events(String owner, String path, EventFilterRequest f);
 
-    Optional<Map<String, Object>> byId(UUID id);
+    Optional<Event> byId(UUID id);
 
-    Optional<Map<String, Object>> publicById(UUID id);
+    Optional<Event> publicById(UUID id);
 
-    Optional<Map<String, Object>> byOwner(UUID id, UUID owner);
+    Optional<Event> byOwner(UUID id, UUID owner);
 
-    Optional<Map<String, Object>> bySlug(String slug);
+    Optional<Event> bySlug(String slug);
 
     UUID insertEvent(UUID owner, CreateEventRequest r, String slug);
 
@@ -29,7 +29,7 @@ public interface EventRepositoryCustom {
 
     boolean slugExists(String slug);
 
-    List<Map<String, Object>> projections(UUID eid);
+    List<EventTicketTypeProjection> projections(UUID eid);
 
     void upsertTicketProjection(UUID eid, TicketCatalogSnapshot t);
 
@@ -44,9 +44,9 @@ public interface EventRepositoryCustom {
 
     int acceptedInvitationCount(UUID eid);
 
-    List<Map<String, Object>> schedules(UUID eid);
+    List<EventSchedule> schedules(UUID eid);
 
-    List<Map<String, Object>> timelines(UUID eid);
+    List<EventTimeline> timelines(UUID eid);
 
     void outbox(
             UUID id,
@@ -56,6 +56,11 @@ public interface EventRepositoryCustom {
             String correlationId,
             String topic);
 
+    /**
+     * The outbox delivery slice, and the one place a {@code Map} still crosses this boundary: these
+     * rows are read by the publisher loop rather than by a domain service, and are handed on as
+     * message bodies rather than mapped onto a DTO. Left as-is on purpose.
+     */
     List<Map<String, Object>> claimOutbox(String worker, int limit);
 
     void markOutboxPublished(UUID id, String worker);
@@ -64,5 +69,5 @@ public interface EventRepositoryCustom {
 
     boolean beginInbox(UUID messageId, String type, String correlationId);
 
-    List<Map<String, Object>> adminEvents(String status);
+    List<Event> adminEvents(String status);
 }
