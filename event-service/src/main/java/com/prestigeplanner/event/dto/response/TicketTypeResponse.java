@@ -5,6 +5,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 
 @Data
@@ -15,5 +16,6 @@ public class TicketTypeResponse {
     private String name, description;
     private BigDecimal price;
     private Integer totalQuantity, soldQuantity, maxPerOrder;
+    private Instant saleStartDate, saleEndDate;
     private Boolean isActive;
 }

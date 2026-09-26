@@ -91,8 +91,13 @@ class EventServicePostgresIntegrationTest {
 
     @Test
     void flywayAndJpaValidateExistingPersistenceContract() {
+        // ddl-auto=validate plus flyway.enabled=true means the context above only starts when
+        // the entities match the migrated schema, so reaching this line already proves the
+        // persistence contract. The version used to be pinned to a literal ("5"), which went
+        // stale as soon as V6 landed; asserting that nothing on the classpath is left
+        // unapplied says the same thing without a magic number that rots on every migration.
         assertThat(flyway.info().current()).isNotNull();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
+        assertThat(flyway.info().pending()).isEmpty();
     }
 
     @Test
@@ -232,11 +237,28 @@ class EventServicePostgresIntegrationTest {
         EventResponse event = service.create(owner, create);
         assertThat(service.submit(event.getId(), owner).getIsPendingApproval()).isTrue();
         service.adminApprove(event.getId());
-        TicketCatalogSnapshot ticket = new TicketCatalogSnapshot(
-                UUID.randomUUID(), "Standard", null, java.math.BigDecimal.ZERO, 100, 0, 5, true, Instant.now());
-        when(ticketCatalog.ensureDefaultTicket(event.getId(), owner)).thenReturn(ticket);
+        Instant saleStart = Instant.parse("2026-10-01T00:00:00Z");
+        Instant saleEnd = Instant.parse("2026-11-01T00:00:00Z");
+        TicketCatalogSnapshot standard = new TicketCatalogSnapshot(
+                UUID.randomUUID(), "Standard", null, java.math.BigDecimal.ZERO, 100, 0, 5,
+                saleStart, saleEnd, true, Instant.now());
+        TicketCatalogSnapshot vip = new TicketCatalogSnapshot(
+                UUID.randomUUID(), "VIP", null, java.math.BigDecimal.valueOf(500_000), 20, 0, 2,
+                saleStart, saleEnd, true, Instant.now());
+        when(ticketCatalog.ensureTicketCatalog(event.getId(), owner)).thenReturn(List.of(standard, vip));
         assertThat(service.publish(event.getId(), owner).getStatus()).isEqualTo("PUBLISHED");
-        verify(ticketCatalog).ensureDefaultTicket(event.getId(), owner);
+        verify(ticketCatalog).ensureTicketCatalog(event.getId(), owner);
+        // Publishing must project the whole catalog, not just its first ticket type.
+        assertThat(repository.projections(event.getId()).stream().map(row -> row.get("name")).toList())
+                .containsExactlyInAnyOrder("Standard", "VIP");
+        // The sale window has to survive into the projection: bookingAvailability() reads it
+        // from here, so a dropped value makes a not-yet-on-sale ticket look bookable.
+        Map<String, Object> projectedStandard = repository.projections(event.getId()).stream()
+                .filter(row -> "Standard".equals(row.get("name")))
+                .findFirst()
+                .orElseThrow();
+        assertThat(projectedStandard.get("sale_start_date")).isEqualTo(saleStart);
+        assertThat(projectedStandard.get("sale_end_date")).isEqualTo(saleEnd);
 
         ReviewRequest review = new ReviewRequest();
         review.setEventId(event.getId());

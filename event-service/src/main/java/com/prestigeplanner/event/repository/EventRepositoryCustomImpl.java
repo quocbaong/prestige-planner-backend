@@ -157,6 +157,7 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
                 snapshot.getId(), eventId, snapshot.getName(), snapshot.getDescription(),
                 defaultValue(snapshot.getPrice(), BigDecimal.ZERO), defaultValue(snapshot.getTotalQuantity(), 0),
                 defaultValue(snapshot.getSoldQuantity(), 0), defaultValue(snapshot.getMaxPerOrder(), 10),
+                snapshot.getSaleStartDate(), snapshot.getSaleEndDate(),
                 defaultValue(snapshot.getActive(), true), eventId, snapshot.getUpdatedAt());
     }
 
@@ -574,7 +575,9 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         Map<String, Object> map = new LinkedHashMap<>();
         put(map, "id", projection.getId()); put(map, "event_id", projection.getEventId()); put(map, "name", projection.getName());
         put(map, "description", projection.getDescription()); put(map, "price", projection.getPrice()); put(map, "total_quantity", projection.getTotalQuantity());
-        put(map, "sold_quantity", projection.getSoldQuantity()); put(map, "max_per_order", projection.getMaxPerOrder()); put(map, "is_active", projection.isActive());
+        put(map, "sold_quantity", projection.getSoldQuantity()); put(map, "max_per_order", projection.getMaxPerOrder());
+        put(map, "sale_start_date", projection.getSaleStartDate()); put(map, "sale_end_date", projection.getSaleEndDate());
+        put(map, "is_active", projection.isActive());
         put(map, "source_event_id", projection.getSourceEventId()); put(map, "updated_at", projection.getUpdatedAt());
         return map;
     }

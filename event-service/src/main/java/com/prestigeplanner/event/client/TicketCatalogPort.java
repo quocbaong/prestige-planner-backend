@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -15,7 +16,12 @@ import java.util.List;
 import java.util.UUID;
 
 public interface TicketCatalogPort {
-    TicketCatalogSnapshot ensureDefaultTicket(UUID eventId, UUID organizerId);
+    /**
+     * Ensures the event owns at least one ticket type, then returns the event's complete
+     * ticket catalog. ticket-service seeds a "Standard" type only when the event has none,
+     * so the result is never empty and callers may project the whole list.
+     */
+    List<TicketCatalogSnapshot> ensureTicketCatalog(UUID eventId, UUID organizerId);
 
     List<TicketCatalogSnapshot> snapshots(UUID eventId);
 }
@@ -36,7 +42,7 @@ class TicketServiceCatalogClient implements TicketCatalogPort {
     }
 
     @Override
-    public TicketCatalogSnapshot ensureDefaultTicket(UUID eventId, UUID organizerId) {
+    public List<TicketCatalogSnapshot> ensureTicketCatalog(UUID eventId, UUID organizerId) {
         try {
             TicketCatalogSnapshot[] snapshots =
                     client.post()
@@ -53,12 +59,19 @@ class TicketServiceCatalogClient implements TicketCatalogPort {
             if (snapshots == null || snapshots.length == 0)
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
-                        "Ticket compatibility command returned no snapshot");
-            return snapshots[0];
+                        "Ticket compatibility command returned an empty ticket catalog");
+            return Arrays.asList(snapshots);
         } catch (RestClientResponseException ex) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
                     "Ticket compatibility command failed with status " + ex.getStatusCode().value(),
+                    ex);
+        } catch (RestClientException ex) {
+            // Catching only RestClientResponseException let message-conversion failures escape
+            // this translation and surface as an opaque 500 instead of a 502.
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Ticket compatibility command returned an unreadable response",
                     ex);
         }
     }
@@ -79,6 +92,11 @@ class TicketServiceCatalogClient implements TicketCatalogPort {
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
                     "Ticket compatibility read failed with status " + ex.getStatusCode().value(),
+                    ex);
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Ticket compatibility read returned an unreadable response",
                     ex);
         }
     }
