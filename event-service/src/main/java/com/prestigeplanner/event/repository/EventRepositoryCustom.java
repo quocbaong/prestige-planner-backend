@@ -86,14 +86,6 @@ public interface EventRepositoryCustom {
 
     void incrementMetric(UUID eventId, String column);
 
-    Optional<Map<String, Object>> review(UUID eid, UUID uid);
-
-    List<Map<String, Object>> reviews(UUID uid);
-
-    List<Map<String, Object>> eventReviews(UUID eid);
-
-    UUID upsertReview(UUID uid, ReviewRequest r);
-
     List<Map<String, Object>> adminEvents(String status);
 
     void adminState(UUID id, String state);

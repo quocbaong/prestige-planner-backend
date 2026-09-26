@@ -273,26 +273,6 @@ public class EventApplicationService {
         return invite(repo.invite(token).orElseThrow());
     }
 
-    public List<ReviewResponse> reviews(UUID uid) {
-        return repo.reviews(uid).stream().map(this::review).toList();
-    }
-
-    public List<ReviewResponse> eventReviews(UUID eventId) {
-        ensureEvent(eventId);
-        return repo.eventReviews(eventId).stream().map(this::review).toList();
-    }
-
-    public ReviewResponse review(UUID uid, ReviewRequest r) {
-        if (r.getEventId() == null) throw bad("eventId is required");
-        if (r.getRating() == null
-                || r.getRating().compareTo(BigDecimal.ONE) < 0
-                || r.getRating().compareTo(BigDecimal.valueOf(5)) > 0)
-            throw bad("Rating must be between 1.0 and 5.0");
-        ensureEvent(r.getEventId());
-        repo.upsertReview(uid, r);
-        return review(repo.review(r.getEventId(), uid).orElseThrow());
-    }
-
     public List<EventResponse> adminEvents(String status) {
         repo.completeElapsedEvents(Instant.now());
         return repo.adminEvents(status).stream().map(this::response).toList();
@@ -396,12 +376,6 @@ public class EventApplicationService {
                         () ->
                                 new ResponseStatusException(
                                         HttpStatus.NOT_FOUND, "Event not found with id: " + id));
-    }
-
-    private void ensureEvent(UUID id) {
-        if (repo.byId(id).isEmpty())
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Event not found with id: " + id);
     }
 
     private void ensurePublicEvent(UUID id) {
@@ -597,19 +571,6 @@ public class EventApplicationService {
         x.setStatus(str(e, "status"));
         x.setSentAt(instant(e, "sent_at"));
         x.setRespondedAt(instant(e, "responded_at"));
-        x.setCreatedAt(instant(e, "created_at"));
-        return x;
-    }
-
-    private ReviewResponse review(Map<String, Object> e) {
-        ReviewResponse x = new ReviewResponse();
-        x.setId((UUID) e.get("id"));
-        x.setEventId((UUID) e.get("event_id"));
-        x.setUserId((UUID) e.get("user_id"));
-        x.setEventTitle(str(e, "event_title"));
-        x.setEventBannerUrl(str(e, "event_banner_url"));
-        x.setRating((BigDecimal) e.get("rating"));
-        x.setComment(str(e, "comment"));
         x.setCreatedAt(instant(e, "created_at"));
         return x;
     }

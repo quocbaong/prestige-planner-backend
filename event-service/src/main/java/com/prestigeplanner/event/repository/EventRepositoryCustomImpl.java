@@ -21,7 +21,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     private final ScheduleRepository schedules;
     private final TimelineRepository timelines;
     private final InvitationRepository invitations;
-    private final ReviewRepository reviews;
     private final EventMetricsRepository metrics;
     private final EventInboxRepository inbox;
     private final EventOutboxRepository outbox;
@@ -34,7 +33,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
             ScheduleRepository schedules,
             TimelineRepository timelines,
             InvitationRepository invitations,
-            ReviewRepository reviews,
             EventMetricsRepository metrics,
             EventInboxRepository inbox,
             EventOutboxRepository outbox,
@@ -45,7 +43,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         this.schedules = schedules;
         this.timelines = timelines;
         this.invitations = invitations;
-        this.reviews = reviews;
         this.metrics = metrics;
         this.inbox = inbox;
         this.outbox = outbox;
@@ -357,33 +354,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public Optional<Map<String, Object>> review(UUID eventId, UUID userId) {
-        return reviews.findByEventIdAndUserId(eventId, userId)
-                .map(review -> reviewMap(review, eventTitle(eventId)));
-    }
-
-    @Override
-    public List<Map<String, Object>> reviews(UUID userId) {
-        return reviews.findByUserIdOrderByCreatedAtDesc(userId).stream()
-                .map(review -> reviewMap(review, eventTitle(review.getEventId()))).toList();
-    }
-
-    @Override
-    public List<Map<String, Object>> eventReviews(UUID eventId) {
-        String title = eventTitle(eventId);
-        return reviews.findByEventIdAndPublicReviewTrueOrderByCreatedAtDesc(eventId).stream()
-                .map(review -> reviewMap(review, title)).toList();
-    }
-
-    @Override
-    public UUID upsertReview(UUID userId, ReviewRequest request) {
-        UUID id = reviews.findByEventIdAndUserId(request.getEventId(), userId)
-                .map(Review::getId).orElse(UUID.randomUUID());
-        reviews.upsertReview(id, request.getEventId(), userId, request.getRating(), request.getComment());
-        return id;
-    }
-
-    @Override
     public List<Map<String, Object>> adminEvents(String status) {
         return events.searchEvents(null, null, null, status, null, null, null, null, null).stream()
                 .filter(event -> event.getStatus() != EventStatus.DRAFT || event.isPendingApproval())
@@ -470,15 +440,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
         put(map, "invited_by", invitation.getInvitedBy()); put(map, "email", invitation.getEmail()); put(map, "token", invitation.getToken());
         put(map, "status", enumName(invitation.getStatus())); put(map, "sent_at", invitation.getSentAt()); put(map, "responded_at", invitation.getRespondedAt());
         put(map, "created_at", invitation.getCreatedAt()); put(map, "updated_at", invitation.getUpdatedAt());
-        return map;
-    }
-
-    private Map<String, Object> reviewMap(Review review, String eventTitle) {
-        Map<String, Object> map = new LinkedHashMap<>();
-        put(map, "id", review.getId()); put(map, "event_id", review.getEventId()); put(map, "user_id", review.getUserId());
-        put(map, "event_title", eventTitle); put(map, "event_banner_url", events.findById(review.getEventId()).map(Event::getBannerUrl).orElse(null));
-        put(map, "rating", review.getRating()); put(map, "comment", review.getComment()); put(map, "is_public", review.isPublicReview());
-        put(map, "created_at", review.getCreatedAt()); put(map, "updated_at", review.getUpdatedAt());
         return map;
     }
 

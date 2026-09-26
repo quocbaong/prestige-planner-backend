@@ -22,8 +22,10 @@ import com.prestigeplanner.event.repository.EventMetricsRepository;
 import com.prestigeplanner.event.repository.EventOutboxRepository;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.repository.InvitationRepository;
+import com.prestigeplanner.event.repository.ReviewRepository;
 import com.prestigeplanner.event.repository.TemplateRepository;
 import com.prestigeplanner.event.service.EventApplicationService;
+import com.prestigeplanner.event.service.ReviewService;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,11 +76,13 @@ class EventServicePostgresIntegrationTest {
     }
 
     @Autowired EventApplicationService service;
+    @Autowired ReviewService reviews;
     @Autowired EventRepository repository;
     @Autowired EventOutboxRepository outbox;
     @Autowired EventInboxRepository inbox;
     @Autowired EventMetricsRepository metrics;
     @Autowired InvitationRepository invitations;
+    @Autowired ReviewRepository reviewRepository;
     @Autowired TemplateRepository templates;
     @Autowired Flyway flyway;
     @Autowired PlatformTransactionManager transactionManager;
@@ -264,8 +268,10 @@ class EventServicePostgresIntegrationTest {
         review.setEventId(event.getId());
         review.setRating(java.math.BigDecimal.valueOf(5));
         review.setComment("contract");
-        service.review(owner, review);
-        assertThat(repository.eventReviews(event.getId())).hasSize(1);
+        reviews.save(owner, review);
+        // Same filter as the removed Map-returning repository method: public reviews only.
+        assertThat(reviewRepository.findByEventIdAndPublicReviewTrueOrderByCreatedAtDesc(event.getId()))
+                .hasSize(1);
         EventOutboxEvent published = outbox.findAll().stream()
                 .filter(row -> "EventPublished".equals(row.getEventType()))
                 .filter(row -> event.getId().equals(row.getAggregateId()))
