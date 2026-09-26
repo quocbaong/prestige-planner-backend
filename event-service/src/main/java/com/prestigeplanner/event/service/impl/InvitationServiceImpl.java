@@ -1,8 +1,5 @@
 package com.prestigeplanner.event.service.impl;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-
-import com.prestigeplanner.event.config.CorrelationContext;
 import com.prestigeplanner.event.dto.request.InvitationRequest;
 import com.prestigeplanner.event.dto.response.InvitationResponse;
 import com.prestigeplanner.event.entity.Event;
@@ -12,6 +9,7 @@ import com.prestigeplanner.event.kafka.event.InvitationCreatedEvent;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.repository.InvitationRepository;
 import com.prestigeplanner.event.service.InvitationService;
+import com.prestigeplanner.event.support.EventOutboxWriter;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -21,7 +19,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -61,21 +58,20 @@ import java.util.stream.Collectors;
 public class InvitationServiceImpl implements InvitationService {
 
     private static final String EMAILS_REQUIRED = "At least one invitation email is required";
-    private static final String EVENT_TOPIC = "prestige-planner.event.events.v1";
 
     private final InvitationRepository invitations;
     private final EventRepository events;
-    private final ObjectMapper json;
+    private final EventOutboxWriter outbox;
     private final String frontendUrl;
 
     public InvitationServiceImpl(
             InvitationRepository invitations,
             EventRepository events,
-            ObjectMapper json,
+            EventOutboxWriter outbox,
             @Value("${prestigeplanner.event.frontend-url:http://localhost:5173}") String frontendUrl) {
         this.invitations = invitations;
         this.events = events;
-        this.json = json;
+        this.outbox = outbox;
         this.frontendUrl = frontendUrl;
     }
 
@@ -109,7 +105,7 @@ public class InvitationServiceImpl implements InvitationService {
             // Read the row back: sent_at and created_at are column defaults, so they exist only in
             // the stored row, and the envelope has to carry the token the row actually holds.
             Invitation stored = invitations.findById(id).orElseThrow();
-            emit(
+            outbox.write(
                     "invitation.created",
                     id,
                     new InvitationCreatedEvent(
@@ -165,22 +161,6 @@ public class InvitationServiceImpl implements InvitationService {
         x.setRespondedAt(i.getRespondedAt());
         x.setCreatedAt(i.getCreatedAt());
         return x;
-    }
-
-    /**
-     * Deliberately duplicated from {@code EventManagementServiceImpl} and
-     * {@code AdminEventServiceImpl}. The three copies must be collapsed into one publisher rather
-     * than kept in step by hand - that is the remaining phase of this refactor, and until then a
-     * change to the topic or the envelope has to be made in all three places.
-     */
-    private void emit(String type, UUID id, Object event) {
-        events.outbox(
-                UUID.randomUUID(),
-                id,
-                type,
-                json.convertValue(event, Map.class),
-                CorrelationContext.current(),
-                EVENT_TOPIC);
     }
 
     private static ResponseStatusException badRequest(String message) {

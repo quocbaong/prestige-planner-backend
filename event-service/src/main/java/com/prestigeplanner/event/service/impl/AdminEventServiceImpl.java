@@ -1,8 +1,5 @@
 package com.prestigeplanner.event.service.impl;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-
-import com.prestigeplanner.event.config.CorrelationContext;
 import com.prestigeplanner.event.dto.response.EventResponse;
 import com.prestigeplanner.event.entity.Event;
 import com.prestigeplanner.event.entity.EventStatus;
@@ -10,6 +7,7 @@ import com.prestigeplanner.event.kafka.event.EventApprovedEvent;
 import com.prestigeplanner.event.kafka.event.EventCancelledEvent;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.service.AdminEventService;
+import com.prestigeplanner.event.support.EventOutboxWriter;
 import com.prestigeplanner.event.support.EventResponseMapper;
 
 import lombok.RequiredArgsConstructor;
@@ -21,7 +19,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -54,7 +51,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class AdminEventServiceImpl implements AdminEventService {
 
-    private static final String EVENT_TOPIC = "prestige-planner.event.events.v1";
     private static final String PENDING_APPROVE = "Only events pending approval can be approved";
     private static final String PENDING_REJECT = "Only events pending approval can be rejected";
     private static final String REJECT_REASON = "admin_reject";
@@ -66,9 +62,9 @@ public class AdminEventServiceImpl implements AdminEventService {
      */
     private final EventRepository events;
 
-    private final ObjectMapper json;
-
     private final EventResponseMapper mapper;
+
+    private final EventOutboxWriter outbox;
 
     @Override
     public List<EventResponse> findAll(String status) {
@@ -88,7 +84,7 @@ public class AdminEventServiceImpl implements AdminEventService {
         if (event.isApproved()) return;
         // Approval is its own flag - the status column is left to the publish path.
         events.updateState(id, null, true, false, null);
-        emit("EventApproved", id, new EventApprovedEvent(id, event.getOrganizerId()));
+        outbox.write("EventApproved", id, new EventApprovedEvent(id, event.getOrganizerId()));
     }
 
     @Override
@@ -131,7 +127,7 @@ public class AdminEventServiceImpl implements AdminEventService {
     /** Cancels the event under {@code reason} and announces it. */
     private void cancel(Event event, String reason) {
         events.updateState(event.getId(), "CANCELLED", false, false, null);
-        emit(
+        outbox.write(
                 "EventCancelled",
                 event.getId(),
                 new EventCancelledEvent(event.getId(), event.getOrganizerId(), reason));
@@ -155,21 +151,5 @@ public class AdminEventServiceImpl implements AdminEventService {
 
     private static ResponseStatusException conflict(String message) {
         return new ResponseStatusException(HttpStatus.CONFLICT, message);
-    }
-
-    /**
-     * Deliberately duplicated from {@code InvitationServiceImpl} and from
-     * {@code EventManagementServiceImpl}. The copies must be collapsed into one publisher rather
-     * than kept in step by hand - that is the remaining phase of this refactor, and until then a
-     * change to the topic or the envelope has to be made in all three places.
-     */
-    private void emit(String type, UUID id, Object event) {
-        events.outbox(
-                UUID.randomUUID(),
-                id,
-                type,
-                json.convertValue(event, Map.class),
-                CorrelationContext.current(),
-                EVENT_TOPIC);
     }
 }

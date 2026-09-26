@@ -1,9 +1,6 @@
 package com.prestigeplanner.event.service.impl;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-
 import com.prestigeplanner.event.client.TicketCatalogPort;
-import com.prestigeplanner.event.config.CorrelationContext;
 import com.prestigeplanner.event.dto.request.CreateEventRequest;
 import com.prestigeplanner.event.dto.request.UpdateEventRequest;
 import com.prestigeplanner.event.dto.response.EventResponse;
@@ -14,6 +11,7 @@ import com.prestigeplanner.event.kafka.event.EventCreatedEvent;
 import com.prestigeplanner.event.kafka.event.EventPublishedEvent;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.service.EventManagementService;
+import com.prestigeplanner.event.support.EventOutboxWriter;
 import com.prestigeplanner.event.support.EventResponseMapper;
 
 import lombok.RequiredArgsConstructor;
@@ -26,7 +24,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -63,17 +60,18 @@ import java.util.UUID;
  * {@code EventQueryServiceImpl} and {@code AdminEventServiceImpl}. The write methods return the
  * read model of what they just wrote - re-read from the row, not mapped from the request, because
  * category and timezone are filled in by the repository.
+ *
+ * <p>The three emissions go through {@link EventOutboxWriter} rather than a private helper, so the
+ * topic and the correlation lookup have one definition instead of one per emitting service.
  */
 @Service
 @RequiredArgsConstructor
 public class EventManagementServiceImpl implements EventManagementService {
 
-    private static final String EVENT_TOPIC = "prestige-planner.event.events.v1";
-
     private final EventRepository events;
-    private final ObjectMapper json;
     private final TicketCatalogPort ticketCatalog;
     private final EventResponseMapper mapper;
+    private final EventOutboxWriter outbox;
 
     @Override
     @Transactional
@@ -81,7 +79,7 @@ public class EventManagementServiceImpl implements EventManagementService {
         validateDates(r.getStartDate(), r.getEndDate());
         String slug = slug(r.getTitle());
         UUID id = events.insertEvent(owner, r, slug);
-        emit("EventCreated", id, new EventCreatedEvent(id, owner));
+        outbox.write("EventCreated", id, new EventCreatedEvent(id, owner));
         return mapper.response(events.byId(id).orElseThrow());
     }
 
@@ -123,7 +121,7 @@ public class EventManagementServiceImpl implements EventManagementService {
         if (e.isPendingApproval()) throw conflict("Event approval is already pending");
         // Asks for approval; it does not grant it, so the status stays DRAFT.
         events.state(id, null, null, true, null);
-        emit("EventApprovalRequested", id, new EventApprovalRequestedEvent(id, owner));
+        outbox.write("EventApprovalRequested", id, new EventApprovalRequestedEvent(id, owner));
         return mapper.response(events.byId(id).orElseThrow());
     }
 
@@ -138,7 +136,7 @@ public class EventManagementServiceImpl implements EventManagementService {
         validateDates(e.getStartDate(), e.getEndDate());
         events.replaceTicketProjections(id, ticketCatalog.ensureTicketCatalog(id, owner));
         events.state(id, "PUBLISHED", null, false, null);
-        emit("EventPublished", id, new EventPublishedEvent(id, owner));
+        outbox.write("EventPublished", id, new EventPublishedEvent(id, owner));
         return mapper.response(events.byId(id).orElseThrow());
     }
 
@@ -204,21 +202,5 @@ public class EventManagementServiceImpl implements EventManagementService {
 
     private static ResponseStatusException conflict(String message) {
         return new ResponseStatusException(HttpStatus.CONFLICT, message);
-    }
-
-    /**
-     * Deliberately duplicated from {@code InvitationServiceImpl} and from
-     * {@code AdminEventServiceImpl}. Every copy must be collapsed into one publisher bean rather
-     * than kept in step by hand - that is the remaining phase of this refactor, and until it lands a
-     * change to the topic or the envelope has to be made in all three.
-     */
-    private void emit(String type, UUID id, Object event) {
-        events.outbox(
-                UUID.randomUUID(),
-                id,
-                type,
-                json.convertValue(event, Map.class),
-                CorrelationContext.current(),
-                EVENT_TOPIC);
     }
 }
