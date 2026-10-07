@@ -5,6 +5,7 @@ import com.prestigeplanner.ticket.dto.response.*;
 import com.prestigeplanner.ticket.entity.Ticket;
 import com.prestigeplanner.ticket.entity.TicketIssuance;
 import com.prestigeplanner.ticket.entity.TicketType;
+import com.prestigeplanner.ticket.exception.TicketConflictException;
 import com.prestigeplanner.ticket.qr.StaticQrImageProvider;
 import com.prestigeplanner.ticket.validation.CanonicalTicketLines;
 
@@ -118,8 +119,10 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
             belongs(type, request.getEventId());
             saleable(type);
             int available = type.getTotalQuantity() - type.getSoldQuantity();
-            if (line.getQuantity() > available) throw conflict("Not enough tickets available");
-            if (line.getQuantity() > type.getMaxPerOrder()) throw conflict("Maximum tickets per order");
+            if (line.getQuantity() > available)
+                throw conflict("TICKETS_UNAVAILABLE", "Not enough tickets available");
+            if (line.getQuantity() > type.getMaxPerOrder())
+                throw conflict("MAX_PER_ORDER_EXCEEDED", "Maximum tickets per order");
             result.add(new TicketQuoteLineResponse(type.getId(), type.getName(), type.getPrice(),
                     type.getMaxPerOrder(), available, true));
             total = total.add(type.getPrice().multiply(BigDecimal.valueOf(line.getQuantity())));
@@ -200,7 +203,8 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
             long occupied = ((Number) entityManager.createNativeQuery(
                     "select coalesce(sum(sold_quantity), 0) from ticket_types where event_id = :eventId")
                     .setParameter("eventId", eventId).getSingleResult()).longValue();
-            if (occupied + pending.size() > maxAttendees) throw conflict("Event attendee capacity exceeded");
+            if (occupied + pending.size() > maxAttendees)
+                throw conflict("ATTENDEE_LIMIT_EXCEEDED", "Event attendee capacity exceeded");
         }
         Map<UUID, StaticQrArtifactResponse> byId = artifacts.stream()
                 .collect(Collectors.toMap(StaticQrArtifactResponse::getTicketId, Function.identity()));
@@ -209,7 +213,8 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
             TicketType type = typesRepository.findByIdForUpdate(entry.getKey()).orElseThrow();
             saleable(type);
             long next = (long) type.getSoldQuantity() + entry.getValue();
-            if (next > type.getTotalQuantity()) throw conflict("FULFILLMENT_CAPACITY_CONFLICT");
+            if (next > type.getTotalQuantity())
+                throw conflict("FULFILLMENT_CAPACITY_CONFLICT", "Not enough tickets remain");
             type.setSoldQuantity((int) next); type.setUpdatedAt(Instant.now()); typesRepository.save(type);
         }
         for (Ticket ticket : pending) {
@@ -326,8 +331,9 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
         for (TicketLineRequest line : lines) {
             TicketType type = findType(line.getTicketTypeId()); belongs(type, eventId); saleable(type);
             if (line.getQuantity() > type.getTotalQuantity() - type.getSoldQuantity())
-                throw conflict("FULFILLMENT_CAPACITY_CONFLICT");
-            if (line.getQuantity() > type.getMaxPerOrder()) throw conflict("Maximum tickets per order");
+                throw conflict("FULFILLMENT_CAPACITY_CONFLICT", "Not enough tickets remain");
+            if (line.getQuantity() > type.getMaxPerOrder())
+                throw conflict("MAX_PER_ORDER_EXCEEDED", "Maximum tickets per order");
         }
     }
 
@@ -335,7 +341,7 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
         for (TicketLineRequest line : lines) {
             TicketType type = findType(line.getTicketTypeId()); belongs(type, eventId);
             if (line.getQuantity() > type.getTotalQuantity() - type.getSoldQuantity())
-                throw conflict("FULFILLMENT_CAPACITY_CONFLICT");
+                throw conflict("FULFILLMENT_CAPACITY_CONFLICT", "Not enough tickets remain");
         }
     }
 
@@ -345,7 +351,7 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
         Instant now = Instant.now();
         if (!type.isActive() || (type.getSaleStartDate() != null && now.isBefore(type.getSaleStartDate()))
                 || (type.getSaleEndDate() != null && !now.isBefore(type.getSaleEndDate())))
-            throw conflict("Ticket type is not available");
+            throw conflict("TICKETS_NOT_ON_SALE", "Ticket type is not available");
     }
     private List<TicketLineRequest> norm(List<TicketLineRequest> lines) {
         try { return CanonicalTicketLines.normalize(lines); } catch (IllegalArgumentException e) { throw bad(e.getMessage()); }
@@ -392,6 +398,7 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
     private static Instant instant(Map<String, Object> map, String key) { return (Instant) map.get(key); }
     private static ResponseStatusException bad(String message) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, message); }
     private static ResponseStatusException conflict(String message) { return new ResponseStatusException(HttpStatus.CONFLICT, message); }
+    private static ResponseStatusException conflict(String code, String message) { return new TicketConflictException(code, message); }
     private static ResponseStatusException nf(String message) { return new ResponseStatusException(HttpStatus.NOT_FOUND, message); }
-    private static ResponseStatusException review() { return conflict("TICKET_ISSUANCE_PAYLOAD_MISMATCH"); }
+    private static ResponseStatusException review() { return conflict("TICKET_ISSUANCE_PAYLOAD_MISMATCH", "Issuance payload does not match"); }
 }

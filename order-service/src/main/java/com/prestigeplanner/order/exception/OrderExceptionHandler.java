@@ -1,6 +1,8 @@
 package com.prestigeplanner.order.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.*;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -12,6 +14,10 @@ import java.util.UUID;
 
 @RestControllerAdvice
 public class OrderExceptionHandler {
+    @ExceptionHandler(OrderApiException.class)
+    ResponseEntity<ApiError> coded(OrderApiException ex, HttpServletRequest request) {
+        return error(ex.getStatusCode(), ex.getCode(), ex.getReason(), request, List.of());
+    }
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ApiError> status(ResponseStatusException ex, HttpServletRequest request) {
         return error(ex.getStatusCode(), code(ex.getStatusCode()), ex.getReason(), request, List.of());
@@ -34,6 +40,18 @@ public class OrderExceptionHandler {
             org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
     ResponseEntity<ApiError> malformed(Exception ex, HttpServletRequest request) {
         return error(HttpStatus.BAD_REQUEST, "ORDER_INVALID_REQUEST", "Malformed request", request, List.of());
+    }
+    @ExceptionHandler(EmptyResultDataAccessException.class)
+    ResponseEntity<ApiError> missing(EmptyResultDataAccessException ex, HttpServletRequest request) {
+        return error(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND", "Registration not found", request, List.of());
+    }
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<ApiError> duplicate(DataIntegrityViolationException ex, HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, "ORDER_CONFLICT_DUPLICATE", "Request conflicts with existing data", request, List.of());
+    }
+    @ExceptionHandler(IdempotencyClaimLostException.class)
+    ResponseEntity<ApiError> claimRaced(IdempotencyClaimLostException ex, HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, "IDEMPOTENCY_IN_PROGRESS", "An identical request is already being processed", request, List.of());
     }
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest request) {
