@@ -58,7 +58,7 @@ class OrderContractTest {
                                 "qrCodeToken",
                                 "QR-token",
                                 "qrImageUrl",
-                                "https://res.cloudinary.com/test/image/upload/eventhub/qrcodes/static.png",
+                                "https://res.cloudinary.com/test/image/upload/prestigeplanner/qrcodes/static.png",
                                 "checkedInAt",
                                 checkedInAt.toString()));
         assertThat(item.getTicketPrice()).isEqualByComparingTo("125.50");
