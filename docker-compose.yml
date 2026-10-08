@@ -181,6 +181,10 @@ services:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       PRESTIGEPLANNER_KAFKA_PROVISION_TOPICS: "true"
       USER_SERVICE_URL: http://user-service:8082
+      # OTPs are minted and checked by notification-service now; auth only forwards.
+      # Keep :8080 — application-docker.yml overrides notification's local 8088.
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
       AUTH_ISSUER: http://auth-service:8081
       # Unset by default: the bootstrap runner is a no-op unless both are provided.
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}

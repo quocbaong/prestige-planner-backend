@@ -6,15 +6,19 @@ import com.prestigeplanner.notification.repository.InboxEventRepository;
 import com.prestigeplanner.notification.repository.NotificationSettingRepository;
 import com.prestigeplanner.notification.service.EmailDeliveryService;
 import com.prestigeplanner.notification.service.NotificationEventService;
+import com.prestigeplanner.notification.service.OtpChallengeService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -25,6 +29,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(classes = NotificationServiceApplication.class, webEnvironment = SpringBootTest.WebEnvironment.MOCK,
@@ -54,12 +59,18 @@ class NotificationServicePostgresIntegrationTest {
     @Autowired InboxEventRepository inboxEvents;
     @Autowired NotificationSettingRepository settings;
     @Autowired NotificationEventService events;
+    @Autowired OtpChallengeService otpChallenges;
     @MockBean EmailDeliveryService emails;
+
+    /** Read from the same property the service reads, so this test cannot drift from the config. */
+    @Value("${prestigeplanner.notification.otp.max-attempts}")
+    int maxAttempts;
 
     @Test
     void flywayCreatesNotificationOwnedSchemaAndPreservesLegacyStatePayload() {
+        // One per migration in src/main/resources/db/migration; bump when one is added.
         assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success=true", Integer.class))
-                .isEqualTo(3);
+                .isEqualTo(5);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.table_constraints where table_schema='public' and constraint_type='FOREIGN KEY'", Integer.class))
                 .isZero();
 
@@ -164,5 +175,51 @@ class NotificationServicePostgresIntegrationTest {
                 .hasMessage("email queue failed");
         assertThat(jdbc.queryForObject("select count(*) from notification_inbox where event_id=?", Integer.class, eventId)).isZero();
         assertThat(jdbc.queryForObject("select count(*) from notifications where source_event_id=?", Integer.class, eventId)).isZero();
+    }
+
+    /**
+     * Drives the rejections through the Spring proxy, not a hand-built service, because the bug this
+     * pins down only exists when a transaction is involved: a rejected code throws
+     * {@link ResponseStatusException}, which is unchecked, so without
+     * {@code @Transactional(noRollbackFor = ResponseStatusException.class)} the increment is rolled
+     * back and the counter sits at 0 forever. A unit test constructing the service directly has no
+     * transaction to roll back and therefore passes either way.
+     *
+     * <p>The counter is read back from the database rather than from the entity, since the whole
+     * point is whether the write survived the throw.
+     */
+    @Test
+    void rejectedOtpAttemptsSurviveTheTransactionThatRejectedThem() {
+        String email = "otp-lockout@example.test";
+        String code = otpChallenges.mint(email, "registration", 5).orElseThrow();
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            ResponseStatusException rejected =
+                    assertThrows(
+                            ResponseStatusException.class,
+                            () -> otpChallenges.verify(email, "registration", wrong(code), true));
+
+            assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(attemptsStoredFor(email)).isEqualTo(attempt);
+        }
+
+        // Only reachable because the attempts above were persisted; with the counter rolled back
+        // every time this call would still be a 400.
+        ResponseStatusException locked =
+                assertThrows(
+                        ResponseStatusException.class,
+                        () -> otpChallenges.verify(email, "registration", wrong(code), true));
+
+        assertThat(locked.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(attemptsStoredFor(email)).isEqualTo(maxAttempts);
+    }
+
+    private int attemptsStoredFor(String email) {
+        return jdbc.queryForObject("select attempts from otp_challenges where email=?", Integer.class, email);
+    }
+
+    /** Any code but the real one; the service never sees the plaintext, so this is all a caller has. */
+    private static String wrong(String code) {
+        return "000000".equals(code) ? "111111" : "000000";
     }
 }
