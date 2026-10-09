@@ -119,6 +119,10 @@ public class EventApplicationService {
     public EventResponse create(UUID owner, CreateEventRequest r) {
         validateDates(r.getStartDate(), r.getEndDate());
         String slug = slug(r.getTitle());
+        if ((r.getShortDesc() == null || r.getShortDesc().isBlank()) && r.getDescription() != null && !r.getDescription().isBlank()) {
+            String desc = r.getDescription().trim();
+            r.setShortDesc(desc.length() <= 150 ? desc : desc.substring(0, 150));
+        }
         UUID id = repo.insertEvent(owner, r, slug);
         emit("EventCreated", id, new EventCreatedEvent(id, owner));
         return response(repo.byId(id).orElseThrow());
@@ -131,6 +135,10 @@ public class EventApplicationService {
                 r.getStartDate() == null ? instant(current, "start_date") : r.getStartDate();
         Instant end = r.getEndDate() == null ? instant(current, "end_date") : r.getEndDate();
         validateDates(start, end);
+        if ((r.getShortDesc() == null || r.getShortDesc().isBlank()) && r.getDescription() != null && !r.getDescription().isBlank()) {
+            String desc = r.getDescription().trim();
+            r.setShortDesc(desc.length() <= 150 ? desc : desc.substring(0, 150));
+        }
         String slug = r.getTitle() == null ? null : slug(r.getTitle());
         repo.updateEvent(id, r, slug);
         return response(ensureOwner(id, owner));
