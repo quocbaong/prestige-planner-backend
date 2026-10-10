@@ -178,7 +178,7 @@ class AdminEventServiceCharacterizationTest {
     }
 
     @Test
-    void rejectCancelsTheEventAndLeavesItsSalesFlagAlone() {
+    void rejectCancelsTheEventAndClosesItsSales() {
         UUID owner = UUID.randomUUID();
         UUID eventId = event(owner, "DRAFT", false, true);
         // is_sales_active defaults to TRUE, and nothing has touched it.
@@ -189,9 +189,9 @@ class AdminEventServiceCharacterizationTest {
         assertThat(status(eventId)).isEqualTo("CANCELLED");
         assertThat(approved(eventId)).isFalse();
         assertThat(pendingApproval(eventId)).isFalse();
-        // Pinned as-is: the sales flag is not passed down, so coalesce keeps it as it was - a
-        // cancelled event can still say its sales are active.
-        assertThat(salesActive(eventId)).isTrue();
+        // A cancelled event is not on sale: CANCELLED is terminal, so the flag is cleared the same
+        // way the elapsed-event sweep clears it when it moves a row to COMPLETED.
+        assertThat(salesActive(eventId)).isFalse();
         assertThat(cancelReason(eventId)).isEqualTo("admin_reject");
         assertThat(outboxRows(eventId, "EventCancelled")).isEqualTo(1);
 
@@ -210,6 +210,8 @@ class AdminEventServiceCharacterizationTest {
         events.suspend(eventId);
 
         assertThat(status(eventId)).isEqualTo("CANCELLED");
+        // Suspend shares cancel() with reject, so it closes the sales flag the same way.
+        assertThat(salesActive(eventId)).isFalse();
         assertThat(cancelReason(eventId)).isEqualTo("admin_suspend");
         assertThat(outboxRows(eventId, "EventCancelled")).isEqualTo(1);
 
