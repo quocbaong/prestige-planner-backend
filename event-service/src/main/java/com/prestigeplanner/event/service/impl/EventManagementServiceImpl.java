@@ -15,6 +15,7 @@ import com.prestigeplanner.event.support.EventOutboxWriter;
 import com.prestigeplanner.event.support.EventResponseMapper;
 
 import static com.prestigeplanner.event.support.EventExceptions.conflict;
+import static com.prestigeplanner.event.support.EventExceptions.validateDates;
 
 import lombok.RequiredArgsConstructor;
 
@@ -197,10 +198,6 @@ public class EventManagementServiceImpl implements EventManagementService {
         return s;
     }
 
-    private static void validateDates(Instant a, Instant b) {
-        if (a == null || b == null) throw bad("Event must have valid start and end dates");
-        if (!a.isBefore(b)) throw bad("Start date must be before end date");
-    }
 
     private static String status(Event e) {
         return e.getStatus() == null ? null : e.getStatus().name();

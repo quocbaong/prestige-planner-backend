@@ -7,6 +7,8 @@ import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.repository.ScheduleRepository;
 import com.prestigeplanner.event.service.ScheduleService;
 
+import static com.prestigeplanner.event.support.EventExceptions.validateDates;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
@@ -51,8 +53,6 @@ import java.util.UUID;
 public class ScheduleServiceImpl implements ScheduleService {
 
     private static final String TITLE_REQUIRED = "Schedule title is required";
-    private static final String DATES_REQUIRED = "Event must have valid start and end dates";
-    private static final String DATES_ORDER = "Start date must be before end date";
 
     private final ScheduleRepository schedules;
     private final EventRepository events;
@@ -139,14 +139,6 @@ public class ScheduleServiceImpl implements ScheduleService {
                     HttpStatus.NOT_FOUND, "Event not found with id: " + eventId);
     }
 
-    /**
-     * Worded for the event slice, which is where this rule started; a schedule reports its date
-     * problem as an "Event" problem. Pinned by the characterization tests, so keep the wording.
-     */
-    private static void validateDates(Instant start, Instant end) {
-        if (start == null || end == null) throw badRequest(DATES_REQUIRED);
-        if (!start.isBefore(end)) throw badRequest(DATES_ORDER);
-    }
 
     private static ScheduleResponse response(EventSchedule s) {
         ScheduleResponse x = new ScheduleResponse();
