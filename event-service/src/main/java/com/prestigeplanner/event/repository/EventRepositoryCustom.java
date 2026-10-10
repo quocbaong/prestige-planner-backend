@@ -17,8 +17,6 @@ public interface EventRepositoryCustom {
 
     Optional<Event> byOwner(UUID id, UUID owner);
 
-    Optional<Event> bySlug(String slug);
-
     UUID insertEvent(UUID owner, CreateEventRequest r, String slug);
 
     void updateEvent(UUID id, UpdateEventRequest r, String slug);
@@ -26,8 +24,6 @@ public interface EventRepositoryCustom {
     void deleteEvent(UUID id);
 
     void state(UUID id, String status, Boolean approved, Boolean pending, Boolean sales);
-
-    boolean slugExists(String slug);
 
     List<EventTicketTypeProjection> projections(UUID eid);
 

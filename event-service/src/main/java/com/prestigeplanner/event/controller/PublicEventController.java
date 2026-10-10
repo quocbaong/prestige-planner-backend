@@ -33,9 +33,9 @@ public class PublicEventController {
         return events.upcoming();
     }
 
-    @GetMapping("/api/v1/events/{slug}")
-    EventDetailResponse detail(@PathVariable String slug) {
-        return events.detail(slug);
+    @GetMapping("/api/v1/events/{id}")
+    EventDetailResponse detail(@PathVariable UUID id) {
+        return events.detail(id);
     }
 
     @GetMapping("/api/v1/events/{id}/schedules")

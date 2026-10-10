@@ -56,6 +56,23 @@ class EventSecurityWebTest {
     }
 
     @Test
+    void publicEventDetailIsReadableWithoutAuthentication() throws Exception {
+        UUID id = UUID.randomUUID();
+        EventDetailResponse detail = new EventDetailResponse();
+        detail.setId(id);
+        detail.setSlug("gala-night-2026");
+        when(queries.detail(id)).thenReturn(detail);
+
+        // The public URL carries the immutable id, so opening an event needs no token. The echoed
+        // id is the point of the assertion: the path variable binds as a UUID, so a slug-shaped
+        // one would have failed conversion with a 400 long before reaching the service.
+        mvc.perform(get("/api/v1/events/{id}", id).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.slug").value("gala-night-2026"));
+    }
+
+    @Test
     void organizerRouteRejectsAttendeeAndAcceptsOwnerRole() throws Exception {
         UUID userId = UUID.randomUUID();
         when(management.findByOwner(userId)).thenReturn(List.of());

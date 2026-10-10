@@ -95,7 +95,6 @@ class EventCoreCharacterizationTest {
 
     private static final String EVENT_MISSING = "Event not found with id: ";
     private static final String PUBLISHED_MISSING = "Published event not found with id: ";
-    private static final String SLUG_MISSING = "Event not found with slug: ";
     private static final String DATES_REQUIRED = "Event must have valid start and end dates";
     private static final String START_BEFORE_END = "Start date must be before end date";
     private static final String ONLY_DRAFT_SUBMIT = "Only DRAFT events can be submitted for approval";
@@ -129,7 +128,7 @@ class EventCoreCharacterizationTest {
     }
 
     @Test
-    void createDerivesTheSlugFromTheTitleAndDeduplicatesIt() {
+    void createDerivesTheSlugFromTheTitleWithoutDeduplicatingIt() {
         UUID owner = UUID.randomUUID();
         Instant start = inHours(24);
         Instant end = inHours(25);
@@ -137,14 +136,17 @@ class EventCoreCharacterizationTest {
         EventResponse first = management.create(owner, request("Gala Night 2026!", start, end));
         assertThat(first.getSlug()).isEqualTo("gala-night-2026");
 
-        // The same title again: the slug is taken, so the next free suffix is used.
+        // The same title again lands on the same slug: the slug is a label derived from the title,
+        // not a unique key, so nothing appends a suffix.
         EventResponse second = management.create(owner, request("Gala Night 2026!", start, end));
-        assertThat(second.getSlug()).isEqualTo("gala-night-2026-1");
+        assertThat(second.getSlug()).isEqualTo("gala-night-2026");
 
-        // A title with nothing slug-worthy left falls back to the word "event". The suffix is not
-        // pinned because a sibling test may already own the bare slug in this shared container.
+        // A title with nothing slug-worthy left falls back to the word "event" - and the fallback
+        // is not a queue either, so the second one lands on the same word rather than a suffix.
         EventResponse third = management.create(owner, request("!!!", start, end));
-        assertThat(third.getSlug()).matches("event(-\\d+)?");
+        assertThat(third.getSlug()).isEqualTo("event");
+        EventResponse fourth = management.create(owner, request("!!!", start, end));
+        assertThat(fourth.getSlug()).isEqualTo("event");
     }
 
     @Test
@@ -240,7 +242,7 @@ class EventCoreCharacterizationTest {
     }
 
     @Test
-    void updateRewritesTheSlugWheneverATitleIsGivenEvenTheSameOne() {
+    void updateLeavesTheSlugAloneWhenTheTitleDoesNotChange() {
         UUID owner = UUID.randomUUID();
         EventResponse created = management.create(owner, request("Slug Probe", inHours(24), inHours(25)));
 
@@ -248,9 +250,9 @@ class EventCoreCharacterizationTest {
         same.setTitle("Slug Probe");
         EventResponse renamedToItself = management.update(created.getId(), owner, same);
 
-        // Pinned as-is: a title was given, so the slug is recomputed - and slugExists() sees the
-        // row's own slug, so it appends a suffix. A no-op rename moves the event's public URL.
-        assertThat(renamedToItself.getSlug()).isEqualTo(created.getSlug() + "-1");
+        // The slug is derived from the title alone, so re-saving the same title lands on the same
+        // slug: a save that changes nothing leaves the event's public URL where it was.
+        assertThat(renamedToItself.getSlug()).isEqualTo(created.getSlug());
 
         UpdateEventRequest rename = new UpdateEventRequest();
         rename.setTitle("Renamed Gala");
@@ -280,15 +282,18 @@ class EventCoreCharacterizationTest {
     void updateAcceptsAnEmptyTitleAndReslugsTheEvent() {
         UUID owner = UUID.randomUUID();
         UUID id = management.create(owner, request("Empty Probe", inHours(24), inHours(25))).getId();
+        // Another event already owns the bare word: the fallback is what the title derives to, not
+        // the first free suffix, so the word stays taken and is reused anyway.
+        management.create(owner, request("!!!", inHours(24), inHours(25)));
 
         UpdateEventRequest r = new UpdateEventRequest();
         r.setTitle("");
         EventResponse updated = management.update(id, owner, r);
 
-        // Pinned as-is: "" is not null, so the coalesce writes it - the column is NOT NULL but an
-        // empty string is allowed - and the slug falls back to the word "event".
+        // "" is not null, so the coalesce writes it - the column is NOT NULL but an empty string is
+        // allowed - and the slug falls back to the word "event".
         assertThat(updated.getTitle()).isEmpty();
-        assertThat(updated.getSlug()).matches("event(-\\d+)?");
+        assertThat(updated.getSlug()).isEqualTo("event");
     }
 
     // ------------------------------------------------------------------ delete
@@ -487,12 +492,12 @@ class EventCoreCharacterizationTest {
     }
 
     @Test
-    void detailIsNotFoundForAnUnknownSlugAndForAnEventThatIsNotPublished() {
+    void detailResolvesByImmutableIdAndRefusesAnythingNotPublished() {
         UUID owner = UUID.randomUUID();
         UUID published = seeded(owner, "Detail Probe", "PUBLISHED", inHours(24), inHours(25));
         UUID draft = seeded(owner, "Detail Draft", "DRAFT", inHours(24), inHours(25));
 
-        EventDetailResponse found = query.detail(slugOf(published));
+        EventDetailResponse found = query.detail(published);
 
         assertThat(found.getId()).isEqualTo(published);
         assertThat(found.getTitle()).isEqualTo("Detail Probe");
@@ -502,9 +507,30 @@ class EventCoreCharacterizationTest {
         assertThat(found.getOrganizer().getEmail()).isNull();
         assertThat(found.getTicketTypes()).isEmpty();
 
-        // findPublishedBySlug carries the status filter, so a draft's slug reads as unknown.
-        assertNotFound(() -> query.detail(slugOf(draft)), SLUG_MISSING + slugOf(draft));
-        assertNotFound(() -> query.detail("no-such-slug"), SLUG_MISSING + "no-such-slug");
+        // The read carries the published filter, so a draft's id reads as missing - the same answer
+        // and the same wording the two child listings give.
+        assertNotFound(() -> query.detail(draft), PUBLISHED_MISSING + draft);
+        UUID unknown = UUID.randomUUID();
+        assertNotFound(() -> query.detail(unknown), PUBLISHED_MISSING + unknown);
+    }
+
+    @Test
+    void detailStillResolvesAnEventAfterItsTitleChanges() {
+        UUID owner = UUID.randomUUID();
+        UUID id = seeded(owner, "Before The Rename", "PUBLISHED", inHours(24), inHours(25));
+        assertThat(query.detail(id).getTitle()).isEqualTo("Before The Rename");
+
+        UpdateEventRequest rename = new UpdateEventRequest();
+        rename.setTitle("After The Rename");
+
+        // The rename moves the slug - the decorative half of the public URL - while the id a reader
+        // already holds keeps resolving to the same event. This is what makes a shared link durable.
+        assertThat(management.update(id, owner, rename).getSlug()).isEqualTo("after-the-rename");
+
+        EventDetailResponse reopened = query.detail(id);
+        assertThat(reopened.getId()).isEqualTo(id);
+        assertThat(reopened.getTitle()).isEqualTo("After The Rename");
+        assertThat(reopened.getSlug()).isEqualTo("after-the-rename");
     }
 
     @Test
@@ -638,10 +664,6 @@ class EventCoreCharacterizationTest {
     private boolean rowExists(UUID eventId) {
         return Boolean.TRUE.equals(jdbc.queryForObject(
                 "select exists(select 1 from events where id = ?)", Boolean.class, eventId));
-    }
-
-    private String slugOf(UUID eventId) {
-        return jdbc.queryForObject("select slug from events where id = ?", String.class, eventId);
     }
 
     private int metricRows(UUID eventId) {
