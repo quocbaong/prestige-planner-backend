@@ -14,6 +14,8 @@ import com.prestigeplanner.event.service.EventManagementService;
 import com.prestigeplanner.event.support.EventOutboxWriter;
 import com.prestigeplanner.event.support.EventResponseMapper;
 
+import static com.prestigeplanner.event.support.EventExceptions.conflict;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
@@ -206,9 +208,5 @@ public class EventManagementServiceImpl implements EventManagementService {
 
     private static ResponseStatusException bad(String message) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
-    }
-
-    private static ResponseStatusException conflict(String message) {
-        return new ResponseStatusException(HttpStatus.CONFLICT, message);
     }
 }
