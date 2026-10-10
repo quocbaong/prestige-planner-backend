@@ -1,6 +1,7 @@
 package com.prestigeplanner.auth.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.*;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestControllerAdvice
+@Slf4j
 public class AuthExceptionHandler {
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ApiError> status(ResponseStatusException ex, HttpServletRequest request) {
@@ -42,7 +44,8 @@ public class AuthExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest request) {
-        return error(HttpStatus.INTERNAL_SERVER_ERROR, "AUTH_INTERNAL_ERROR", "Internal server error", request, List.of());
+        log.error("Unhandled exception for URI [{}]: {}", request.getRequestURI(), ex.getMessage(), ex);
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "AUTH_INTERNAL_ERROR", "Internal server error: " + ex.getMessage(), request, List.of());
     }
 
     private static ResponseEntity<ApiError> error(HttpStatusCode status, String code, String message,
