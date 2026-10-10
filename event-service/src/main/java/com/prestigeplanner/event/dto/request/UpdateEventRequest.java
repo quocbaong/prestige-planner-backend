@@ -25,4 +25,15 @@ public class UpdateEventRequest {
     private Instant startDate, endDate, registrationDeadline;
     private Integer maxAttendees;
     private List<String> tags;
+
+    public String getShortDesc() {
+        if (shortDesc != null && !shortDesc.isBlank()) {
+            return shortDesc.trim();
+        }
+        if (description != null && !description.isBlank()) {
+            String trimmed = description.trim();
+            return trimmed.length() <= 150 ? trimmed : trimmed.substring(0, 150);
+        }
+        return null;
+    }
 }
