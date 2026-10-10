@@ -76,6 +76,10 @@ public class EventManagementServiceImpl implements EventManagementService {
     @Override
     @Transactional
     public EventResponse create(UUID owner, CreateEventRequest r) {
+        if ((r.getShortDesc() == null || r.getShortDesc().isBlank()) && r.getDescription() != null && !r.getDescription().isBlank()) {
+            String desc = r.getDescription().trim();
+            r.setShortDesc(desc.length() <= 150 ? desc : desc.substring(0, 150));
+        }
         validateDates(r.getStartDate(), r.getEndDate());
         String slug = slug(r.getTitle());
         UUID id = events.insertEvent(owner, r, slug);
@@ -86,6 +90,10 @@ public class EventManagementServiceImpl implements EventManagementService {
     @Override
     @Transactional
     public EventResponse update(UUID id, UUID owner, UpdateEventRequest r) {
+        if ((r.getShortDesc() == null || r.getShortDesc().isBlank()) && r.getDescription() != null && !r.getDescription().isBlank()) {
+            String desc = r.getDescription().trim();
+            r.setShortDesc(desc.length() <= 150 ? desc : desc.substring(0, 150));
+        }
         // The stored pair is the other half of the merge, so the check runs on what the row will
         // actually hold - not only on what the request carried.
         Event current = owned(id, owner);
