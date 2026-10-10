@@ -16,6 +16,7 @@ import com.prestigeplanner.auth.service.JwtKeyService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -50,6 +51,9 @@ class AuthRoleGuardTest {
                 passwords,
                 mock(JwtKeyService.class),
                 new ObjectMapper(),
+                // No real transaction manager in a unit test; the OTP paths are the only callers, and
+                // AuthTokenPathTest is where their boundary is actually asserted.
+                mock(TransactionOperations.class),
                 mock(RestClient.class),
                 mock(RestClient.class),
                 "test-token",
@@ -114,7 +118,9 @@ class AuthRoleGuardTest {
     // ---- C2: unverified accounts must not obtain tokens ----
 
     private static Credential credential(boolean verified, boolean active) {
-        return new Credential(UUID.randomUUID(), "user@example.test", "bcrypt-hash", "ATTENDEE", verified, active);
+        return new Credential(
+                UUID.randomUUID(), "user@example.test", "bcrypt-hash", "ATTENDEE", verified, active,
+                "Người dùng thử");
     }
 
     @Test

@@ -14,6 +14,7 @@ import com.prestigeplanner.auth.service.JwtKeyService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.client.RestClient;
 
 import java.util.UUID;
@@ -53,6 +54,8 @@ class AuthRegistrationTest {
                         passwords,
                         jwt,
                         new ObjectMapper(),
+                        // register() never opens a transaction; AuthTokenPathTest owns that boundary.
+                        mock(TransactionOperations.class),
                         mock(RestClient.class),
                         mock(RestClient.class),
                         "test-token",
@@ -67,7 +70,10 @@ class AuthRegistrationTest {
                                 c ->
                                         c.getEmail().equals("new@example.test")
                                                 && c.getRole().equals("ATTENDEE")
-                                                && c.getPasswordHash().equals("bcrypt-hash")));
+                                                && c.getPasswordHash().equals("bcrypt-hash")
+                                                // Cached here so that refresh() can sign the token
+                                                // without asking user-service for the name.
+                                                && "Nguyễn An".equals(c.getFullName())));
         verify(outbox)
                 .append(
                         any(UUID.class),

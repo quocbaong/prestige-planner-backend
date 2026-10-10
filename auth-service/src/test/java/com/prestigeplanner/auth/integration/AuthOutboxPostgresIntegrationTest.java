@@ -145,7 +145,9 @@ class AuthOutboxPostgresIntegrationTest {
         UUID eventId = UUID.randomUUID();
 
         assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            credentials.save(new Credential(userId, "rollback@example.test", "hash", "ATTENDEE", false, true));
+            credentials.save(
+                    new Credential(
+                            userId, "rollback@example.test", "hash", "ATTENDEE", false, true, null));
             outbox.append(eventId, "UserRegistered", userId, payload(eventId, "UserRegistered"));
             throw new IllegalStateException("force rollback");
         }))
@@ -154,6 +156,29 @@ class AuthOutboxPostgresIntegrationTest {
 
         assertThat(credentials.findById(userId)).isEmpty();
         assertThat(outbox.findById(eventId)).isEmpty();
+    }
+
+    @Test
+    void credentialRoundTripsTheCachedFullName() {
+        UUID userId = UUID.randomUUID();
+        credentials.save(
+                new Credential(
+                        userId, "named@example.test", "hash", "ATTENDEE", false, true, "Nguyễn An"));
+
+        assertThat(credentials.findById(userId).orElseThrow().getFullName()).isEqualTo("Nguyễn An");
+    }
+
+    @Test
+    void writeBackReplacesTheCachedName() {
+        UUID userId = UUID.randomUUID();
+        credentials.save(
+                new Credential(userId, "rename@example.test", "hash", "ATTENDEE", true, true, null));
+
+        // The @Modifying update runs in its own transaction (hence @Transactional on the method), so
+        // read it back through a fresh findById rather than a cached entity.
+        credentials.fullName(userId, "Tên Mới");
+
+        assertThat(credentials.findById(userId).orElseThrow().getFullName()).isEqualTo("Tên Mới");
     }
 
     private AuthOutboxEvent appendEvent() {
