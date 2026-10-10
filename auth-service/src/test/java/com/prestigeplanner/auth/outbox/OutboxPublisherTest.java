@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -44,6 +45,23 @@ class OutboxPublisherTest {
         verify(kafka).send("notification-commands", event.getAggregateId().toString(), event.getPayload().toString());
         verify(outbox).markPublished(event.getEventId(), "publisher-1");
         verify(outbox, never()).recordFailure(any(), anyString(), anyString());
+    }
+
+    @Test
+    void stalledBrokerCannotBlockTheScheduledPublishIndefinitely() throws Exception {
+        AuthOutboxRepository outbox = mock(AuthOutboxRepository.class);
+        @SuppressWarnings("unchecked")
+        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+        @SuppressWarnings("unchecked")
+        CompletableFuture<SendResult<String, String>> stalled = mock(CompletableFuture.class);
+        AuthOutboxEvent event = event("auth.otp.requested");
+        when(outbox.claimBatch(eq("publisher-1"), eq(10), any(Instant.class), eq(50)))
+                .thenReturn(List.of(event));
+        when(kafka.send(anyString(), anyString(), anyString())).thenReturn(stalled);
+
+        publisher(outbox, kafka, "publisher-1").publish();
+
+        verify(stalled).get(10, TimeUnit.SECONDS);
     }
 
     @Test

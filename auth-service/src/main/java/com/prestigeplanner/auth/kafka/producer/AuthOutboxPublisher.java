@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 @Component
 @Slf4j
@@ -77,7 +78,11 @@ public class AuthOutboxPublisher {
                 String targetTopic = "auth.otp.requested".equals(event.getEventType())
                         ? notificationCommandsTopic
                         : topic;
-                kafka.send(targetTopic, event.getAggregateId().toString(), event.getPayload().toString()).get();
+                // Bounded on purpose: auth-service schedules this on a single scheduler thread,
+                // so a broker stall that never completes the future would also freeze the purge
+                // tick and stop every OTP event behind it.
+                kafka.send(targetTopic, event.getAggregateId().toString(), event.getPayload().toString())
+                        .get(10, TimeUnit.SECONDS);
                 int updated = outbox.markPublished(event.getEventId(), publisherId);
                 if (updated == 0) {
                     // A stale-claim recovery may have transferred ownership. The
