@@ -12,7 +12,7 @@ public interface EventQueryService {
 
     List<EventSummaryResponse> upcoming();
 
-    EventDetailResponse detail(String slug);
+    EventDetailResponse detail(UUID id);
 
     List<ScheduleResponse> schedules(UUID id);
 

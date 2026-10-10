@@ -36,12 +36,10 @@ import java.util.UUID;
  * {@code "SUSPEND"} - a value nothing matched, so both fell through to the cancel branch. The two
  * call sites are now the {@code updateState} call they were always meant to be.
  *
- * <p>Four behaviours are deliberately preserved as-is:
+ * <p>Three behaviours are deliberately preserved as-is:
  * <ul>
  *   <li>{@code suspend} asks nothing about approval state and accepts any event, but returns
  *       silently when the event is already cancelled.
- *   <li>Nothing here clears {@code is_sales_active}: it is passed as {@code null} and the update
- *       coalesces, so a cancelled event can still report its sales as active.
  *   <li>Approving an event that is flagged approved but still pending is silence, not a conflict -
  *       no state change, no event, no error.
  *   <li>{@code bulk} reads the event with a bare {@code orElseThrow} in its suspend branch, so an
@@ -126,9 +124,15 @@ public class AdminEventServiceImpl implements AdminEventService {
                 });
     }
 
-    /** Cancels the event under {@code reason} and announces it. */
+    /**
+     * Cancels the event under {@code reason} and announces it. The sales flag is closed explicitly
+     * rather than left alone: CANCELLED is terminal, and passing {@code null} let the update
+     * coalesce, so a cancelled event went on reporting its sales as active - which every reader of
+     * {@code is_sales_active}, in this service and in order-service's registration guard, would
+     * have to know not to trust.
+     */
     private void cancel(Event event, String reason) {
-        events.updateState(event.getId(), "CANCELLED", false, false, null);
+        events.updateState(event.getId(), "CANCELLED", false, false, false);
         outbox.write(
                 "EventCancelled",
                 event.getId(),

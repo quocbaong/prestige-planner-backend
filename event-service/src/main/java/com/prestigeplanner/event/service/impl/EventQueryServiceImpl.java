@@ -30,10 +30,10 @@ import java.util.*;
  *       {@code size} are clamped rather than rejected - so a negative page is page 0, not a 400.
  * </ul>
  *
- * <p>{@code detail} and the two child listings refuse anything that is not published, but they
- * refuse with different messages: an unknown slug is "Event not found with slug: ", while an
- * existing-but-unpublished event is "Published event not found with id: ". That asymmetry is
- * preserved as-is.
+ * <p>{@code detail} and the two child listings refuse anything that is not published, and they all
+ * refuse it the same way: an id that is unknown and an id whose event is not published are the same
+ * answer, "Published event not found with id: ". The event's public URL carries that id, so no read
+ * path needs the slug - which is why it is free to be a label rather than a key.
  */
 @Service
 @RequiredArgsConstructor
@@ -76,14 +76,14 @@ public class EventQueryServiceImpl implements EventQueryService {
     }
 
     @Override
-    public EventDetailResponse detail(String slug) {
+    public EventDetailResponse detail(UUID id) {
         return mapper.detail(
-                events.bySlug(slug)
+                events.publicById(id)
                         .orElseThrow(
                                 () ->
                                         new ResponseStatusException(
                                                 HttpStatus.NOT_FOUND,
-                                                "Event not found with slug: " + slug)));
+                                                "Published event not found with id: " + id)));
     }
 
     @Override

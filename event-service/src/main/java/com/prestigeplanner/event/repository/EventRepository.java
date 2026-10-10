@@ -64,9 +64,6 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
 
     Optional<Event> findByIdAndOrganizerId(UUID id, UUID organizerId);
 
-    @Query(value = "select * from events where slug = :slug and cast(status as text) = 'PUBLISHED'", nativeQuery = true)
-    Optional<Event> findPublishedBySlug(@Param("slug") String slug);
-
     @Modifying
     @Transactional
     @Query(value = """
@@ -176,7 +173,4 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
             @Param("approved") Boolean approved,
             @Param("pending") Boolean pending,
             @Param("sales") Boolean sales);
-
-    @Query(value = "select exists(select 1 from events where slug = :slug)", nativeQuery = true)
-    boolean slugExists(@Param("slug") String slug);
 }

@@ -52,8 +52,8 @@ import java.util.UUID;
  *   <li>{@code update} validates the dates it <em>merges</em> with the stored pair, so a start date
  *       given alone can still be refused for landing after the stored end.
  *   <li>Any title, including an empty one and including the title the event already has, recomputes
- *       the slug - and {@code slugExists} sees the row's own slug, so a no-op rename appends a
- *       suffix and moves the event's public URL.
+ *       the slug. The derivation is pure - the slug is a label, not a key - so the same title always
+ *       yields the same slug, and a save that renames nothing leaves the public URL where it was.
  *   <li>{@code submit} emits, {@code publish} emits, and {@code toggleSales} emits nothing at all.
  *   <li>{@code publish} refreshes the ticket projection from the live catalogue before it flips the
  *       status, so a failed catalogue read fails the whole call.
@@ -103,8 +103,9 @@ public class EventManagementServiceImpl implements EventManagementService {
         Instant start = r.getStartDate() == null ? current.getStartDate() : r.getStartDate();
         Instant end = r.getEndDate() == null ? current.getEndDate() : r.getEndDate();
         validateDates(start, end);
-        // A title was given, so the slug is recomputed - even when it is the title the event already
-        // has. Null is the only value that leaves the slug alone.
+        // A title was given, so the slug is recomputed from it - and because the derivation is pure,
+        // re-saving the title the event already has lands on the slug it already has. Null is the
+        // only value that leaves the slug alone.
         String slug = r.getTitle() == null ? null : slug(r.getTitle());
         events.updateEvent(id, r, slug);
         return mapper.response(owned(id, owner));
@@ -181,7 +182,11 @@ public class EventManagementServiceImpl implements EventManagementService {
                                         HttpStatus.NOT_FOUND, "Event not found with id: " + id));
     }
 
-    /** The slug is derived from the title, and the first free suffix wins. */
+    /**
+     * The slug is a label derived from the title for reading, not the event's identity - that is
+     * the id. Nothing looks an event up by slug any more, so there is no key to keep unique and
+     * nothing to deduplicate against: the same title always yields the same slug.
+     */
     private String slug(String title) {
         String b =
                 title == null
@@ -191,11 +196,7 @@ public class EventManagementServiceImpl implements EventManagementService {
                                 .replaceAll("\\s+", "-")
                                 .replaceAll("-+", "-")
                                 .replaceAll("^-|-$", "");
-        if (b.isBlank()) b = "event";
-        String s = b;
-        int i = 1;
-        while (events.slugExists(s)) s = b + "-" + i++;
-        return s;
+        return b.isBlank() ? "event" : b;
     }
 
 

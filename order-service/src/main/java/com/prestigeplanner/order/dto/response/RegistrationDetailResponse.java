@@ -59,7 +59,7 @@ public class RegistrationDetailResponse {
 
     private String paymentUrl;
 
-    /** Public event identifier used by GET /events/{slug}. */
+    /** The reading half of the public event URL - /events/{eventId}/{eventSlug}. */
     private String eventSlug;
 
     /**

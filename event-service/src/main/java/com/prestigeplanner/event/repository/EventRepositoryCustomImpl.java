@@ -83,11 +83,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     }
 
     @Override
-    public Optional<Event> bySlug(String slug) {
-        return events.findPublishedBySlug(slug);
-    }
-
-    @Override
     @Transactional
     public UUID insertEvent(UUID owner, CreateEventRequest request, String slug) {
         UUID id = UUID.randomUUID();
@@ -120,11 +115,6 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     @Override
     public void state(UUID id, String status, Boolean approved, Boolean pending, Boolean sales) {
         events.updateState(id, status, approved, pending, sales);
-    }
-
-    @Override
-    public boolean slugExists(String slug) {
-        return events.slugExists(slug);
     }
 
     @Override
