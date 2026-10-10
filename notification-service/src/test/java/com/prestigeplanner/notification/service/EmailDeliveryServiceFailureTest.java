@@ -65,4 +65,46 @@ class EmailDeliveryServiceFailureTest {
         verify(mail).send(message);
         verify(deliveries, times(2)).save(delivery);
     }
+
+    @Test
+    void otpIsStrippedFromTheArchivedPayloadOnceTheMailIsSent() {
+        UUID id = UUID.randomUUID();
+        var delivery = EmailDelivery.builder().id(id).toAddress("user@example.test")
+                .subject("Verify").template("otp-verification")
+                .payload(java.util.Map.of("otp", "123456", "title", "Verify", "message", "Use the code below"))
+                .status("PENDING").attempts(0).build();
+        when(deliveries.findById(id)).thenReturn(Optional.of(delivery));
+        MimeMessage message = new MimeMessage(Session.getInstance(new Properties()));
+        when(mail.createMimeMessage()).thenReturn(message);
+        when(templates.render(eq("otp-verification"), anyMap())).thenReturn("<p>123456</p>");
+        ReflectionTestUtils.setField(service, "from", "no-reply@example.test");
+
+        service.send(id);
+
+        // The mail itself still carries the code; redaction happens only once it has been rendered.
+        verify(templates).render(eq("otp-verification"), argThat(vars -> "123456".equals(vars.get("otp"))));
+        assertThat(delivery.getStatus()).isEqualTo("SENT");
+        assertThat(delivery.getPayload()).doesNotContainKey("otp");
+        assertThat(delivery.getPayload())
+                .containsEntry("title", "Verify")
+                .containsEntry("message", "Use the code below");
+    }
+
+    @Test
+    void otpIsStrippedFromTheArchivedPayloadWhenTheSendFails() {
+        UUID id = UUID.randomUUID();
+        var delivery = EmailDelivery.builder().id(id).toAddress("user@example.test")
+                .subject("Verify").template("otp-verification")
+                .payload(java.util.Map.of("otp", "123456", "title", "Verify"))
+                .status("PENDING").attempts(0).build();
+        when(deliveries.findById(id)).thenReturn(Optional.of(delivery));
+        when(mail.createMimeMessage()).thenThrow(new IllegalStateException("mail server unavailable"));
+
+        service.send(id);
+
+        assertThat(delivery.getStatus()).isEqualTo("FAILED");
+        // A failed delivery keeps its diagnosis, but never the live code.
+        assertThat(delivery.getPayload()).doesNotContainKey("otp");
+        assertThat(delivery.getPayload()).containsEntry("title", "Verify");
+    }
 }

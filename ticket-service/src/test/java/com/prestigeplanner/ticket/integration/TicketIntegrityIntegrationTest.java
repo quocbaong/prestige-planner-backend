@@ -75,7 +75,7 @@ class TicketIntegrityIntegrationTest {
         when(qrImages.generateAndStore(any(), anyString()))
                 .thenAnswer(
                         inv ->
-                                "https://res.cloudinary.com/test/image/upload/eventhub/qrcodes/"
+                                "https://res.cloudinary.com/test/image/upload/prestigeplanner/qrcodes/"
                                         + inv.getArgument(0)
                                         + ".png");
     }

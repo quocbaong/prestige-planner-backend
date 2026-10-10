@@ -150,7 +150,7 @@ class TicketHttpContractTest {
                         new BigDecimal("125.50"),
                         "USED",
                         "QR-token",
-                        "https://res.cloudinary.com/test/image/upload/eventhub/qrcodes/static.png",
+                        "https://res.cloudinary.com/test/image/upload/prestigeplanner/qrcodes/static.png",
                         Instant.parse("2026-08-21T11:00:00Z"));
         when(service.checkin(any(), eq(organizerId))).thenReturn(item);
         String checkinRequest =
@@ -171,7 +171,7 @@ class TicketHttpContractTest {
                 .andExpect(
                         jsonPath("$.qrImageUrl")
                                 .value(
-                                        "https://res.cloudinary.com/test/image/upload/eventhub/qrcodes/static.png"))
+                                        "https://res.cloudinary.com/test/image/upload/prestigeplanner/qrcodes/static.png"))
                 .andExpect(jsonPath("$.checkedInAt").value("2026-08-21T11:00:00Z"));
     }
 
@@ -187,7 +187,7 @@ class TicketHttpContractTest {
                         new BigDecimal("125.50"),
                         "ACTIVE",
                         "QR-report",
-                        "https://res.cloudinary.com/test/image/upload/eventhub/qrcodes/static-report.png",
+                        "https://res.cloudinary.com/test/image/upload/prestigeplanner/qrcodes/static-report.png",
                         null);
         TicketReportResponse report =
                 new TicketReportResponse(eventId, "Ticket", metrics, List.of(type), List.of(item));

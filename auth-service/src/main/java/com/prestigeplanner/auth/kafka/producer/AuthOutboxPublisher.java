@@ -25,6 +25,13 @@ public class AuthOutboxPublisher {
     private final Duration claimStaleAfter;
     private final String publisherId;
 
+    /**
+     * Field injection on purpose: both public constructors below are already called from Spring
+     * and from OutboxPublisherTest, and a retention window belongs in neither signature.
+     */
+    @Value("${prestigeplanner.auth.outbox.retention-days:30}")
+    private long retentionDays = 30;
+
     @Autowired
     public AuthOutboxPublisher(
             AuthOutboxRepository outbox,
@@ -87,6 +94,27 @@ public class AuthOutboxPublisher {
                     log.error("Auth outbox publish failed eventId={} error={}", event.getEventId(), message);
                 }
             }
+        }
+    }
+
+    /**
+     * Deletes published rows once they are past the retention window. The outbox is a delivery
+     * mechanism, not an audit log: after a send, the row's remaining content is a payload nobody
+     * reads, and for auth.otp.requested that payload used to be a live code. Rows still awaiting a
+     * publish are untouched. Hourly by default -- only the fact that the table stops growing
+     * forever matters, not the exact moment.
+     */
+    @Scheduled(fixedDelayString = "${prestigeplanner.auth.outbox.purge-delay-ms:3600000}")
+    public void purgePublished() {
+        Instant cutoff = Instant.now().minus(Duration.ofDays(retentionDays));
+        try {
+            int deleted = outbox.deletePublishedBefore(cutoff);
+            if (deleted > 0) {
+                log.info("Auth outbox purged published rows count={} before={}", deleted, cutoff);
+            }
+        } catch (Exception e) {
+            // Swallowed so one bad tick cannot kill the scheduler; the next tick retries.
+            log.error("Auth outbox purge failed before={}", cutoff, e);
         }
     }
 }

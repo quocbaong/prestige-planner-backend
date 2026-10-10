@@ -3,7 +3,7 @@ package com.prestigeplanner.event.kafka.consumer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.event.repository.EventInboxRepository;
-import com.prestigeplanner.event.repository.EventMetricsRepository;
+import com.prestigeplanner.event.service.EventMetricsService;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -27,10 +27,10 @@ public class EventMetricConsumer {
                     "TicketCheckedIn", "checked_in_count");
 
     private final EventInboxRepository inbox;
-    private final EventMetricsRepository metrics;
+    private final EventMetricsService metrics;
     private final ObjectMapper mapper;
 
-    public EventMetricConsumer(EventInboxRepository inbox, EventMetricsRepository metrics, ObjectMapper mapper) {
+    public EventMetricConsumer(EventInboxRepository inbox, EventMetricsService metrics, ObjectMapper mapper) {
         this.inbox = inbox;
         this.metrics = metrics;
         this.mapper = mapper;
@@ -50,14 +50,8 @@ public class EventMetricConsumer {
         if (!inbox.begin(messageId, eventType, correlationId)) return;
         JsonNode payload = envelope.path("payload");
         UUID businessEventId = UUID.fromString(payload.path("eventId").asText());
-        metrics.ensure(businessEventId);
-        switch (column) {
-            case "page_views" -> metrics.incrementPageViews(businessEventId);
-            case "ticket_clicks" -> metrics.incrementTicketClicks(businessEventId);
-            case "checkout_count" -> metrics.incrementCheckoutCount(businessEventId);
-            case "completed_count" -> metrics.incrementCompletedCount(businessEventId);
-            case "checked_in_count" -> metrics.incrementCheckedInCount(businessEventId);
-            default -> throw new IllegalArgumentException("Unsupported metric column");
-        }
+        // The event type was already narrowed to a known column by COLUMNS above, so the
+        // column -> counter switch lives with the metrics service rather than being repeated here.
+        metrics.increment(businessEventId, column);
     }
 }

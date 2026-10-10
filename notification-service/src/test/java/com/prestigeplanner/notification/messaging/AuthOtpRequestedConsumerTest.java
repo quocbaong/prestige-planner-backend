@@ -16,7 +16,9 @@ class AuthOtpRequestedConsumerTest {
         consumer.onMessage("{\"eventType\":\"UserRegistered\"}");
         verifyNoInteractions(events);
 
-        consumer.onMessage("{\"eventId\":\"00000000-0000-0000-0000-000000000001\",\"eventType\":\"auth.otp.requested\",\"correlationId\":\"c1\",\"payload\":{\"email\":\"a@example.test\",\"otp\":\"123456\"}}");
+        // No "otp" field any more: auth-service stopped sending the code, so the legacy path has to
+        // accept the same payload shape as the commands-topic path does.
+        consumer.onMessage("{\"eventId\":\"00000000-0000-0000-0000-000000000001\",\"eventType\":\"auth.otp.requested\",\"correlationId\":\"c1\",\"payload\":{\"email\":\"a@example.test\",\"otpType\":\"registration\"}}");
         consumer.onMessage("{\"eventId\":\"00000000-0000-0000-0000-000000000002\",\"eventType\":\"registration.confirmed\",\"payload\":{}}");
         verify(events).accept(argThat(event -> "auth.otp.requested".equals(event.getEventType())));
         verify(events).accept(argThat(event -> "registration.confirmed".equals(event.getEventType())));

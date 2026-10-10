@@ -63,16 +63,31 @@ public class EmailDeliveryService {
                 helper.setText(templates.render(delivery.getTemplate(), delivery.getPayload()), true);
                 mail.send(message);
                 delivery.setStatus("SENT"); delivery.setSentAt(Instant.now()); delivery.setAttempts(delivery.getAttempts() + 1);
-                delivery.setLastError(null); deliveries.save(delivery);
+                delivery.setLastError(null); delivery.setPayload(withoutOtp(delivery.getPayload()));
+                deliveries.save(delivery);
                 log.info("notification email sent deliveryId={} to={}", id, delivery.getToAddress());
             } catch (Exception ex) {
                 delivery.setStatus("FAILED"); delivery.setAttempts(delivery.getAttempts() + 1);
                 String error = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
-                delivery.setLastError(error.substring(0, Math.min(2000, error.length()))); deliveries.save(delivery);
+                delivery.setLastError(error.substring(0, Math.min(2000, error.length())));
+                delivery.setPayload(withoutOtp(delivery.getPayload()));
+                deliveries.save(delivery);
                 log.error("notification email failed deliveryId={} to={}", id, delivery.getToAddress(), ex);
                 // Deliberately swallowed: email is a post-commit side effect.
             }
         });
+    }
+
+    /**
+     * Drops the OTP from the archived variables once the delivery has reached a terminal state.
+     * The rendered mail has already left, so nothing downstream needs the plaintext, and keeping it
+     * would leave a live code readable in notification_db forever.
+     */
+    private static Map<String, Object> withoutOtp(Map<String, Object> payload) {
+        if (payload == null || !payload.containsKey("otp")) return payload;
+        Map<String, Object> redacted = new LinkedHashMap<>(payload);
+        redacted.remove("otp");
+        return redacted;
     }
 
     public record EmailQueued(UUID id) {}

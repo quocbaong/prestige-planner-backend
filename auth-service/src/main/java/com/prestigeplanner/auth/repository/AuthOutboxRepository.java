@@ -81,4 +81,18 @@ public interface AuthOutboxRepository extends JpaRepository<AuthOutboxEvent, UUI
             @Param("eventId") UUID eventId,
             @Param("publisherId") String publisherId,
             @Param("lastError") String lastError);
+
+    /**
+     * Drops published rows older than the cutoff. Nothing ever reads them back, so a delivered
+     * payload sitting in the table is pure liability -- and for auth.otp.requested it used to be a
+     * live code. Unpublished rows are deliberately untouched: they are still owed a publish.
+     */
+    @Modifying
+    @Transactional
+    @Query(
+            value =
+                    "delete from auth_outbox"
+                            + " where published_at is not null and published_at < :cutoff",
+            nativeQuery = true)
+    int deletePublishedBefore(@Param("cutoff") Instant cutoff);
 }

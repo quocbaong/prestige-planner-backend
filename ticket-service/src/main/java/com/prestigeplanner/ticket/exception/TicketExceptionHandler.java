@@ -12,6 +12,10 @@ import java.util.UUID;
 
 @RestControllerAdvice
 public class TicketExceptionHandler {
+    @ExceptionHandler(TicketConflictException.class)
+    ResponseEntity<ApiError> conflict(TicketConflictException ex, HttpServletRequest request) {
+        return error(ex.getStatusCode(), ex.getCode(), ex.getReason(), request, List.of());
+    }
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ApiError> status(ResponseStatusException ex, HttpServletRequest request) {
         return error(ex.getStatusCode(), code(ex.getStatusCode()), ex.getReason(), request, List.of());

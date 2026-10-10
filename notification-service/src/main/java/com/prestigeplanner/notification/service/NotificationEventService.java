@@ -23,11 +23,14 @@ public class NotificationEventService {
     private final InboxEventRepository inboxEvents;
     private final NotificationRepository notifications;
     private final EmailDeliveryService emails;
+    private final OtpChallengeService otpChallenges;
     private final ObjectMapper objectMapper;
 
     public NotificationEventService(InboxEventRepository inboxEvents, NotificationRepository notifications,
-                                    EmailDeliveryService emails, ObjectMapper objectMapper) {
-        this.inboxEvents = inboxEvents; this.notifications = notifications; this.emails = emails; this.objectMapper = objectMapper;
+                                    EmailDeliveryService emails, OtpChallengeService otpChallenges,
+                                    ObjectMapper objectMapper) {
+        this.inboxEvents = inboxEvents; this.notifications = notifications; this.emails = emails;
+        this.otpChallenges = otpChallenges; this.objectMapper = objectMapper;
     }
 
     @Transactional
@@ -51,13 +54,17 @@ public class NotificationEventService {
     }
 
     private void authOtpRequested(UUID eventId, Map<String, Object> p) {
-        String email = text(p, "email", null), otp = text(p, "otp", null);
-        if (email == null || otp == null) { log.warn("auth.otp.requested missing email or otp eventId={}", eventId); return; }
+        String email = text(p, "email", null);
+        if (email == null) { log.warn("auth.otp.requested missing email eventId={}", eventId); return; }
         String otpType = text(p, "otpType", "registration");
         String generation = text(p, "generation", eventId.toString());
+        long expiryMinutes = number(p, "expiryMinutes", 5).longValue();
+        // The code is minted here rather than in auth-service: auth must never hold a live OTP.
+        var otp = otpChallenges.mint(email, otpType, expiryMinutes);
+        if (otp.isEmpty()) return;   // still inside the resend cooldown, so no mail is sent
         String subject = text(p, "subject", text(p, "title", "OTP verification"));
         OtpEmailPayload emailPayload = new OtpEmailPayload(text(p, "title", subject),
-                text(p, "message", "Use the OTP below to continue."), otp, number(p, "expiryMinutes", 5));
+                text(p, "message", "Use the OTP below to continue."), otp.get(), expiryMinutes);
         emails.queue(EmailRequest.builder()
                 .idempotencyKey("auth-otp:" + otpType + ":" + email.toLowerCase(Locale.ROOT) + ":" + generation)
                 .to(email).subject(subject).template("otp-verification")

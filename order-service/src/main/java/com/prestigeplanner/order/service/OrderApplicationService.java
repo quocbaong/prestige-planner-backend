@@ -1,7 +1,11 @@
 package com.prestigeplanner.order.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.order.dto.request.*;
 import com.prestigeplanner.order.dto.response.*;
+import com.prestigeplanner.order.exception.IdempotencyClaimLostException;
+import com.prestigeplanner.order.exception.OrderApiException;
 import com.prestigeplanner.order.kafka.event.RegistrationConfirmedEvent;
 import com.prestigeplanner.order.repository.RegistrationRepository;
 import com.prestigeplanner.order.validation.CanonicalTicketLines;
@@ -26,6 +30,8 @@ public class OrderApplicationService {
         ISSUED,
         CONFIRMED
     }
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final RegistrationRepository store;
     private final PaymentProvider payment;
@@ -88,7 +94,7 @@ public class OrderApplicationService {
             if (idem.isPresent()) {
                 Map<String, Object> claim = idem.orElseThrow();
                 if (!hash.equals(String.valueOf(claim.get("request_hash"))))
-                    throw conflict("IDEMPOTENCY_PAYLOAD_MISMATCH");
+                    throw coded("IDEMPOTENCY_PAYLOAD_MISMATCH");
                 return resolveExisting(
                         eventId,
                         attendeeId,
@@ -100,27 +106,25 @@ public class OrderApplicationService {
             }
         }
         EventSnapshotResponse e = registrationSnapshot(eventId);
-        TicketQuoteResponse quote =
-                ticket.post()
-                        .uri("/api/v1/internal/ticket-types/quote")
-                        .header("X-Service-Token", token)
-                        .body(new TicketQuoteRequest(eventId, request.getTickets()))
-                        .retrieve()
-                        .body(TicketQuoteResponse.class);
+        TicketQuoteResponse quote = quote(eventId, request);
         if (quote == null)
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Ticket quote unavailable");
-        UUID id =
-                idempotencyKey == null || idempotencyKey.isBlank()
-                        ? store.insert(
-                                eventId,
-                                attendeeId,
-                                name,
-                                email,
-                                request,
-                                quote.getTotalAmount(),
-                                "PENDING",
-                                quote)
-                        : store.insertWithIdempotency(
+        UUID id;
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            id =
+                    store.insert(
+                            eventId,
+                            attendeeId,
+                            name,
+                            email,
+                            request,
+                            quote.getTotalAmount(),
+                            "PENDING",
+                            quote);
+        } else {
+            try {
+                id =
+                        store.insertWithIdempotency(
                                 eventId,
                                 attendeeId,
                                 name,
@@ -130,6 +134,13 @@ public class OrderApplicationService {
                                 quote,
                                 idempotencyKey,
                                 hash);
+            } catch (IdempotencyClaimLostException lost) {
+                // A concurrent request with the same key won the claim. Return that
+                // request's order rather than surfacing the race as an HTTP 500.
+                return recoverLostClaim(
+                        eventId, attendeeId, name, email, request, idempotencyKey, hash);
+            }
+        }
         Target target = quote.getTotalAmount().signum() == 0 ? Target.CONFIRMED : Target.ISSUED;
         try {
             issue(id, eventId, attendeeId, name, email, store.items(id));
@@ -153,6 +164,24 @@ public class OrderApplicationService {
         return detail(store.registration(id), snapshot(eventId), items, paymentUrl);
     }
 
+    private RegistrationDetailResponse recoverLostClaim(
+            UUID eventId,
+            UUID attendeeId,
+            String name,
+            String email,
+            RegisterEventRequest request,
+            String key,
+            String hash) {
+        Map<String, Object> claim =
+                store.idempotency(attendeeId, key)
+                        .orElseThrow(() -> coded("IDEMPOTENCY_IN_PROGRESS"));
+        if (!hash.equals(String.valueOf(claim.get("request_hash"))))
+            throw coded("IDEMPOTENCY_PAYLOAD_MISMATCH");
+        if (claim.get("registration_id") == null) throw coded("IDEMPOTENCY_IN_PROGRESS");
+        return resolveExisting(
+                eventId, attendeeId, name, email, request, claim.get("registration_id"), key);
+    }
+
     private RegistrationDetailResponse resolveExisting(
             UUID eventId,
             UUID attendeeId,
@@ -161,12 +190,12 @@ public class OrderApplicationService {
             RegisterEventRequest request,
             Object registrationId,
             String key) {
-        if (registrationId == null) throw conflict("IDEMPOTENCY_CLAIM_INVALID");
+        if (registrationId == null) throw coded("IDEMPOTENCY_CLAIM_INVALID");
         UUID id = UUID.fromString(String.valueOf(registrationId));
         Map<String, Object> r = store.registration(id);
         String wanted = requestHash(attendeeId, eventId, request);
         if (!wanted.equals(store.storedOrderHash(r)))
-            throw conflict("IDEMPOTENCY_PAYLOAD_MISMATCH");
+            throw coded("IDEMPOTENCY_PAYLOAD_MISMATCH");
         Target target =
                 money(r.get("final_amount")).signum() == 0 ? Target.CONFIRMED : Target.ISSUED;
         FulfillmentStateResponse before = fulfillmentState(id, eventId, store.items(id));
@@ -319,14 +348,48 @@ public class OrderApplicationService {
     }
 
     private RuntimeException downstreamConflict(RuntimeException ex, UUID id, String key) {
-        if (ex instanceof RestClientResponseException r && r.getStatusCode().value() == 409) {
+        if (ex instanceof RestClientResponseException failure
+                && failure.getStatusCode().value() == HttpStatus.CONFLICT.value()) {
             if (key != null)
                 store.markIdempotency(
                         (UUID) store.registration(id).get("attendee_id"), key, "REQUIRES_REVIEW");
-            return new ResponseStatusException(
-                    HttpStatus.CONFLICT, "FULFILLMENT_CAPACITY_CONFLICT", ex);
+            return ticketConflict(failure);
         }
         return ex;
+    }
+
+    /**
+     * Re-emits the failure ticket-service reported instead of labelling every downstream
+     * rejection the same way.
+     *
+     * <p>Spec §4.4: a 4xx whose body names a code is re-emitted with that code *and* that
+     * status, so the frontend can tell which limit the attendee hit. {@code quote} answers 404
+     * when the ticket type no longer exists and 400 when it belongs to another event, and
+     * reporting either as 502 would blame the dependency for the caller's own selection.
+     * A 5xx, or a body we cannot read, is the genuine dependency failure.
+     */
+    private RuntimeException ticketConflict(RestClientResponseException failure) {
+        JsonNode body = errorBody(failure.getResponseBodyAsString());
+        if (body != null
+                && body.path("code").isTextual()
+                && failure.getStatusCode().is4xxClientError()) {
+            String code = body.get("code").asText();
+            return new OrderApiException(
+                    code, failure.getStatusCode(), body.path("message").asText(code), failure);
+        }
+        return new ResponseStatusException(
+                HttpStatus.BAD_GATEWAY,
+                "Ticket service rejected the request with status "
+                        + failure.getStatusCode().value(),
+                failure);
+    }
+
+    private static JsonNode errorBody(String body) {
+        try {
+            return JSON.readTree(body);
+        } catch (Exception unreadable) {
+            return null;
+        }
     }
 
     private ResponseStatusException review(UUID id, String key) {
@@ -334,7 +397,20 @@ public class OrderApplicationService {
             Map<String, Object> r = store.registration(id);
             store.markIdempotency((UUID) r.get("attendee_id"), key, "REQUIRES_REVIEW");
         }
-        return conflict("TICKET_ISSUANCE_PAYLOAD_MISMATCH");
+        return coded("TICKET_ISSUANCE_PAYLOAD_MISMATCH");
+    }
+
+    private TicketQuoteResponse quote(UUID eventId, RegisterEventRequest request) {
+        try {
+            return ticket.post()
+                    .uri("/api/v1/internal/ticket-types/quote")
+                    .header("X-Service-Token", token)
+                    .body(new TicketQuoteRequest(eventId, request.getTickets()))
+                    .retrieve()
+                    .body(TicketQuoteResponse.class);
+        } catch (RestClientResponseException rejected) {
+            throw ticketConflict(rejected);
+        }
     }
 
     private FulfillmentStateResponse fulfillmentState(
@@ -648,6 +724,11 @@ public class OrderApplicationService {
 
     private static ResponseStatusException conflict(String x) {
         return new ResponseStatusException(HttpStatus.CONFLICT, x);
+    }
+
+    /** A conflict whose stable code is also its text, e.g. the idempotency states. */
+    private static ResponseStatusException coded(String code) {
+        return new OrderApiException(code, HttpStatus.CONFLICT, code);
     }
 
     private static ResponseStatusException nf(String x) {

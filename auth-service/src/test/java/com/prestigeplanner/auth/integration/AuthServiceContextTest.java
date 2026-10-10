@@ -17,8 +17,8 @@ import com.prestigeplanner.auth.service.JwtKeyService;
 import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.client.RestClient;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -64,9 +64,12 @@ class AuthServiceContextTest {
                             outbox,
                             passwords,
                             jwt,
-                            mock(StringRedisTemplate.class),
                             new ObjectMapper(),
-                            "http://127.0.0.1:" + server.getAddress().getPort(),
+                            RestClient.builder()
+                                    .baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
+                                    .build(),
+                            mock(RestClient.class),
+                            "test-token",
                             604800);
             AuthResponse response = service.refresh("old-refresh");
             service.logout(userId);
