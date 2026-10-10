@@ -14,6 +14,7 @@ import com.prestigeplanner.auth.repository.CredentialRepository;
 import com.prestigeplanner.auth.repository.LoginAuditRepository;
 import com.prestigeplanner.auth.repository.RefreshSessionRepository;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
@@ -55,9 +56,11 @@ public class AuthApplicationService {
     private final StringRedisTemplate redis;
     private final ObjectMapper json;
     private final RestClient users;
+    private final GoogleTokenVerifier googleVerifier;
     private final long refreshSeconds;
     private final SecureRandom random = new SecureRandom();
 
+    @Autowired
     public AuthApplicationService(
             CredentialRepository credentials,
             RefreshSessionRepository sessions,
@@ -67,6 +70,7 @@ public class AuthApplicationService {
             JwtKeyService jwt,
             StringRedisTemplate redis,
             ObjectMapper json,
+            GoogleTokenVerifier googleVerifier,
             @Value("${prestigeplanner.auth.user-service-url}") String userServiceUrl,
             @Value("${prestigeplanner.auth.refresh-token-seconds}") long refreshSeconds) {
         this.credentials = credentials;
@@ -77,8 +81,24 @@ public class AuthApplicationService {
         this.jwt = jwt;
         this.redis = redis;
         this.json = json;
+        this.googleVerifier = googleVerifier;
         this.users = RestClient.builder().baseUrl(userServiceUrl).build();
         this.refreshSeconds = refreshSeconds;
+    }
+
+    public AuthApplicationService(
+            CredentialRepository credentials,
+            RefreshSessionRepository sessions,
+            LoginAuditRepository audits,
+            AuthOutboxRepository outbox,
+            PasswordEncoder passwords,
+            JwtKeyService jwt,
+            StringRedisTemplate redis,
+            ObjectMapper json,
+            String userServiceUrl,
+            long refreshSeconds) {
+        this(credentials, sessions, audits, outbox, passwords, jwt, redis, json,
+                new com.prestigeplanner.auth.service.impl.GoogleTokenVerifierImpl(""), userServiceUrl, refreshSeconds);
     }
 
     @Transactional
@@ -175,6 +195,93 @@ public class AuthApplicationService {
                     HttpStatus.FORBIDDEN,
                     "Tài khoản chưa được xác thực. Vui lòng xác thực email trước khi đăng nhập.");
         return tokens(c);
+    }
+
+    @Transactional
+    public AuthResponse authenticateWithGoogle(GoogleAuthRequest request) {
+        if (request == null || request.getIdToken() == null || request.getIdToken().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "idToken is required");
+        }
+
+        GoogleUserClaims claims = googleVerifier.verify(request.getIdToken());
+        if (claims == null || claims.email() == null || claims.email().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "Google account does not contain a valid email");
+        }
+        if (!claims.emailVerified()) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED, "Google email is not verified");
+        }
+
+        String email = claims.email().trim().toLowerCase();
+        Credential credential = credentials.byEmail(email).orElse(null);
+
+        if (credential == null) {
+            String role = request.getRole() == null || request.getRole().isBlank()
+                    ? "ATTENDEE"
+                    : request.getRole().toUpperCase();
+            if (!ALLOWED_ROLES.contains(role)) {
+                role = "ATTENDEE";
+            }
+
+            UUID userId = UUID.randomUUID();
+            credential = new Credential(
+                    userId,
+                    email,
+                    passwords.encode(UUID.randomUUID().toString()),
+                    role,
+                    true,
+                    true
+            );
+            credentials.insert(credential);
+
+            String fullName = claims.name() != null && !claims.name().isBlank()
+                    ? claims.name()
+                    : email.split("@")[0];
+
+            UUID eventId = UUID.randomUUID();
+            outbox.append(
+                    eventId,
+                    "UserRegistered",
+                    userId,
+                    toJson(
+                            envelope(
+                                    eventId,
+                                    "UserRegistered",
+                                    userId,
+                                    new UserRegisteredEvent(
+                                            userId,
+                                            email,
+                                            role,
+                                            fullName,
+                                            "",
+                                            true))));
+        } else {
+            if (!credential.isActive()) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản đã bị vô hiệu hóa");
+            }
+            if (!credential.isVerified()) {
+                credentials.verified(email);
+                credential.setVerified(true);
+                UUID id = UUID.randomUUID();
+                outbox.append(
+                        id,
+                        "UserVerificationChanged",
+                        credential.getUserId(),
+                        toJson(
+                                envelope(
+                                        id,
+                                        "UserVerificationChanged",
+                                        credential.getUserId(),
+                                        new UserVerificationChangedEvent(credential.getUserId(), true))));
+            }
+        }
+
+        audits.record(email, credential.getUserId(), true);
+        String displayName = claims.name() != null && !claims.name().isBlank()
+                ? claims.name()
+                : email.split("@")[0];
+        return tokensWithFallback(credential, displayName);
     }
 
     @Transactional
@@ -294,6 +401,44 @@ public class AuthApplicationService {
                             profile.getPhone(),
                             profile.getWebsite(),
                             profile.getAddress());
+        return new AuthResponse(jwt.accessToken(c, profile.getFullName()), refresh, profile);
+    }
+
+    private AuthResponse tokensWithFallback(Credential c, String fallbackFullName) {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        sessions.create(
+                UUID.randomUUID(),
+                c.getUserId(),
+                hash(refresh),
+                Instant.now().plusSeconds(refreshSeconds));
+        UserResponse profile;
+        try {
+            profile = loadProfile(c);
+        } catch (Exception e) {
+            profile = new UserResponse(
+                    c.getUserId(),
+                    c.getEmail(),
+                    fallbackFullName != null && !fallbackFullName.isBlank() ? fallbackFullName : c.getEmail().split("@")[0],
+                    c.getRole(),
+                    c.isVerified(),
+                    null,
+                    null,
+                    null);
+        }
+        if (!profile.getIsVerified().equals(c.isVerified())) {
+            profile =
+                    new UserResponse(
+                            profile.getId(),
+                            profile.getEmail(),
+                            profile.getFullName(),
+                            profile.getRole(),
+                            c.isVerified(),
+                            profile.getPhone(),
+                            profile.getWebsite(),
+                            profile.getAddress());
+        }
         return new AuthResponse(jwt.accessToken(c, profile.getFullName()), refresh, profile);
     }
 
