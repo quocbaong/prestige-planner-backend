@@ -39,4 +39,12 @@ public class Credential {
 
     @Column(name = "is_active")
     private boolean active;
+
+    /**
+     * Read-through cache of the profile's fullName, owned by this service so that signing a token
+     * never needs a call to user-service. Written at registration and refreshed at each login; null
+     * for accounts that predate V6 until their next one.
+     */
+    @Column(name = "full_name")
+    private String fullName;
 }
