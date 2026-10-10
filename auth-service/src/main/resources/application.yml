@@ -8,11 +8,6 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:local-redis-only}
   kafka:
     bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
@@ -49,11 +44,27 @@ management:
 prestigeplanner:
   phase: 4
   service: auth-service
+  # HTTP timeouts for the two services this one calls. A bare RestClient has none at all, which is
+  # what made the old profile wait a floor rather than a ceiling: a hung peer blocked each attempt
+  # forever. These are what turn the budget below into a real deadline.
+  clients:
+    connect-timeout-ms: ${AUTH_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${AUTH_READ_TIMEOUT_MS:2000}
   auth:
     issuer: ${AUTH_ISSUER:http://localhost:8081}
     access-token-seconds: ${JWT_ACCESS_EXPIRY:900}
     refresh-token-seconds: ${JWT_REFRESH_EXPIRY:604800}
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
+    # How long login may wait for a profile that does not exist yet -- in total across all attempts --
+    # and the gap between them. Kept in config rather than hard-coded because AdminBootstrapRunner
+    # smoke-tests a login immediately after provisioning its ADMIN; raise this if user-service starts
+    # up more slowly than that in a given environment.
+    profile-wait-ms: ${AUTH_PROFILE_WAIT_MS:1000}
+    profile-retry-interval-ms: ${AUTH_PROFILE_RETRY_INTERVAL_MS:200}
+    # OTP codes exist only in notification-service, as a bcrypt hash, so auth asks it both to send
+    # and to check them. No Redis here: this service never holds a plaintext code again.
+    notification-service-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+    notification-internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-token}
     events-topic: ${AUTH_EVENTS_TOPIC:prestige-planner.identity.user.events.v1}
     notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
     google-client-id: ${GOOGLE_CLIENT_ID:}

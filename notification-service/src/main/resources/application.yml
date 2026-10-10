@@ -81,6 +81,11 @@ prestigeplanner:
     commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
     commands-group: ${NOTIFICATION_COMMANDS_GROUP:notification-service-commands-v1}
     legacy-domain-topic-consumer-enabled: ${NOTIFICATION_LEGACY_DOMAIN_TOPIC_CONSUMER_ENABLED:false}
+    # OTP challenges live in notification_db as a bcrypt hash; these knobs bound guessing
+    # and how often a caller can make us send a new code to the same address.
+    otp:
+      max-attempts: ${NOTIFICATION_OTP_MAX_ATTEMPTS:5}
+      resend-cooldown-seconds: ${NOTIFICATION_OTP_RESEND_COOLDOWN_SECONDS:60}
     kafka:
       retry-backoff-ms: ${NOTIFICATION_KAFKA_RETRY_BACKOFF_MS:1000}
       retry-attempts: ${NOTIFICATION_KAFKA_RETRY_ATTEMPTS:3}

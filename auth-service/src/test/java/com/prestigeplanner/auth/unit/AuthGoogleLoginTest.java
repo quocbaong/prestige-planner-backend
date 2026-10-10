@@ -20,9 +20,10 @@ import com.prestigeplanner.auth.service.JwtKeyService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
@@ -58,10 +59,12 @@ class AuthGoogleLoginTest {
                 outbox,
                 passwords,
                 jwt,
-                mock(StringRedisTemplate.class),
                 new ObjectMapper(),
+                mock(TransactionOperations.class),
+                RestClient.builder().baseUrl("http://127.0.0.1:65535").build(),
+                RestClient.builder().baseUrl("http://127.0.0.1:65535").build(),
+                "test-token",
                 googleVerifier,
-                "http://127.0.0.1:65535",
                 604800
         );
     }
@@ -116,7 +119,8 @@ class AuthGoogleLoginTest {
                 "existing-hash",
                 "ORGANIZER",
                 true,
-                true
+                true,
+                "Existing User"
         );
 
         when(googleVerifier.verify(idToken)).thenReturn(claims);
@@ -151,7 +155,8 @@ class AuthGoogleLoginTest {
                 "banned-hash",
                 "ATTENDEE",
                 true,
-                false // disabled
+                false, // disabled
+                "Banned User"
         );
 
         when(googleVerifier.verify(idToken)).thenReturn(claims);

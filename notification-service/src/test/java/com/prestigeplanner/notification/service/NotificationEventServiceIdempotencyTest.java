@@ -14,6 +14,7 @@ import org.mockito.ArgumentCaptor;
 import java.util.UUID;
 import java.util.Map;
 import java.util.List;
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -23,6 +24,7 @@ class NotificationEventServiceIdempotencyTest {
     @Mock InboxEventRepository inboxEvents;
     @Mock NotificationRepository notifications;
     @Mock EmailDeliveryService emails;
+    @Mock OtpChallengeService otpChallenges;
     @InjectMocks NotificationEventService service;
 
     @Test
@@ -58,14 +60,31 @@ class NotificationEventServiceIdempotencyTest {
     void duplicateOtpEventQueuesOneEmailAndKeepsResendGenerationInKey() {
         UUID eventId = UUID.randomUUID();
         when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1, 0);
+        // auth-service no longer sends a code, so the payload carries none; we mint it here.
         var request = InternalEventRequest.builder().eventId(eventId).eventType("auth.otp.requested")
-                .payload(Map.of("email", "User@Example.test", "otp", "123456", "otpType", "registration", "generation", "g-2", "title", "Verify", "subject", "Verify", "expiryMinutes", 5)).build();
+                .payload(Map.of("email", "User@Example.test", "otpType", "registration", "generation", "g-2", "title", "Verify", "subject", "Verify", "expiryMinutes", 5)).build();
+        when(otpChallenges.mint("User@Example.test", "registration", 5)).thenReturn(Optional.of("123456"));
 
         service.accept(request);
         service.accept(request);
 
+        verify(otpChallenges, times(1)).mint("User@Example.test", "registration", 5);
         verify(emails).queue(argThat(email -> email.getIdempotencyKey().equals("auth-otp:registration:user@example.test:g-2")));
         verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void otpRequestInsideResendCooldownSendsNothing() {
+        UUID eventId = UUID.randomUUID();
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        var request = InternalEventRequest.builder().eventId(eventId).eventType("auth.otp.requested")
+                .payload(Map.of("email", "User@Example.test", "otpType", "registration", "generation", "g-3", "expiryMinutes", 5)).build();
+        // Empty means "a live challenge is too fresh to replace", so no second mail may go out.
+        when(otpChallenges.mint(anyString(), anyString(), anyLong())).thenReturn(Optional.empty());
+
+        service.accept(request);
+
+        verifyNoInteractions(emails);
     }
 
     @Test

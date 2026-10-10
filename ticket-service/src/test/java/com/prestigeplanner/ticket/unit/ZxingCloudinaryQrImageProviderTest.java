@@ -40,8 +40,8 @@ class ZxingCloudinaryQrImageProviderTest {
                                                                         storage.bytes))))))
                         .getText();
 
-        assertThat(url).isEqualTo("https://storage.test/eventhub/qrcodes/" + ticketId + ".png");
-        assertThat(storage.key).isEqualTo("eventhub/qrcodes/" + ticketId);
+        assertThat(url).isEqualTo("https://storage.test/prestigeplanner/qrcodes/" + ticketId + ".png");
+        assertThat(storage.key).isEqualTo("prestigeplanner/qrcodes/" + ticketId);
         assertThat(decoded).isEqualTo(content);
         assertThat(storage.bytes).isNotEmpty();
     }

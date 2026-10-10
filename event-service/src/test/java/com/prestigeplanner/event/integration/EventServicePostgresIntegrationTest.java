@@ -13,17 +13,23 @@ import com.prestigeplanner.event.dto.request.EventFilterRequest;
 import com.prestigeplanner.event.dto.request.ReviewRequest;
 import com.prestigeplanner.event.dto.response.EventPageResponse;
 import com.prestigeplanner.event.dto.response.EventResponse;
+import com.prestigeplanner.event.entity.Event;
 import com.prestigeplanner.event.entity.EventCategory;
 import com.prestigeplanner.event.entity.EventOutboxEvent;
 import com.prestigeplanner.event.entity.EventStatus;
+import com.prestigeplanner.event.entity.EventTicketTypeProjection;
 import com.prestigeplanner.event.entity.InvitationStatus;
 import com.prestigeplanner.event.repository.EventInboxRepository;
 import com.prestigeplanner.event.repository.EventMetricsRepository;
 import com.prestigeplanner.event.repository.EventOutboxRepository;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.repository.InvitationRepository;
+import com.prestigeplanner.event.repository.ReviewRepository;
 import com.prestigeplanner.event.repository.TemplateRepository;
-import com.prestigeplanner.event.service.EventApplicationService;
+import com.prestigeplanner.event.service.AdminEventService;
+import com.prestigeplanner.event.service.EventManagementService;
+import com.prestigeplanner.event.service.EventQueryService;
+import com.prestigeplanner.event.service.ReviewService;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,7 +48,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -73,12 +78,16 @@ class EventServicePostgresIntegrationTest {
         registry.add("spring.datasource.password", postgres::getPassword);
     }
 
-    @Autowired EventApplicationService service;
+    @Autowired EventQueryService query;
+    @Autowired EventManagementService management;
+    @Autowired AdminEventService admin;
+    @Autowired ReviewService reviews;
     @Autowired EventRepository repository;
     @Autowired EventOutboxRepository outbox;
     @Autowired EventInboxRepository inbox;
     @Autowired EventMetricsRepository metrics;
     @Autowired InvitationRepository invitations;
+    @Autowired ReviewRepository reviewRepository;
     @Autowired TemplateRepository templates;
     @Autowired Flyway flyway;
     @Autowired PlatformTransactionManager transactionManager;
@@ -107,8 +116,11 @@ class EventServicePostgresIntegrationTest {
         UUID eventId = publishedEvent(owner, "PostgreSQL Round Trip");
         publishedEvent(owner, "Other City Event");
 
-        Map<String, Object> roundTrip = repository.byOwner(eventId, owner).orElseThrow();
-        assertThat(roundTrip).containsKeys("id", "title", "short_desc", "tags");
+        // Was a Map key-presence check; the repository now returns the entity, so the round trip is
+        // asserted on the values that were actually written.
+        Event roundTrip = repository.byOwner(eventId, owner).orElseThrow();
+        assertThat(roundTrip.getId()).isEqualTo(eventId);
+        assertThat(roundTrip.getTitle()).isEqualTo("PostgreSQL Round Trip");
         assertThat(repository.findById(eventId)).get()
                 .satisfies(event -> {
                     assertThat(event.getCategory()).isEqualTo(EventCategory.TECH);
@@ -148,11 +160,11 @@ class EventServicePostgresIntegrationTest {
         EventFilterRequest filter = new EventFilterRequest();
         filter.setSearch("postgresql");
         filter.setStatus("PUBLISHED");
-        EventPageResponse page = service.publicPage(filter, 0, 1);
+        EventPageResponse page = query.page(filter, 0, 1);
         assertThat(page.getTotalElements()).isEqualTo(2);
         assertThat(page.getContent()).hasSize(1);
         assertThat(page.getContent().get(0).getTitle()).isEqualTo("PostgreSQL Round Trip");
-        EventPageResponse secondPage = service.publicPage(filter, 1, 1);
+        EventPageResponse secondPage = query.page(filter, 1, 1);
         assertThat(secondPage.getNumber()).isEqualTo(1);
         assertThat(secondPage.getSize()).isEqualTo(1);
         assertThat(secondPage.getTotalElements()).isEqualTo(2);
@@ -175,7 +187,7 @@ class EventServicePostgresIntegrationTest {
                     assertThat(row.getCorrelationId()).isEqualTo("corr-123");
                     assertThat(row.getDeliveryCount()).isEqualTo(2);
                 });
-        assertThat(repository.metric(eventId).getCompletedCount()).isEqualTo(1);
+        assertThat(metrics.findById(eventId).orElseThrow().getCompletedCount()).isEqualTo(1);
     }
 
     @Test
@@ -222,7 +234,7 @@ class EventServicePostgresIntegrationTest {
         CreateEventRequest request = request("Rollback Event");
         int outboxRowsBefore = outbox.findAll().size();
         assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            service.create(owner, request);
+            management.create(owner, request);
             throw new IllegalStateException("rollback test");
         })).isInstanceOf(IllegalStateException.class).hasMessage("rollback test");
 
@@ -234,9 +246,9 @@ class EventServicePostgresIntegrationTest {
     void approvalPublishReviewAndKafkaContractRemainCompatible() {
         UUID owner = UUID.randomUUID();
         CreateEventRequest create = request("Phase Five Event");
-        EventResponse event = service.create(owner, create);
-        assertThat(service.submit(event.getId(), owner).getIsPendingApproval()).isTrue();
-        service.adminApprove(event.getId());
+        EventResponse event = management.create(owner, create);
+        assertThat(management.submit(event.getId(), owner).getIsPendingApproval()).isTrue();
+        admin.approve(event.getId());
         Instant saleStart = Instant.parse("2026-10-01T00:00:00Z");
         Instant saleEnd = Instant.parse("2026-11-01T00:00:00Z");
         TicketCatalogSnapshot standard = new TicketCatalogSnapshot(
@@ -246,26 +258,29 @@ class EventServicePostgresIntegrationTest {
                 UUID.randomUUID(), "VIP", null, java.math.BigDecimal.valueOf(500_000), 20, 0, 2,
                 saleStart, saleEnd, true, Instant.now());
         when(ticketCatalog.ensureTicketCatalog(event.getId(), owner)).thenReturn(List.of(standard, vip));
-        assertThat(service.publish(event.getId(), owner).getStatus()).isEqualTo("PUBLISHED");
+        assertThat(management.publish(event.getId(), owner).getStatus()).isEqualTo("PUBLISHED");
         verify(ticketCatalog).ensureTicketCatalog(event.getId(), owner);
         // Publishing must project the whole catalog, not just its first ticket type.
-        assertThat(repository.projections(event.getId()).stream().map(row -> row.get("name")).toList())
+        List<EventTicketTypeProjection> projections = repository.projections(event.getId());
+        assertThat(projections.stream().map(EventTicketTypeProjection::getName).toList())
                 .containsExactlyInAnyOrder("Standard", "VIP");
         // The sale window has to survive into the projection: bookingAvailability() reads it
         // from here, so a dropped value makes a not-yet-on-sale ticket look bookable.
-        Map<String, Object> projectedStandard = repository.projections(event.getId()).stream()
-                .filter(row -> "Standard".equals(row.get("name")))
+        EventTicketTypeProjection projectedStandard = projections.stream()
+                .filter(row -> "Standard".equals(row.getName()))
                 .findFirst()
                 .orElseThrow();
-        assertThat(projectedStandard.get("sale_start_date")).isEqualTo(saleStart);
-        assertThat(projectedStandard.get("sale_end_date")).isEqualTo(saleEnd);
+        assertThat(projectedStandard.getSaleStartDate()).isEqualTo(saleStart);
+        assertThat(projectedStandard.getSaleEndDate()).isEqualTo(saleEnd);
 
         ReviewRequest review = new ReviewRequest();
         review.setEventId(event.getId());
         review.setRating(java.math.BigDecimal.valueOf(5));
         review.setComment("contract");
-        service.review(owner, review);
-        assertThat(repository.eventReviews(event.getId())).hasSize(1);
+        reviews.save(owner, review);
+        // Same filter as the removed Map-returning repository method: public reviews only.
+        assertThat(reviewRepository.findByEventIdAndPublicReviewTrueOrderByCreatedAtDesc(event.getId()))
+                .hasSize(1);
         EventOutboxEvent published = outbox.findAll().stream()
                 .filter(row -> "EventPublished".equals(row.getEventType()))
                 .filter(row -> event.getId().equals(row.getAggregateId()))

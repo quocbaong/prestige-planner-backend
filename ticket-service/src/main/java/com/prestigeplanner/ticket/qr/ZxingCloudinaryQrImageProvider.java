@@ -40,7 +40,7 @@ public final class ZxingCloudinaryQrImageProvider implements StaticQrImageProvid
             throw new IllegalArgumentException("ticketId and QR content are required");
         }
         try {
-            return storage.upload("eventhub/qrcodes/" + ticketId, generatePng(content));
+            return storage.upload("prestigeplanner/qrcodes/" + ticketId, generatePng(content));
         } catch (IOException | WriterException e) {
             throw new IllegalStateException("Unable to generate or store static QR image", e);
         }

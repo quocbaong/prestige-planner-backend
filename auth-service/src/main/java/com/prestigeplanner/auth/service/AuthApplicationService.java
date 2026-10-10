@@ -16,14 +16,21 @@ import com.prestigeplanner.auth.repository.RefreshSessionRepository;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.net.ConnectException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -36,6 +43,29 @@ import java.util.UUID;
 @Service
 public class AuthApplicationService {
     private static final Duration OTP_TTL = Duration.ofMinutes(5);
+
+    /**
+     * OTP families. These strings travel in the outbox payload and come back on the verify call, so
+     * auth-service and notification-service have to agree on them character for character.
+     */
+    private static final String REGISTRATION_OTP_TYPE = "registration";
+    private static final String PASSWORD_RESET_OTP_TYPE = "password-reset";
+
+    /**
+     * The single answer for every rejected code -- wrong, expired, or no such account. Kept
+     * deliberately indistinguishable so the endpoint cannot be used to enumerate addresses.
+     */
+    private static final String OTP_REJECTED = "Mã OTP không chính xác hoặc đã hết hạn";
+    private static final String OTP_LOCKED = "Bạn đã nhập sai quá nhiều lần. Vui lòng yêu cầu mã mới.";
+    /** Distinct from {@link #OTP_REJECTED}: our own outage must not be reported as a wrong code. */
+    private static final String OTP_UNAVAILABLE = "Không kiểm tra được mã OTP, vui lòng thử lại sau";
+
+    /** What login answers when user-service has no profile for an account we know exists. */
+    private static final String PROFILE_UNAVAILABLE = "User profile is not synchronized yet";
+
+    /** Mirrors the application.yml defaults, so a test-wired service behaves like a deployed one. */
+    private static final long DEFAULT_PROFILE_WAIT_MS = 1000;
+    private static final long DEFAULT_PROFILE_RETRY_INTERVAL_MS = 200;
 
     /**
      * Roles a caller may claim through public self-registration. ADMIN is deliberately absent:
@@ -53,13 +83,20 @@ public class AuthApplicationService {
     private final AuthOutboxRepository outbox;
     private final PasswordEncoder passwords;
     private final JwtKeyService jwt;
-    private final StringRedisTemplate redis;
     private final ObjectMapper json;
+    private final TransactionOperations transactions;
     private final RestClient users;
+    private final RestClient notifications;
+    private final String notificationToken;
     private final GoogleTokenVerifier googleVerifier;
     private final long refreshSeconds;
+    /** Total budget for waiting on user-service at login -- see {@link #loadProfile}. */
+    private final long profileWaitMs;
+    /** Gap between those attempts. */
+    private final long profileRetryIntervalMs;
     private final SecureRandom random = new SecureRandom();
 
+    /** Spring wires this one; the public overload below lets unit tests inject stubbed clients. */
     @Autowired
     public AuthApplicationService(
             CredentialRepository credentials,
@@ -68,22 +105,75 @@ public class AuthApplicationService {
             AuthOutboxRepository outbox,
             PasswordEncoder passwords,
             JwtKeyService jwt,
-            StringRedisTemplate redis,
             ObjectMapper json,
+            TransactionOperations transactions,
             GoogleTokenVerifier googleVerifier,
             @Value("${prestigeplanner.auth.user-service-url}") String userServiceUrl,
-            @Value("${prestigeplanner.auth.refresh-token-seconds}") long refreshSeconds) {
-        this.credentials = credentials;
-        this.sessions = sessions;
-        this.audits = audits;
-        this.outbox = outbox;
-        this.passwords = passwords;
-        this.jwt = jwt;
-        this.redis = redis;
-        this.json = json;
-        this.googleVerifier = googleVerifier;
-        this.users = RestClient.builder().baseUrl(userServiceUrl).build();
-        this.refreshSeconds = refreshSeconds;
+            @Value("${prestigeplanner.auth.notification-service-url}") String notificationServiceUrl,
+            @Value("${prestigeplanner.auth.notification-internal-token}") String notificationToken,
+            @Value("${prestigeplanner.auth.refresh-token-seconds}") long refreshSeconds,
+            @Value("${prestigeplanner.clients.connect-timeout-ms:1000}") long connectTimeoutMs,
+            @Value("${prestigeplanner.clients.read-timeout-ms:2000}") long readTimeoutMs,
+            @Value("${prestigeplanner.auth.profile-wait-ms:1000}") long profileWaitMs,
+            @Value("${prestigeplanner.auth.profile-retry-interval-ms:200}")
+                    long profileRetryIntervalMs) {
+        this(
+                credentials,
+                sessions,
+                audits,
+                outbox,
+                passwords,
+                jwt,
+                json,
+                transactions,
+                RestClient.builder()
+                        .baseUrl(userServiceUrl)
+                        .requestFactory(withTimeouts(connectTimeoutMs, readTimeoutMs))
+                        .build(),
+                RestClient.builder()
+                        .baseUrl(notificationServiceUrl)
+                        .requestFactory(withTimeouts(connectTimeoutMs, readTimeoutMs))
+                        .build(),
+                notificationToken,
+                googleVerifier,
+                refreshSeconds,
+                profileWaitMs,
+                profileRetryIntervalMs);
+    }
+
+    /**
+     * The seam tests use: clients they build themselves, carrying their own timeouts, and the same
+     * wait policy application.yml defaults to.
+     */
+    public AuthApplicationService(
+            CredentialRepository credentials,
+            RefreshSessionRepository sessions,
+            LoginAuditRepository audits,
+            AuthOutboxRepository outbox,
+            PasswordEncoder passwords,
+            JwtKeyService jwt,
+            ObjectMapper json,
+            TransactionOperations transactions,
+            RestClient users,
+            RestClient notifications,
+            String notificationToken,
+            long refreshSeconds) {
+        this(
+                credentials,
+                sessions,
+                audits,
+                outbox,
+                passwords,
+                jwt,
+                json,
+                transactions,
+                users,
+                notifications,
+                notificationToken,
+                new com.prestigeplanner.auth.service.impl.GoogleTokenVerifierImpl(""),
+                refreshSeconds,
+                DEFAULT_PROFILE_WAIT_MS,
+                DEFAULT_PROFILE_RETRY_INTERVAL_MS);
     }
 
     public AuthApplicationService(
@@ -93,18 +183,87 @@ public class AuthApplicationService {
             AuthOutboxRepository outbox,
             PasswordEncoder passwords,
             JwtKeyService jwt,
-            StringRedisTemplate redis,
             ObjectMapper json,
-            String userServiceUrl,
+            TransactionOperations transactions,
+            RestClient users,
+            RestClient notifications,
+            String notificationToken,
+            GoogleTokenVerifier googleVerifier,
             long refreshSeconds) {
-        this(credentials, sessions, audits, outbox, passwords, jwt, redis, json,
-                new com.prestigeplanner.auth.service.impl.GoogleTokenVerifierImpl(""), userServiceUrl, refreshSeconds);
+        this(
+                credentials,
+                sessions,
+                audits,
+                outbox,
+                passwords,
+                jwt,
+                json,
+                transactions,
+                users,
+                notifications,
+                notificationToken,
+                googleVerifier,
+                refreshSeconds,
+                DEFAULT_PROFILE_WAIT_MS,
+                DEFAULT_PROFILE_RETRY_INTERVAL_MS);
+    }
+
+    /** The only place the fields are assigned; the two public constructors differ only in inputs. */
+    private AuthApplicationService(
+            CredentialRepository credentials,
+            RefreshSessionRepository sessions,
+            LoginAuditRepository audits,
+            AuthOutboxRepository outbox,
+            PasswordEncoder passwords,
+            JwtKeyService jwt,
+            ObjectMapper json,
+            TransactionOperations transactions,
+            RestClient users,
+            RestClient notifications,
+            String notificationToken,
+            GoogleTokenVerifier googleVerifier,
+            long refreshSeconds,
+            long profileWaitMs,
+            long profileRetryIntervalMs) {
+        this.credentials = credentials;
+        this.sessions = sessions;
+        this.audits = audits;
+        this.outbox = outbox;
+        this.passwords = passwords;
+        this.jwt = jwt;
+        this.json = json;
+        this.transactions = transactions;
+        this.users = users;
+        this.notifications = notifications;
+        this.notificationToken = notificationToken;
+        this.googleVerifier = googleVerifier;
+        this.refreshSeconds = refreshSeconds;
+        this.profileWaitMs = profileWaitMs;
+        this.profileRetryIntervalMs = profileRetryIntervalMs;
+    }
+
+    /**
+     * A bare {@code RestClient} has no timeout at all, which is what made the old profile wait a
+     * floor rather than a ceiling: a peer that accepted the connection and then hung blocked each
+     * attempt forever. {@code SimpleClientHttpRequestFactory} ships with spring-web, so this needs no
+     * new dependency.
+     */
+    private static ClientHttpRequestFactory withTimeouts(long connectTimeoutMs, long readTimeoutMs) {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
+        factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
+        return factory;
     }
 
     @Transactional
     public void register(RegisterRequest request) {
-        if (credentials.existsEmail(request.getEmail()))
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already exists");
+        // A taken address answers exactly like a fresh one, for the same reason as resendOtp: a 409
+        // here would hand an enumerating caller the address list one guess at a time. The owner keeps
+        // their credential and nothing is mailed, since a registration code would only reach the
+        // person who already holds the account.
+        if (credentials.existsEmail(request.getEmail())) {
+            return;
+        }
         String role = request.getRole() == null ? "ATTENDEE" : request.getRole().toUpperCase();
         if (!ALLOWED_ROLES.contains(role))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role");
@@ -116,7 +275,9 @@ public class AuthApplicationService {
                         passwords.encode(request.getPassword()),
                         role,
                         false,
-                        true);
+                        true,
+                        // The name is already in hand here -- no reason to make login fetch it later.
+                        request.getFullName());
         credentials.insert(credential);
         UUID eventId = UUID.randomUUID();
         outbox.append(
@@ -137,7 +298,11 @@ public class AuthApplicationService {
                                                 ? ""
                                                 : request.getCompanyName(),
                                         false))));
-        issueOtp("otp:", request.getEmail(), "Xác thực tài khoản Prestige Planner", userId);
+        issueOtp(
+                REGISTRATION_OTP_TYPE,
+                request.getEmail(),
+                "Xác thực tài khoản Prestige Planner",
+                userId);
     }
 
     /**
@@ -146,9 +311,9 @@ public class AuthApplicationService {
      *
      * <p>This deliberately mirrors {@link #register} minus the OTP: it writes the credential and
      * appends the UserRegistered event to the outbox. The event is not optional -- user-service
-     * builds the profile row from it, and token issuance calls user-service for that profile. An
-     * ADMIN without the event can authenticate but never receives a token; login fails with 503
-     * "User profile is not synchronized yet".
+     * builds the profile row from it, and login reads that profile. An ADMIN without the event can
+     * authenticate but never completes a login; it fails with 503 "User profile is not synchronized
+     * yet" once the profile wait is spent.
      *
      * <p>The account is created verified and active because it is provisioned out of band and has
      * no OTP to confirm.
@@ -160,7 +325,14 @@ public class AuthApplicationService {
         if (credentials.existsEmail(email)) return false;
         UUID userId = UUID.randomUUID();
         credentials.insert(
-                new Credential(userId, email, passwords.encode(rawPassword), "ADMIN", true, true));
+                new Credential(
+                        userId,
+                        email,
+                        passwords.encode(rawPassword),
+                        "ADMIN",
+                        true,
+                        true,
+                        "Administrator"));
         UUID eventId = UUID.randomUUID();
         outbox.append(
                 eventId,
@@ -176,6 +348,10 @@ public class AuthApplicationService {
         return true;
     }
 
+    /**
+     * The one remaining caller of user-service -- and it does so with no transaction open, because
+     * this method is deliberately not {@code @Transactional}.
+     */
     public AuthResponse login(LoginRequest request) {
         Credential c = credentials.byEmail(request.getEmail()).orElse(null);
         boolean passwordOk =
@@ -194,7 +370,17 @@ public class AuthApplicationService {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Tài khoản chưa được xác thực. Vui lòng xác thực email trước khi đăng nhập.");
-        return tokens(c);
+        UserResponse profile = reconcileVerification(loadProfile(c), c);
+        // Cache the name we were just handed, so that refresh() -- and with it every rotated access
+        // token -- can be signed from this database alone. A profile with no name must not erase a
+        // name we already hold.
+        String name = profile.getFullName();
+        if (name == null || name.isBlank()) {
+            name = c.getFullName();
+        } else {
+            credentials.fullName(c.getUserId(), name);
+        }
+        return tokens(c, name, profile);
     }
 
     @Transactional
@@ -224,6 +410,10 @@ public class AuthApplicationService {
                 role = "ATTENDEE";
             }
 
+            String fullName = claims.name() != null && !claims.name().isBlank()
+                    ? claims.name()
+                    : email.split("@")[0];
+
             UUID userId = UUID.randomUUID();
             credential = new Credential(
                     userId,
@@ -231,13 +421,10 @@ public class AuthApplicationService {
                     passwords.encode(UUID.randomUUID().toString()),
                     role,
                     true,
-                    true
+                    true,
+                    fullName
             );
             credentials.insert(credential);
-
-            String fullName = claims.name() != null && !claims.name().isBlank()
-                    ? claims.name()
-                    : email.split("@")[0];
 
             UUID eventId = UUID.randomUUID();
             outbox.append(
@@ -303,7 +490,11 @@ public class AuthApplicationService {
                                         new ResponseStatusException(
                                                 HttpStatus.UNAUTHORIZED, "Invalid refresh token"));
         sessions.revokeToken(hash, raw);
-        return tokens(c);
+        // No call to user-service here, on purpose. The browser discards the `user` field of this
+        // response, and the fullName claim now comes from auth_db, so this method -- the hot path
+        // every 401 funnels into -- no longer depends on user-service being up. That is what
+        // removes H8 structurally rather than by tuning the retry numbers.
+        return tokens(c, c.getFullName(), null);
     }
 
     @Transactional
@@ -311,76 +502,104 @@ public class AuthApplicationService {
         if (userId != null) sessions.revokeUser(userId);
     }
 
-    @Transactional
+    /**
+     * Not {@code @Transactional}: {@link #requireOtp} is a remote call, and holding a pooled
+     * connection -- and this account's row lock -- across it is the same defect as H8. Only the two
+     * writes that must land together are wrapped.
+     */
     public void verifyOtp(VerifyOtpRequest request) {
-        requireOtp("otp:", request.getEmail(), request.getOtp());
+        // Verified before the account is looked up, and consumed here so a code cannot be replayed.
+        // A wrong code and an unknown address therefore produce the same answer.
+        requireOtp(REGISTRATION_OTP_TYPE, request.getEmail(), request.getOtp(), true);
         Credential c =
                 credentials
                         .byEmail(request.getEmail())
                         .orElseThrow(
                                 () ->
                                         new ResponseStatusException(
-                                                HttpStatus.NOT_FOUND, "User not found"));
-        credentials.verified(request.getEmail());
-        UUID id = UUID.randomUUID();
-        outbox.append(
-                id,
-                "UserVerificationChanged",
-                c.getUserId(),
-                toJson(
-                        envelope(
-                                id,
-                                "UserVerificationChanged",
-                                c.getUserId(),
-                                new UserVerificationChangedEvent(c.getUserId(), true))));
-        redis.delete("otp:" + request.getEmail());
+                                                HttpStatus.BAD_REQUEST, OTP_REJECTED));
+        transactions.executeWithoutResult(
+                status -> {
+                    credentials.verified(request.getEmail());
+                    UUID id = UUID.randomUUID();
+                    outbox.append(
+                            id,
+                            "UserVerificationChanged",
+                            c.getUserId(),
+                            toJson(
+                                    envelope(
+                                            id,
+                                            "UserVerificationChanged",
+                                            c.getUserId(),
+                                            new UserVerificationChangedEvent(
+                                                    c.getUserId(), true))));
+                });
     }
 
     @Transactional
     public void resendOtp(String email) {
-        Credential c =
-                credentials
-                        .byEmail(email)
-                        .orElseThrow(
-                                () ->
-                                        new ResponseStatusException(
-                                                HttpStatus.NOT_FOUND, "User not found"));
-        if (c.isVerified())
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Account already verified");
-        issueOtp("otp:", email, "Gửi lại mã xác thực Prestige Planner", c.getUserId());
+        // Always succeeds: "no such account" and "already verified" are exactly what an
+        // enumerating caller wants to learn, so neither is reported. Nothing is sent either way.
+        credentials
+                .byEmail(email)
+                .filter(c -> !c.isVerified())
+                .ifPresent(
+                        c ->
+                                issueOtp(
+                                        REGISTRATION_OTP_TYPE,
+                                        email,
+                                        "Gửi lại mã xác thực Prestige Planner",
+                                        c.getUserId()));
     }
 
     @Transactional
     public void forgotPassword(String email) {
+        // Always succeeds, for the same reason as resendOtp.
         credentials
                 .byEmail(email)
-                .orElseThrow(
-                        () ->
-                                new ResponseStatusException(
-                                        HttpStatus.NOT_FOUND, "Account does not exist"));
-        issueOtp("reset_otp:", email, "Yêu cầu khôi phục mật khẩu Prestige Planner");
+                .ifPresent(
+                        c ->
+                                issueOtp(
+                                        PASSWORD_RESET_OTP_TYPE,
+                                        email,
+                                        "Yêu cầu khôi phục mật khẩu Prestige Planner",
+                                        c.getUserId()));
     }
 
     public void verifyResetOtp(VerifyOtpRequest request) {
-        requireOtp("reset_otp:", request.getEmail(), request.getOtp());
+        // consume=false on purpose: this endpoint only checks the code, and resetPassword below
+        // checks it again -- consuming here would leave the reset that inevitably follows broken.
+        requireOtp(PASSWORD_RESET_OTP_TYPE, request.getEmail(), request.getOtp(), false);
     }
 
-    @Transactional
+    /** Same shape as {@link #verifyOtp}, and for the same reason. */
     public void resetPassword(ResetPasswordRequest request) {
-        requireOtp("reset_otp:", request.getEmail(), request.getOtp());
+        requireOtp(PASSWORD_RESET_OTP_TYPE, request.getEmail(), request.getOtp(), true);
         Credential c =
                 credentials
                         .byEmail(request.getEmail())
                         .orElseThrow(
                                 () ->
                                         new ResponseStatusException(
-                                                HttpStatus.NOT_FOUND, "Account does not exist"));
-        credentials.password(c.getUserId(), passwords.encode(request.getNewPassword()));
-        sessions.revokeUser(c.getUserId());
-        redis.delete("reset_otp:" + request.getEmail());
+                                                HttpStatus.BAD_REQUEST, OTP_REJECTED));
+        // bcrypt is tens of milliseconds of CPU. Hashing inside the transaction would hold a pooled
+        // connection for the whole of it -- the very thing this change is about.
+        String hash = passwords.encode(request.getNewPassword());
+        transactions.executeWithoutResult(
+                status -> {
+                    credentials.password(c.getUserId(), hash);
+                    sessions.revokeUser(c.getUserId());
+                });
     }
 
-    private AuthResponse tokens(Credential c) {
+    /**
+     * Mints a refresh token, stores only its hash, and returns the raw value.
+     *
+     * <p>Split out of {@link #tokens} when the profile read left it: minting a session is a pure
+     * database write, and having a remote call share the helper is what dragged REST inside
+     * {@code refresh()}'s transaction in the first place.
+     */
+    private String issueRefreshToken(Credential c) {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -389,30 +608,11 @@ public class AuthApplicationService {
                 c.getUserId(),
                 hash(refresh),
                 Instant.now().plusSeconds(refreshSeconds));
-        UserResponse profile = loadProfile(c);
-        if (!profile.getIsVerified().equals(c.isVerified()))
-            profile =
-                    new UserResponse(
-                            profile.getId(),
-                            profile.getEmail(),
-                            profile.getFullName(),
-                            profile.getRole(),
-                            c.isVerified(),
-                            profile.getPhone(),
-                            profile.getWebsite(),
-                            profile.getAddress());
-        return new AuthResponse(jwt.accessToken(c, profile.getFullName()), refresh, profile);
+        return refresh;
     }
 
     private AuthResponse tokensWithFallback(Credential c, String fallbackFullName) {
-        byte[] bytes = new byte[32];
-        random.nextBytes(bytes);
-        String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        sessions.create(
-                UUID.randomUUID(),
-                c.getUserId(),
-                hash(refresh),
-                Instant.now().plusSeconds(refreshSeconds));
+        String refresh = issueRefreshToken(c);
         UserResponse profile;
         try {
             profile = loadProfile(c);
@@ -439,12 +639,44 @@ public class AuthApplicationService {
                             profile.getWebsite(),
                             profile.getAddress());
         }
-        return new AuthResponse(jwt.accessToken(c, profile.getFullName()), refresh, profile);
+        String name = profile.getFullName();
+        if (name == null || name.isBlank()) {
+            name = c.getFullName() != null && !c.getFullName().isBlank() ? c.getFullName() : fallbackFullName;
+        } else {
+            try {
+                credentials.fullName(c.getUserId(), name);
+            } catch (Exception ignored) {
+            }
+        }
+        return new AuthResponse(jwt.accessToken(c, name), refresh, profile);
     }
 
+    /**
+     * @param fullName the name to sign into the token -- the profile's, the cached one, or null
+     * @param profile the profile to hand back to the client, or null when the client discards it
+     *     (which is the case for refresh, and why refresh needs no network)
+     */
+    private AuthResponse tokens(Credential c, String fullName, UserResponse profile) {
+        String refresh = issueRefreshToken(c);
+        return new AuthResponse(jwt.accessToken(c, fullName), refresh, profile);
+    }
+
+    /**
+     * Reads the profile, waiting out the one race that is real: user-service builds its row from the
+     * {@code UserRegistered} event, so immediately after a registration -- or an ADMIN bootstrap --
+     * the id genuinely does not exist yet.
+     *
+     * <p>The budget is {@code profile-wait-ms} in total, not per attempt, and every attempt is
+     * bounded by the client's own connect and read timeouts. Failures are classified rather than
+     * retried blindly: a missing profile or a refused connection is that race and is worth waiting
+     * out; a timeout, a 5xx or an undecodable body is an incident, and retrying it would only make
+     * the caller endure the outage for longer.
+     *
+     * <p>Never called from inside a transaction.
+     */
     private UserResponse loadProfile(Credential credential) {
-        Exception last = null;
-        for (int attempt = 0; attempt < 30; attempt++) {
+        long deadline = System.nanoTime() + Duration.ofMillis(profileWaitMs).toNanos();
+        while (true) {
             try {
                 UserResponse profile =
                         users.get()
@@ -452,32 +684,64 @@ public class AuthApplicationService {
                                 .retrieve()
                                 .body(UserResponse.class);
                 if (profile != null) return profile;
-            } catch (Exception error) {
-                last = error;
+            } catch (HttpClientErrorException.NotFound notCreatedYet) {
+                // Fall through to the wait: this is the UserRegistered race.
+            } catch (ResourceAccessException unreachable) {
+                // A refused connection means user-service is still coming up, and waiting is exactly
+                // right. Any other I/O failure -- notably a socket timeout, which is what both a read
+                // timeout and a connect timeout surface as -- means the path to it is broken and no
+                // amount of waiting will help.
+                if (!causedByRefusedConnection(unreachable)) throw profileUnavailable(unreachable);
+            } catch (RestClientException broken) {
+                throw profileUnavailable(broken);
             }
+            if (System.nanoTime() >= deadline) break;
             try {
-                Thread.sleep(100);
+                Thread.sleep(profileRetryIntervalMs);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 break;
             }
         }
-        throw new ResponseStatusException(
-                HttpStatus.SERVICE_UNAVAILABLE, "User profile is not synchronized yet", last);
+        throw profileUnavailable(null);
     }
 
-    private void issueOtp(String prefix, String email, String subject) {
-        UUID aggregateId = credentials.byEmail(email).map(Credential::getUserId).orElse(null);
-        issueOtp(prefix, email, subject, aggregateId);
+    private static ResponseStatusException profileUnavailable(Throwable cause) {
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, PROFILE_UNAVAILABLE, cause);
     }
 
-    private void issueOtp(String prefix, String email, String subject, UUID aggregateId) {
-        String otp = String.format("%06d", random.nextInt(1_000_000));
-        redis.opsForValue().set(prefix + email, otp, OTP_TTL);
+    /**
+     * Whether the connection was actively refused, as opposed to merely slow. The cause chain is
+     * walked rather than inspected one level deep, because how deeply the client factory nests the
+     * original {@link ConnectException} is its business, not ours.
+     */
+    private static boolean causedByRefusedConnection(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConnectException) return true;
+        }
+        return false;
+    }
+
+    /**
+     * user-service learns that an account was verified one Kafka hop after we do, so its copy of the
+     * flag can still read false on the very first login after the code is confirmed. The client
+     * should see what we just verified, not what the other service has caught up to.
+     */
+    private static UserResponse reconcileVerification(UserResponse profile, Credential c) {
+        if (!Boolean.valueOf(c.isVerified()).equals(profile.getIsVerified()))
+            profile.setIsVerified(c.isVerified());
+        return profile;
+    }
+
+    /**
+     * Asks notification-service to mint and deliver a code. Nothing here knows the plaintext: the
+     * event carries only what to say, and the code exists solely as a bcrypt hash in
+     * notification_db until it is spent.
+     */
+    private void issueOtp(String otpType, String email, String subject, UUID aggregateId) {
         if (aggregateId == null) throw new IllegalStateException("Credential missing for OTP request");
         UUID eventId = UUID.randomUUID();
         String generation = UUID.randomUUID().toString();
-        String otpType = prefix.startsWith("reset_") ? "password-reset" : "registration";
         outbox.append(
                 eventId,
                 "auth.otp.requested",
@@ -489,19 +753,47 @@ public class AuthApplicationService {
                                 aggregateId,
                                 new AuthOtpRequestedEvent(
                                         email,
-                                        otp,
                                         subject,
                                         subject,
-                                        "Mã OTP của bạn có hiệu lực trong 5 phút.",
+                                        "Mã OTP của bạn có hiệu lực trong "
+                                                + OTP_TTL.toMinutes()
+                                                + " phút.",
                                         OTP_TTL.toMinutes(),
                                         otpType,
                                         generation))));
     }
 
-    private void requireOtp(String prefix, String email, String otp) {
-        if (!otp.equals(redis.opsForValue().get(prefix + email)))
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "Mã OTP không chính xác hoặc đã hết hạn");
+    /**
+     * Delegates the comparison to notification-service, which holds the hash, and re-raises its
+     * verdict. 429 (too many attempts) and 400 (rejected) pass through unchanged; anything else --
+     * including a 403 from a misconfigured token -- is our own outage, not a wrong code, so it
+     * surfaces as 503 rather than masquerading as an OTP failure.
+     */
+    private void requireOtp(String otpType, String email, String otp, boolean consume) {
+        try {
+            notifications
+                    .post()
+                    .uri("/internal/notifications/otp/verify")
+                    .header("X-Notification-Internal-Token", notificationToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(
+                            Map.of(
+                                    "email", email,
+                                    "otpType", otpType,
+                                    "otp", otp == null ? "" : otp,
+                                    "consume", consume))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException error) {
+            int status = error.getStatusCode().value();
+            if (status == HttpStatus.TOO_MANY_REQUESTS.value())
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, OTP_LOCKED);
+            if (status == HttpStatus.BAD_REQUEST.value())
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, OTP_REJECTED);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, OTP_UNAVAILABLE, error);
+        } catch (RestClientException error) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, OTP_UNAVAILABLE, error);
+        }
     }
 
     private String hash(String value) {

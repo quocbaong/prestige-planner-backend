@@ -80,7 +80,7 @@ class OrderHttpContractTest {
                         new BigDecimal("125.50"),
                         "ACTIVE",
                         "QR-token",
-                        "https://res.cloudinary.com/test/image/upload/eventhub/qrcodes/static.png",
+                        "https://res.cloudinary.com/test/image/upload/prestigeplanner/qrcodes/static.png",
                         Instant.parse("2026-08-21T11:00:00Z"));
         detail =
                 new RegistrationDetailResponse(
@@ -175,7 +175,7 @@ class OrderHttpContractTest {
                 .andExpect(
                         jsonPath("$.tickets[0].qrImageUrl")
                                 .value(
-                                        "https://res.cloudinary.com/test/image/upload/eventhub/qrcodes/static.png"));
+                                        "https://res.cloudinary.com/test/image/upload/prestigeplanner/qrcodes/static.png"));
 
         mvc.perform(
                         post(

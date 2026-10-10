@@ -15,9 +15,9 @@ import com.prestigeplanner.auth.service.AuthApplicationService;
 import com.prestigeplanner.auth.service.JwtKeyService;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
@@ -43,10 +43,6 @@ class AuthRoleGuardTest {
             LoginAuditRepository audits,
             PasswordEncoder passwords,
             AuthOutboxRepository outbox) {
-        StringRedisTemplate redis = mock(StringRedisTemplate.class);
-        @SuppressWarnings("unchecked")
-        ValueOperations<String, String> values = mock(ValueOperations.class);
-        when(redis.opsForValue()).thenReturn(values);
         return new AuthApplicationService(
                 credentials,
                 sessions,
@@ -54,9 +50,13 @@ class AuthRoleGuardTest {
                 outbox,
                 passwords,
                 mock(JwtKeyService.class),
-                redis,
                 new ObjectMapper(),
-                "http://127.0.0.1:1",
+                // No real transaction manager in a unit test; the OTP paths are the only callers, and
+                // AuthTokenPathTest is where their boundary is actually asserted.
+                mock(TransactionOperations.class),
+                mock(RestClient.class),
+                mock(RestClient.class),
+                "test-token",
                 604800);
     }
 
@@ -118,7 +118,9 @@ class AuthRoleGuardTest {
     // ---- C2: unverified accounts must not obtain tokens ----
 
     private static Credential credential(boolean verified, boolean active) {
-        return new Credential(UUID.randomUUID(), "user@example.test", "bcrypt-hash", "ATTENDEE", verified, active);
+        return new Credential(
+                UUID.randomUUID(), "user@example.test", "bcrypt-hash", "ATTENDEE", verified, active,
+                "Người dùng thử");
     }
 
     @Test
@@ -250,6 +252,92 @@ class AuthRoleGuardTest {
                         outbox);
 
         assertFalse(service.provisionAdmin("admin@example.test", "S3cret-bootstrap"));
+
+        verify(credentials, never()).insert(any());
+        verify(outbox, never()).append(any(), anyString(), any(), anyString());
+    }
+
+    // ---- H7: the OTP endpoints must not reveal whether an address is registered ----
+
+    @Test
+    void resendOtpForUnknownEmailIsIndistinguishableFromSuccess() {
+        CredentialRepository credentials = mock(CredentialRepository.class);
+        AuthOutboxRepository outbox = mock(AuthOutboxRepository.class);
+        when(credentials.byEmail("nobody@example.test")).thenReturn(Optional.empty());
+        AuthApplicationService service =
+                newService(
+                        credentials,
+                        mock(RefreshSessionRepository.class),
+                        mock(LoginAuditRepository.class),
+                        mock(PasswordEncoder.class),
+                        outbox);
+
+        // A 404 here would hand an enumerating caller its answer for free.
+        assertDoesNotThrow(() -> service.resendOtp("nobody@example.test"));
+
+        verify(outbox, never()).append(any(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void resendOtpForAlreadyVerifiedAccountIsIndistinguishableFromSuccess() {
+        CredentialRepository credentials = mock(CredentialRepository.class);
+        AuthOutboxRepository outbox = mock(AuthOutboxRepository.class);
+        when(credentials.byEmail("user@example.test")).thenReturn(Optional.of(credential(true, true)));
+        AuthApplicationService service =
+                newService(
+                        credentials,
+                        mock(RefreshSessionRepository.class),
+                        mock(LoginAuditRepository.class),
+                        mock(PasswordEncoder.class),
+                        outbox);
+
+        // Was a 409 "Account already verified"; that answer told a caller the address exists.
+        assertDoesNotThrow(() -> service.resendOtp("user@example.test"));
+
+        verify(outbox, never()).append(any(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void forgotPasswordForUnknownEmailIsIndistinguishableFromSuccess() {
+        CredentialRepository credentials = mock(CredentialRepository.class);
+        AuthOutboxRepository outbox = mock(AuthOutboxRepository.class);
+        when(credentials.byEmail("nobody@example.test")).thenReturn(Optional.empty());
+        AuthApplicationService service =
+                newService(
+                        credentials,
+                        mock(RefreshSessionRepository.class),
+                        mock(LoginAuditRepository.class),
+                        mock(PasswordEncoder.class),
+                        outbox);
+
+        assertDoesNotThrow(() -> service.forgotPassword("nobody@example.test"));
+
+        verify(outbox, never()).append(any(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void registerForAnExistingEmailIsIndistinguishableFromAFreshRegistration() {
+        CredentialRepository credentials = mock(CredentialRepository.class);
+        AuthOutboxRepository outbox = mock(AuthOutboxRepository.class);
+        when(credentials.existsEmail("user@example.test")).thenReturn(true);
+        AuthApplicationService service =
+                newService(
+                        credentials,
+                        mock(RefreshSessionRepository.class),
+                        mock(LoginAuditRepository.class),
+                        mock(PasswordEncoder.class),
+                        outbox);
+
+        // Was a 409 "Email already exists"; that answer told a caller the address is registered.
+        assertDoesNotThrow(
+                () ->
+                        service.register(
+                                new RegisterRequest(
+                                        "Trùng địa chỉ",
+                                        "user@example.test",
+                                        "password123",
+                                        "ATTENDEE",
+                                        null)));
 
         verify(credentials, never()).insert(any());
         verify(outbox, never()).append(any(), anyString(), any(), anyString());
