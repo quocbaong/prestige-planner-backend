@@ -1,6 +1,7 @@
 package com.prestigeplanner.event.service.impl;
 
 import com.prestigeplanner.event.client.TicketCatalogPort;
+import com.prestigeplanner.event.client.TicketCatalogSnapshot;
 import com.prestigeplanner.event.dto.request.CreateEventRequest;
 import com.prestigeplanner.event.dto.request.UpdateEventRequest;
 import com.prestigeplanner.event.dto.response.EventResponse;
@@ -52,8 +53,9 @@ import java.util.UUID;
  *       the slug. The derivation is pure - the slug is a label, not a key - so the same title always
  *       yields the same slug, and a save that renames nothing leaves the public URL where it was.
  *   <li>{@code submit} emits, {@code publish} emits, and {@code toggleSales} emits nothing at all.
- *   <li>{@code publish} refreshes the ticket projection from the live catalogue before it flips the
- *       status, so a failed catalogue read fails the whole call.
+ *   <li>{@code publish} refuses to open sales when the live catalogue is empty, and otherwise
+ *       refreshes the ticket projection from it before it flips the status, so a failed catalogue
+ *       read fails the whole call.
  * </ul>
  *
  * <p>The response bodies are built by {@link EventResponseMapper}, the single mapper shared with
@@ -143,7 +145,13 @@ public class EventManagementServiceImpl implements EventManagementService {
         if (!"DRAFT".equals(status)) throw conflict("Only DRAFT events can be published");
         if (!e.isApproved()) throw conflict("Event is not approved. Cannot open ticket sales.");
         validateDates(e.getStartDate(), e.getEndDate());
-        events.replaceTicketProjections(id, ticketCatalog.ensureTicketCatalog(id, owner));
+        // Opening sales on a release that has nothing to sell is refused here rather than papered
+        // over: the catalogue used to be seeded with a made-up free "Standard" type, which opened a
+        // live sale at 0đ on an event whose organizer never named a price.
+        List<TicketCatalogSnapshot> catalogue = ticketCatalog.snapshots(id);
+        if (catalogue.isEmpty())
+            throw conflict("Event has no ticket types. Cannot open ticket sales.");
+        events.replaceTicketProjections(id, catalogue);
         events.state(id, "PUBLISHED", null, false, null);
         outbox.write("EventPublished", id, new EventPublishedEvent(id, owner));
         return mapper.response(events.byId(id).orElseThrow());

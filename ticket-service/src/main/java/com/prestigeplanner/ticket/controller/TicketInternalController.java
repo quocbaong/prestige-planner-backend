@@ -97,14 +97,6 @@ public class TicketInternalController {
         return queries.tickets(registrationId);
     }
 
-    @PostMapping("/api/v1/internal/event-compatibility/events/{eventId}/ensure-default-ticket")
-    public List<TicketTypeResponse> ensureDefault(
-            @PathVariable UUID eventId,
-            @RequestHeader(value = "X-Service-Token", required = false) String token) {
-        credentials.validate(token);
-        return queries.ensureDefault(eventId);
-    }
-
     @GetMapping("/api/v1/internal/event-compatibility/events/{eventId}/ticket-types")
     public List<TicketTypeResponse> eventTicketTypes(
             @PathVariable UUID eventId,

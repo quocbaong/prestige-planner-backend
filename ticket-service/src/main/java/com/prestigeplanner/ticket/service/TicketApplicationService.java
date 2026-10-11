@@ -12,7 +12,6 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.math.BigDecimal;
 import java.util.*;
 
 @Service
@@ -90,7 +89,13 @@ public class TicketApplicationService {
     }
 
     public void delete(UUID eventId, UUID organizerId, UUID id) {
-        ensureOwner(eventId, organizerId);
+        // An event that is on sale has to keep something to sell. Deleting the last type would
+        // leave a PUBLISHED event with an empty catalogue, and every public read - plus the
+        // organizer's own list - labels an event with no ticket types as "free", so the event
+        // would advertise itself as free while nothing was on sale at all.
+        if ("PUBLISHED".equals(ensureOwner(eventId, organizerId).getStatus())
+                && store.types(eventId).size() <= 1)
+            throw conflict("Cannot delete the last ticket type of a published event");
         deleteUnchecked(eventId, id);
     }
 
@@ -159,16 +164,7 @@ public class TicketApplicationService {
         return report(eventId);
     }
 
-    public List<TicketTypeResponse> ensureDefault(UUID eventId) {
-        if (store.types(eventId).isEmpty())
-            create(
-                    eventId,
-                    new CreateTicketTypeRequest(
-                            "Standard", null, BigDecimal.ZERO, 100, 5, null, null));
-        return list(eventId);
-    }
-
-    private void ensureOwner(UUID eventId, UUID organizerId) {
+    private EventOwnershipResponse ensureOwner(UUID eventId, UUID organizerId) {
         EventOwnershipResponse ownership;
         try {
             ownership =
@@ -191,6 +187,7 @@ public class TicketApplicationService {
                     HttpStatus.BAD_GATEWAY, "Event ownership unavailable");
         if (!organizerId.equals(ownership.getOrganizerId()))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Organizer does not own event");
+        return ownership;
     }
 
     private UUID uuid(Map<String, Object> values, String key) {

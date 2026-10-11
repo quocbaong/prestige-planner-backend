@@ -5580,33 +5580,6 @@
           "response": []
         },
         {
-          "name": "ensureDefaultTicketType",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{ticket_service_url}}/api/v1/internal/event-compatibility/events/{{eventId}}/ensure-default-ticket",
-              "host": [
-                "{{ticket_service_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "internal",
-                "event-compatibility",
-                "events",
-                "{{eventId}}",
-                "ensure-default-ticket"
-              ]
-            },
-            "description": "Generated from ticket-service.yaml. Source of truth is the service controller and DTOs.",
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "response": []
-        },
-        {
           "name": "getCompatibleTicketTypes",
           "request": {
             "method": "GET",

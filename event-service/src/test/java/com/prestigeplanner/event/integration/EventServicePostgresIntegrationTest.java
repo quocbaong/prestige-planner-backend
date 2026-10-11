@@ -2,6 +2,7 @@ package com.prestigeplanner.event.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -42,6 +43,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -257,9 +259,11 @@ class EventServicePostgresIntegrationTest {
         TicketCatalogSnapshot vip = new TicketCatalogSnapshot(
                 UUID.randomUUID(), "VIP", null, java.math.BigDecimal.valueOf(500_000), 20, 0, 2,
                 saleStart, saleEnd, true, Instant.now());
-        when(ticketCatalog.ensureTicketCatalog(event.getId(), owner)).thenReturn(List.of(standard, vip));
+        when(ticketCatalog.snapshots(event.getId())).thenReturn(List.of(standard, vip));
         assertThat(management.publish(event.getId(), owner).getStatus()).isEqualTo("PUBLISHED");
-        verify(ticketCatalog).ensureTicketCatalog(event.getId(), owner);
+        // publish reads the catalogue to decide whether there is anything to sell, then the
+        // response mapper reads it again to project the ticket types - hence at least once.
+        verify(ticketCatalog, atLeastOnce()).snapshots(event.getId());
         // Publishing must project the whole catalog, not just its first ticket type.
         List<EventTicketTypeProjection> projections = repository.projections(event.getId());
         assertThat(projections.stream().map(EventTicketTypeProjection::getName).toList())
@@ -290,6 +294,26 @@ class EventServicePostgresIntegrationTest {
         assertThat(published.getEventKey()).isEqualTo(event.getId().toString());
         assertThat(published.getAggregateId()).isEqualTo(event.getId());
         assertThat(published.getPayload().path("aggregateType").asText()).isEqualTo("Event");
+    }
+
+    @Test
+    void publishRefusesToOpenSalesWhenTheEventHasNoTicketTypes() {
+        UUID owner = UUID.randomUUID();
+        EventResponse event = management.create(owner, request("Unticketed Event"));
+        management.submit(event.getId(), owner);
+        admin.approve(event.getId());
+        // Every other publish guard is satisfied: the event is a draft, approved, and dated.
+        // The empty catalogue is the only thing left between it and an open sale.
+        when(ticketCatalog.snapshots(event.getId())).thenReturn(List.of());
+
+        assertThatThrownBy(() -> management.publish(event.getId(), owner))
+                .isInstanceOf(ResponseStatusException.class)
+                .hasMessageContaining("no ticket types");
+
+        // The refusal is the whole call: the event stays a draft and nothing went on sale.
+        assertThat(repository.findById(event.getId()).orElseThrow().getStatus())
+                .isEqualTo(EventStatus.DRAFT);
+        assertThat(repository.projections(event.getId())).isEmpty();
     }
 
     private UUID publishedEvent(UUID owner, String title) {
