@@ -11,6 +11,7 @@ import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.util.Map;
 
@@ -29,6 +30,7 @@ class PaymentSettingsOwnershipTest {
                 mock(PaymentProviderService.class),
                 mock(PaymentOutboxRepository.class),
                 mock(UserDirectoryClient.class),
+                mock(TransactionOperations.class),
                 new ObjectMapper());
 
         assertThatThrownBy(() -> service.updatePaymentSettings(Map.of("security.sessionTimeout", "30")))

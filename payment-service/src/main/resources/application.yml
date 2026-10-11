@@ -42,6 +42,12 @@ management:
 prestigeplanner:
   phase: 7
   service: payment-service
+  # HTTP timeouts for the user-service lookup this one calls. A bare RestClient has none at all, so
+  # a hung peer used to block the withdrawal flow forever - and that flow held a pooled database
+  # connection for the whole stall.
+  clients:
+    connect-timeout-ms: ${PAYMENT_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${PAYMENT_READ_TIMEOUT_MS:2000}
   payment:
     persistence-enabled: ${PAYMENT_PERSISTENCE_ENABLED:true}
     events-topic: ${PAYMENT_EVENTS_TOPIC:prestige-planner.payment.events.v1}
