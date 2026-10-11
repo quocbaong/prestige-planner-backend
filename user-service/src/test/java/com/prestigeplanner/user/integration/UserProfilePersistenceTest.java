@@ -18,6 +18,7 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -68,6 +69,7 @@ class UserProfilePersistenceTest {
     @Autowired UserInboxRepository inbox;
     @Autowired BrandingSettingRepository brandingSettings;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired JdbcTemplate jdbc;
 
     @Test
     void brandingSettingsAreOwnedByUserSchema() {
@@ -110,6 +112,50 @@ class UserProfilePersistenceTest {
         assertThat(users.find(userId)).get()
                 .extracting("fullName", "phone", "website", "address")
                 .containsExactly("Updated Name", "0911111111", null, "Ho Chi Minh");
+    }
+
+    @Test
+    void organizerProfileUpdateStoresAndReturnsSubmittedAddress() {
+        UUID userId = seedOrganizer("Chuyen to chuc hoi nghi va su kien cao cap");
+
+        users.update(userId, new com.prestigeplanner.user.dto.request.UpdateProfileRequest(
+                "Prestige Events JSC", "0901234567", "https://prestigeplanner.vn",
+                "Quan 7, TP. Ho Chi Minh"));
+
+        assertThat(jdbc.queryForObject(
+                "select address from organizer_profiles where user_id = ?", String.class, userId))
+                .isEqualTo("Quan 7, TP. Ho Chi Minh");
+        assertThat(users.find(userId)).get()
+                .extracting("fullName", "phone", "website", "address")
+                .containsExactly("Prestige Events JSC", "0901234567",
+                        "https://prestigeplanner.vn", "Quan 7, TP. Ho Chi Minh");
+    }
+
+    @Test
+    void organizerProfileUpdateKeepsExistingBio() {
+        UUID userId = seedOrganizer("Chuyen to chuc hoi nghi va su kien cao cap");
+
+        users.update(userId, new com.prestigeplanner.user.dto.request.UpdateProfileRequest(
+                "Prestige Events JSC", "0901234567", "https://prestigeplanner.vn",
+                "Quan 7, TP. Ho Chi Minh"));
+
+        assertThat(jdbc.queryForObject(
+                "select bio from organizer_profiles where user_id = ?", String.class, userId))
+                .isEqualTo("Chuyen to chuc hoi nghi va su kien cao cap");
+    }
+
+    private UUID seedOrganizer(String bio) {
+        UUID userId = UUID.randomUUID();
+        users.create(userId, "organizer-" + userId + "@example.test", "ORGANIZER", true);
+        organizers.save(OrganizerProfile.builder()
+                .id(UUID.randomUUID())
+                .userId(userId)
+                .companyName("Prestige Events JSC")
+                .bio(bio)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+        return userId;
     }
 
     @Test

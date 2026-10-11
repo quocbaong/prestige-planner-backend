@@ -36,6 +36,9 @@ public class OrganizerProfile {
     @Column(name = "phone")
     private String phone;
 
+    @Column(name = "address")
+    private String address;
+
     @Column(name = "bio")
     private String bio;
 

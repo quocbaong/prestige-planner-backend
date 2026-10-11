@@ -26,7 +26,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                    u.updated_at as updated_at,
                    coalesce(a.phone, o.phone) as phone,
                    o.website as website,
-                   coalesce(a.address, o.bio) as address
+                   coalesce(a.address, o.address) as address
               from user_profiles u
               left join attendee_profiles a on a.user_id = u.user_id
               left join organizer_profiles o on o.user_id = u.user_id
@@ -70,7 +70,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                set p.companyName = coalesce(:fullName, p.companyName),
                    p.phone = coalesce(:phone, p.phone),
                    p.website = coalesce(:website, p.website),
-                   p.bio = coalesce(:address, p.bio),
+                   p.address = coalesce(:address, p.address),
                    p.updatedAt = CURRENT_TIMESTAMP
              where p.userId = :id
             """)
