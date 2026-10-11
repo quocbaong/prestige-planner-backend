@@ -17,7 +17,5 @@ public interface TicketQueryService {
 
     List<TicketItemResponse> tickets(UUID registrationId);
 
-    List<TicketTypeResponse> ensureDefault(UUID eventId);
-
     List<TicketTypeResponse> eventTicketTypes(UUID eventId);
 }

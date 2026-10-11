@@ -23,6 +23,7 @@ import com.prestigeplanner.payment.repository.WithdrawalRepository;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +45,7 @@ public class PaymentFinanceService {
     private final PaymentProviderService providers;
     private final PaymentOutboxRepository outbox;
     private final UserDirectoryClient users;
+    private final TransactionOperations tx;
     private final ObjectMapper json;
 
     public PaymentFinanceService(PaymentAuthorizationRepository authorizations,
@@ -54,6 +56,7 @@ public class PaymentFinanceService {
                                   PaymentProviderService providers,
                                   PaymentOutboxRepository outbox,
                                   UserDirectoryClient users,
+                                  TransactionOperations tx,
                                   ObjectMapper json) {
         this.authorizations = authorizations;
         this.transactions = transactions;
@@ -63,6 +66,7 @@ public class PaymentFinanceService {
         this.providers = providers;
         this.outbox = outbox;
         this.users = users;
+        this.tx = tx;
         this.json = json;
     }
 
@@ -138,7 +142,11 @@ public class PaymentFinanceService {
     @Transactional(readOnly = true)
     public List<WithdrawalResponse> allWithdrawals() { return withdrawals.findAllResponses(); }
 
-    @Transactional
+    /**
+     * The user-service lookup deliberately runs before the transaction opens: it is a blocking HTTP
+     * call, and doing it inside held a pooled database connection for the whole round trip. The
+     * projection update and the outbox event stay atomic inside the template.
+     */
     public WithdrawalResponse processWithdrawal(UUID withdrawalId, UUID processorId, String requestedStatus,
                                                 String adminNote) {
         String status = requestedStatus == null ? "" : requestedStatus.trim().toUpperCase();
@@ -152,6 +160,12 @@ public class PaymentFinanceService {
         }
         String organizerEmail = users.email(withdrawal.organizerId());
         String note = adminNote == null ? "" : adminNote.trim();
+        return tx.execute(ignored -> complete(withdrawal, organizerEmail, processorId, status, note));
+    }
+
+    private WithdrawalResponse complete(WithdrawalRepository.WithdrawalSnapshot withdrawal, String organizerEmail,
+                                        UUID processorId, String status, String note) {
+        UUID withdrawalId = withdrawal.id();
         if (!withdrawals.process(withdrawalId, processorId, status, note)) {
             throw new IllegalStateException("Withdrawal was concurrently processed: " + withdrawalId);
         }

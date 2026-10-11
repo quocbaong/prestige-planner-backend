@@ -11,7 +11,11 @@ import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
 import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.util.Optional;
@@ -35,9 +39,15 @@ class WithdrawalProcessedOutboxTest {
     private final PaymentProviderService providers = mock(PaymentProviderService.class);
     private final PaymentOutboxRepository outbox = mock(PaymentOutboxRepository.class);
     private final UserDirectoryClient users = mock(UserDirectoryClient.class);
+    private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     private final PaymentFinanceService service = new PaymentFinanceService(
             authorizations, transactions, withdrawals, balances, settings, providers,
-            outbox, users, new ObjectMapper());
+            outbox, users, new TransactionTemplate(transactionManager), new ObjectMapper());
+
+    @BeforeEach
+    void runTheTransactionalSeamInline() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    }
 
     @Test
     void completedWithdrawalWritesImmutableNotificationEvent() {

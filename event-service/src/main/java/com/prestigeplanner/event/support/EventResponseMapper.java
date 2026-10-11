@@ -189,11 +189,13 @@ public class EventResponseMapper {
     private List<TicketTypeResponse> ticketTypes(UUID eventId) {
         try {
             List<TicketCatalogSnapshot> live = ticketCatalog.snapshots(eventId);
-            // An empty reply is a degraded read, not a catalogue. ticket-service seeds a
-            // "Standard" type for every event, so a published event never legitimately has
-            // none - while replaceTicketProjections() reads an empty list as "delete every
-            // stored row". Refreshing with it let a plain event GET wipe the projection, and
-            // with it the sale window and is_active flags bookingAvailability() relies on.
+            // An empty reply is never a reason to wipe the projection. publish refuses to open
+            // sales on an event with no ticket types, so a published event always has at least
+            // one; an empty list here therefore means either a draft that has not been configured
+            // yet, or a degraded read - while replaceTicketProjections() reads an empty list as
+            // "delete every stored row". Refreshing with it let a plain event GET wipe the
+            // projection, and with it the sale window and is_active flags bookingAvailability()
+            // relies on.
             if (!live.isEmpty()) events.replaceTicketProjections(eventId, live);
         } catch (RuntimeException ex) {
             // Serving the stored projection is the intended fallback when ticket-service is

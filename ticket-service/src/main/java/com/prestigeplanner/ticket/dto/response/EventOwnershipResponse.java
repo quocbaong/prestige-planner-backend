@@ -15,4 +15,11 @@ public class EventOwnershipResponse {
     private UUID eventId;
 
     private UUID organizerId;
+
+    /**
+     * The event's lifecycle state as its enum label ({@code DRAFT}, {@code PUBLISHED},
+     * {@code CANCELLED}). event-service has always sent it; this end simply never read it, so
+     * Jackson dropped it. The delete guard is the first caller that needs it.
+     */
+    private String status;
 }

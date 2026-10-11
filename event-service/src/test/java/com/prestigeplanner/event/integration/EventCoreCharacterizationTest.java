@@ -358,6 +358,18 @@ class EventCoreCharacterizationTest {
         assertConflict(() -> management.publish(cancelled, owner), ONLY_DRAFT_PUBLISH);
         assertConflict(() -> management.publish(alreadyPublished, owner), ALREADY_PUBLISHED);
 
+        // publish refuses an event whose live catalogue is empty, so the approved draft needs
+        // something to sell before it can go on sale.
+        when(ticketCatalog.snapshots(approved))
+                .thenReturn(List.of(TicketCatalogSnapshot.builder()
+                        .id(UUID.randomUUID())
+                        .name("Standard")
+                        .price(new BigDecimal("100.00"))
+                        .totalQuantity(50)
+                        .soldQuantity(0)
+                        .active(true)
+                        .build()));
+
         EventResponse result = management.publish(approved, owner);
 
         assertThat(result.getStatus()).isEqualTo("PUBLISHED");

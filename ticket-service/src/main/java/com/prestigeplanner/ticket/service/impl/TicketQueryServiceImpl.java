@@ -38,11 +38,6 @@ public class TicketQueryServiceImpl implements TicketQueryService {
     }
 
     @Override
-    public List<TicketTypeResponse> ensureDefault(UUID eventId) {
-        return application.ensureDefault(eventId);
-    }
-
-    @Override
     public List<TicketTypeResponse> eventTicketTypes(UUID eventId) {
         return application.list(eventId);
     }

@@ -14,9 +14,10 @@ import java.util.UUID;
 /**
  * Guards the wire contract on the Publish Event path.
  *
- * Producer: ticket-service {@code TicketInternalController.ensureDefault} returns
+ * Producer: ticket-service {@code TicketInternalController.eventTicketTypes} (GET
+ * {@code /api/v1/internal/event-compatibility/events/{eventId}/ticket-types}) returns
  * {@code List<TicketTypeResponse>} (JSON array).
- * Consumer: event-service {@code TicketCatalogPort.ensureTicketCatalog} deserializes
+ * Consumer: event-service {@code TicketCatalogPort.snapshots} deserializes
  * {@code TicketCatalogSnapshot[]}.
  *
  * The two DTOs live in different services and are free to drift. Jackson is configured to
