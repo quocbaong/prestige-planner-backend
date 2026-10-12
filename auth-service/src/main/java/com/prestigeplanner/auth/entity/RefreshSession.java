@@ -35,6 +35,14 @@ public class RefreshSession {
     @Column(name = "is_revoked")
     private boolean revoked;
 
+    /**
+     * Whether the browser that opened this session asked to be remembered. Kept here rather than
+     * inferred at refresh time because rotation re-issues the cookie long after the login request that
+     * made the choice has been answered and forgotten.
+     */
+    @Column(name = "is_remembered")
+    private boolean remembered;
+
     @Column(name = "expires_at")
     private Instant expiresAt;
 

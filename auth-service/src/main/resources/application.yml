@@ -54,6 +54,15 @@ prestigeplanner:
     issuer: ${AUTH_ISSUER:http://localhost:8081}
     access-token-seconds: ${JWT_ACCESS_EXPIRY:900}
     refresh-token-seconds: ${JWT_REFRESH_EXPIRY:604800}
+    # The refresh token now travels in an HttpOnly cookie, and these are its attributes. Secure has to
+    # stay false over plain http, where a Secure cookie is simply never stored, so it is a deploy-time
+    # switch rather than a constant -- set COOKIE_SECURE=true once the gateway is behind TLS.
+    # SameSite=Strict is what stands in for a CSRF token while the app and the gateway share a
+    # registrable domain; see RefreshCookieFactory for what changing that would cost.
+    cookie:
+      secure: ${COOKIE_SECURE:false}
+      same-site: ${COOKIE_SAME_SITE:Strict}
+      path: ${COOKIE_PATH:/api/v1/auth}
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
     # How long login may wait for a profile that does not exist yet -- in total across all attempts --
     # and the gap between them. Kept in config rather than hard-coded because AdminBootstrapRunner

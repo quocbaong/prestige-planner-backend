@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.auth.dto.response.*;
 import com.prestigeplanner.auth.entity.Credential;
+import com.prestigeplanner.auth.entity.RefreshSession;
 import com.prestigeplanner.auth.repository.AuthOutboxRepository;
 import com.prestigeplanner.auth.repository.CredentialRepository;
 import com.prestigeplanner.auth.repository.LoginAuditRepository;
@@ -54,7 +55,13 @@ class AuthServiceContextTest {
         UUID userId = UUID.randomUUID();
         Credential c =
                 new Credential(userId, "admin@example.com", "hash", "ADMIN", true, true, "Admin");
-        when(sessions.validUser(anyString(), eq("old-refresh"))).thenReturn(Optional.of(userId));
+        when(sessions.validSession(anyString(), eq("old-refresh")))
+                .thenReturn(
+                        Optional.of(
+                                RefreshSession.builder()
+                                        .userId(userId)
+                                        .remembered(true)
+                                        .build()));
         when(credentials.byId(userId)).thenReturn(Optional.of(c));
         when(jwt.accessToken(c, "Admin")).thenReturn("rsa-access");
 
@@ -74,15 +81,15 @@ class AuthServiceContextTest {
                         "test-token",
                         604800);
 
-        AuthResponse response = service.refresh("old-refresh");
-        service.logout(userId);
+        AuthResponse response = service.refresh("old-refresh").tokens();
+        service.logout(userId, null);
 
         assertThat(response.getAccessToken()).isEqualTo("rsa-access");
         // The name comes from the credential now, so there is no profile to build -- and nothing to
         // fetch it from.
         assertThat(response.getUser()).isNull();
         verify(sessions).revokeToken(anyString(), eq("old-refresh"));
-        verify(sessions).create(any(), eq(userId), anyString(), any());
+        verify(sessions).create(any(), eq(userId), anyString(), any(), anyBoolean());
         verify(sessions).revokeUser(userId);
     }
 }

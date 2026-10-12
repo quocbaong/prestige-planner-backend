@@ -37,12 +37,18 @@ public class SecurityConfig {
                                                 "/api/v1/auth/forgot-password",
                                                 "/api/v1/auth/verify-reset-otp",
                                                 "/api/v1/auth/reset-password",
-                                                "/api/v1/auth/refresh")
+                                                "/api/v1/auth/refresh",
+                                                // Logout is deliberately public. The refresh cookie
+                                                // names the session on its own, so a user whose access
+                                                // token has already expired can still end it -- and with
+                                                // no credentials at all the call is a no-op. CSRF cannot
+                                                // weaponise it: SameSite=Strict keeps the cookie off a
+                                                // cross-site request, and the access token lives in JS
+                                                // memory, which no other site can read or set.
+                                                "/api/v1/auth/logout")
                                         .permitAll()
                                 .requestMatchers("/api/v1/admin/settings/security")
                                         .hasRole("ADMIN")
-                                .requestMatchers("/api/v1/auth/logout")
-                                        .authenticated()
                                 .anyRequest()
                                         .denyAll())
                 .oauth2ResourceServer(
