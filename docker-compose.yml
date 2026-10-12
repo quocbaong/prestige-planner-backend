@@ -315,7 +315,8 @@ services:
       PRESTIGEPLANNER_KAFKA_PROVISION_TOPICS: "true"
       USER_SERVICE_URL: http://user-service:8082
       PAYMENT_PROVIDER_REMOTE: "true"
-      PAYMENT_SERVICE_URL: http://payment-service:8080
+      # No PAYMENT_SERVICE_URL here on purpose: it is read only by the gateway and by
+      # order-service, and both declare their own. payment-service does not call itself.
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
       PAYMENT_EVENTS_TOPIC: ${PAYMENT_EVENTS_TOPIC:-prestige-planner.payment.events.v1}
       PAYMENT_PERSISTENCE_ENABLED: "true"
