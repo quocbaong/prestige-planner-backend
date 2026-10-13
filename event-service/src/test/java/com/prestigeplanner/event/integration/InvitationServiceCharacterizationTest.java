@@ -36,11 +36,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>Assertions go through {@link InvitationService} only.
  *
- * <p>Two properties of this slice shape the tests below. Invitations are de-duplicated by exact
- * address, so a request may return fewer invitations than it asked for and a repeat request
- * returns nothing at all - silence, not an error. And {@code created_at} comes from PostgreSQL's
- * {@code NOW()}, which is the transaction start time, so invitations made in one batch all share
- * a timestamp; ordering is only pinned across separate calls.
+ * <p>Two properties of this slice shape the tests below. Invitations are de-duplicated by address
+ * rather than by spelling - padding is trimmed and case is ignored - so a request may return fewer
+ * invitations than it asked for and a repeat request returns nothing at all, silence, not an error.
+ * And {@code created_at} comes from PostgreSQL's {@code NOW()}, which is the transaction start
+ * time, so invitations made in one batch all share a timestamp; ordering is only pinned across
+ * separate calls.
  */
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
@@ -129,17 +130,51 @@ class InvitationServiceCharacterizationTest {
     }
 
     @Test
-    void createDedupesCaseSensitivelyBecauseTheAddressIsComparedAsWritten() {
-        // Pinned as-is: the de-duplication set holds the raw string, so an address differing only
-        // in case is treated as a different invitee and gets its own invitation.
+    void createTreatsAddressesDifferingOnlyInCaseAsTheSameInvitee() {
+        // The address is the identity, and an address is not case-sensitive, so the second spelling
+        // does not get an invitation of its own. Only the comparison is normalised: the row keeps
+        // the spelling it was first given, which is what the display and the envelope carry.
         UUID owner = UUID.randomUUID();
         UUID eventId = draftEvent(owner);
 
-        invitations.create(eventId, owner, request("Ada@Example.com"));
+        InvitationResponse first = invitations.create(eventId, owner, request("Ada@Example.com")).getFirst();
         List<InvitationResponse> second = invitations.create(eventId, owner, request("ada@example.com"));
 
-        assertThat(second).hasSize(1);
-        assertThat(invitations.findByEvent(eventId, owner)).hasSize(2);
+        assertThat(second).isEmpty();
+        assertThat(invitations.findByEvent(eventId, owner)).hasSize(1);
+        assertThat(first.getEmail()).isEqualTo("Ada@Example.com");
+        assertThat(jdbc.queryForObject(
+                "select email from invitations where id = ?", String.class, first.getId()))
+                .isEqualTo("Ada@Example.com");
+    }
+
+    @Test
+    void createDedupesWithinOneRequestByAddressNotBySpelling() {
+        UUID owner = UUID.randomUUID();
+        UUID eventId = draftEvent(owner);
+
+        List<InvitationResponse> created = invitations.create(
+                eventId, owner, request("Ada@Example.com", "ada@example.com", "ADA@EXAMPLE.COM"));
+
+        // The first spelling in the list wins: the later ones are dropped, not created, so they
+        // never reach the response or an invitation.created envelope of their own.
+        assertThat(created).extracting(InvitationResponse::getEmail).containsExactly("Ada@Example.com");
+        assertThat(invitations.findByEvent(eventId, owner)).hasSize(1);
+        assertThat(outboxRows(created.getFirst().getId(), "invitation.created")).isEqualTo(1);
+    }
+
+    @Test
+    void createTrimsPaddingBeforeComparingAndBeforeStoring() {
+        // Padding is not part of an address, so it is dropped on the way in - which keeps the row
+        // free of stray whitespace and makes the padded spelling collide with the plain one.
+        UUID owner = UUID.randomUUID();
+        UUID eventId = draftEvent(owner);
+
+        InvitationResponse first = invitations.create(eventId, owner, request("  ada@example.com  ")).getFirst();
+
+        assertThat(first.getEmail()).isEqualTo("ada@example.com");
+        assertThat(invitations.create(eventId, owner, request("ada@example.com"))).isEmpty();
+        assertThat(invitations.findByEvent(eventId, owner)).hasSize(1);
     }
 
     @Test
