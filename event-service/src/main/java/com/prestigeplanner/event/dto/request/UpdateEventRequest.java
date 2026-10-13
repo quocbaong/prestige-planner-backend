@@ -10,7 +10,7 @@ import java.util.List;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class UpdateEventRequest {
+public class UpdateEventRequest implements EventPayload {
     public String title,
             description,
             shortDesc,

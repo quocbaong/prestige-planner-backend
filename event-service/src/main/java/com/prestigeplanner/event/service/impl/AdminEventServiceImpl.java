@@ -11,13 +11,12 @@ import com.prestigeplanner.event.support.EventOutboxWriter;
 import com.prestigeplanner.event.support.EventResponseMapper;
 
 import static com.prestigeplanner.event.support.EventExceptions.conflict;
+import static com.prestigeplanner.event.support.EventExceptions.notFound;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
@@ -36,15 +35,12 @@ import java.util.UUID;
  * {@code "SUSPEND"} - a value nothing matched, so both fell through to the cancel branch. The two
  * call sites are now the {@code updateState} call they were always meant to be.
  *
- * <p>Three behaviours are deliberately preserved as-is:
+ * <p>Two behaviours are deliberately preserved as-is:
  * <ul>
  *   <li>{@code suspend} asks nothing about approval state and accepts any event, but returns
  *       silently when the event is already cancelled.
  *   <li>Approving an event that is flagged approved but still pending is silence, not a conflict -
  *       no state change, no event, no error.
- *   <li>{@code bulk} reads the event with a bare {@code orElseThrow} in its suspend branch, so an
- *       unknown id escapes as a {@code NoSuchElementException} - a 500, where every other unknown
- *       id in this service answers 404 with the id in the message.
  * </ul>
  */
 @Service
@@ -115,12 +111,10 @@ public class AdminEventServiceImpl implements AdminEventService {
         ids.forEach(
                 id -> {
                     if (approve) approve(id);
-                    else {
-                        // Pinned as-is - see the class note on the missing message.
-                        Event event = events.findById(id).orElseThrow();
-                        if (event.isPendingApproval()) reject(id);
-                        else suspend(id);
-                    }
+                    // suspend() already routes a pending event to reject and the rest to suspend, and
+                    // reads the event through required() - so an unknown id answers 404 with the id,
+                    // like every other path in this service.
+                    else suspend(id);
                 });
     }
 
@@ -149,9 +143,5 @@ public class AdminEventServiceImpl implements AdminEventService {
         Event event = required(id);
         if (!event.isPendingApproval()) throw conflict(message);
         return event;
-    }
-
-    private static ResponseStatusException notFound(UUID id) {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found with id: " + id);
     }
 }

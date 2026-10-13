@@ -36,9 +36,12 @@ public class OrganizerEventController {
         return events.findOwned(id, Identity.user(a));
     }
 
+    // @Valid is inert today - UpdateEventRequest carries no constraints - and is the hook for any added
+    // later. It must not gain one that refuses null, because an absent field here means "leave the
+    // stored value alone"; the service states those rules instead.
     @PutMapping("/api/v1/organizer/events/{id}")
     EventResponse update(
-            Authentication a, @PathVariable UUID id, @RequestBody UpdateEventRequest r) {
+            Authentication a, @PathVariable UUID id, @Valid @RequestBody UpdateEventRequest r) {
         return events.update(id, Identity.user(a), r);
     }
 

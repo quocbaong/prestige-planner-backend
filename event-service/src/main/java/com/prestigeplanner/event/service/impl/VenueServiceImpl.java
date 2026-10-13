@@ -6,11 +6,12 @@ import com.prestigeplanner.event.entity.Venue;
 import com.prestigeplanner.event.repository.VenueRepository;
 import com.prestigeplanner.event.service.VenueService;
 
+import static com.prestigeplanner.event.support.EventExceptions.bad;
+import static com.prestigeplanner.event.support.EventExceptions.notFound;
+
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
@@ -50,7 +51,7 @@ public class VenueServiceImpl implements VenueService {
                 || blank(r.getCity())
                 || r.getCapacity() == null
                 || r.getCapacity() <= 0)
-            throw badRequest(REQUIRED);
+            throw bad(REQUIRED);
 
         // The guard above ran first, so a rejected create leaves no row behind.
         Instant now = Instant.now();
@@ -72,12 +73,12 @@ public class VenueServiceImpl implements VenueService {
         // so reporting it would hand the caller a createdAt the database never held, and create()
         // and update() would disagree about the same row's timestamp. The extra read is the reason
         // the response reports stored state, not intended state.
-        return response(venues.findByIdAndOrganizerId(id, owner).orElseThrow(() -> notFound(id)));
+        return response(venues.findByIdAndOrganizerId(id, owner).orElseThrow(() -> notFound("Venue", id)));
     }
 
     @Override
     public VenueResponse update(UUID id, UUID owner, VenueRequest r) {
-        Venue venue = venues.findByIdAndOrganizerId(id, owner).orElseThrow(() -> notFound(id));
+        Venue venue = venues.findByIdAndOrganizerId(id, owner).orElseThrow(() -> notFound("Venue", id));
 
         // Null means "leave unchanged", so a PATCH writes only the fields it was given. No guard
         // here by design - see the class note.
@@ -90,13 +91,13 @@ public class VenueServiceImpl implements VenueService {
         venues.save(venue);
 
         // Stored state, not the in-memory entity - same reason as create().
-        return response(venues.findByIdAndOrganizerId(id, owner).orElseThrow(() -> notFound(id)));
+        return response(venues.findByIdAndOrganizerId(id, owner).orElseThrow(() -> notFound("Venue", id)));
     }
 
     @Override
     public void delete(UUID id, UUID owner) {
         // Scoped to the owner, so a stranger's id is indistinguishable from an id that never existed.
-        venues.delete(venues.findByIdAndOrganizerId(id, owner).orElseThrow(() -> notFound(id)));
+        venues.delete(venues.findByIdAndOrganizerId(id, owner).orElseThrow(() -> notFound("Venue", id)));
     }
 
     /**
@@ -118,13 +119,5 @@ public class VenueServiceImpl implements VenueService {
 
     private static boolean blank(String value) {
         return value == null || value.isBlank();
-    }
-
-    private static ResponseStatusException badRequest(String message) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
-    }
-
-    private static ResponseStatusException notFound(UUID id) {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Venue not found with id: " + id);
     }
 }

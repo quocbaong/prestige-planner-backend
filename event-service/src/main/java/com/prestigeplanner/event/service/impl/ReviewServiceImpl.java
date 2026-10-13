@@ -8,11 +8,12 @@ import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.repository.ReviewRepository;
 import com.prestigeplanner.event.service.ReviewService;
 
+import static com.prestigeplanner.event.support.EventExceptions.bad;
+import static com.prestigeplanner.event.support.EventExceptions.notFound;
+
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -56,11 +57,11 @@ public class ReviewServiceImpl implements ReviewService {
 
     @Override
     public ReviewResponse save(UUID user, ReviewRequest r) {
-        if (r.getEventId() == null) throw badRequest("eventId is required");
+        if (r.getEventId() == null) throw bad("eventId is required");
         if (r.getRating() == null
                 || r.getRating().compareTo(BigDecimal.ONE) < 0
                 || r.getRating().compareTo(BigDecimal.valueOf(5)) > 0)
-            throw badRequest("Rating must be between 1.0 and 5.0");
+            throw bad("Rating must be between 1.0 and 5.0");
 
         // A well-formed id matching no row is a 404, not a 400 - the rating above was already
         // accepted as valid, so this is not the caller getting the payload wrong.
@@ -105,13 +106,5 @@ public class ReviewServiceImpl implements ReviewService {
         x.setComment(r.getComment());
         x.setCreatedAt(r.getCreatedAt());
         return x;
-    }
-
-    private static ResponseStatusException badRequest(String message) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
-    }
-
-    private static ResponseStatusException notFound(UUID id) {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found with id: " + id);
     }
 }

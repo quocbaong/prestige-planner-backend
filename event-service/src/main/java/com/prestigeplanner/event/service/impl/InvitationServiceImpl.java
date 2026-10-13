@@ -11,14 +11,16 @@ import com.prestigeplanner.event.repository.InvitationRepository;
 import com.prestigeplanner.event.service.InvitationService;
 import com.prestigeplanner.event.support.EventOutboxWriter;
 
+import static com.prestigeplanner.event.support.EventExceptions.bad;
+import static com.prestigeplanner.event.support.EventExceptions.notFound;
+
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -35,14 +37,19 @@ import java.util.stream.Collectors;
  * with a query of its own; here the event is loaded once and its title is passed to the mapper, so
  * a response can never pair one event's invitations with another event's title.
  *
- * <p>Two behaviours are deliberately preserved as-is:
+ * <p>Two behaviours are deliberate, and both shape the response:
  * <ul>
- *   <li>De-duplication compares the address exactly as written, so {@code Ada@Example.com} and
- *       {@code ada@example.com} are two different invitees. The set holds raw strings, no
- *       normalisation.
+ *   <li>De-duplication compares the address rather than the spelling: padding is trimmed and case
+ *       is ignored, so {@code Ada@Example.com} and {@code ada@example.com} are one invitee. What is
+ *       stored keeps the spelling it was given, minus padding - only the comparison is normalised -
+ *       so the listing and the {@code invitation.created} envelope carry the address as written.
  *   <li>A repeat request for an address that already has an invitation returns nothing at all -
  *       silence, not an error - so the caller cannot tell it apart from a successful no-op.
  * </ul>
+ *
+ * <p>The comparison lives only here, and it is the only guard: {@code invitations} has no unique
+ * constraint on {@code (event_id, email)}, so two calls that run concurrently can still each read
+ * an empty set and write a row of their own.
  *
  * <p>Nothing here validates the address format or its length. {@code @Email} on
  * {@link InvitationRequest} is enforced by the controller's {@code @Valid} and is web-layer only, so
@@ -89,18 +96,21 @@ public class InvitationServiceImpl implements InvitationService {
         // The owner check runs before the email check, so a foreign caller is told the event is
         // missing rather than being told how the payload is malformed.
         Event event = ownedEvent(eventId, owner);
-        if (r.getEmails() == null || r.getEmails().isEmpty()) throw badRequest(EMAILS_REQUIRED);
+        if (r.getEmails() == null || r.getEmails().isEmpty()) throw bad(EMAILS_REQUIRED);
 
-        // Addresses already invited to this event, compared as written - see the class note.
+        // Addresses already invited to this event, in the same form the loop compares with - so a
+        // row written before this rule still blocks its own case and padding variants.
         Set<String> existing = invitations.findByEventIdOrderByCreatedAtDesc(eventId).stream()
                 .map(Invitation::getEmail)
+                .map(InvitationServiceImpl::compareForm)
                 .collect(Collectors.toSet());
 
         List<InvitationResponse> created = new ArrayList<>();
         for (String email : r.getEmails()) {
-            if (!existing.add(email)) continue;
+            String address = email.trim();
+            if (!existing.add(compareForm(address))) continue;
             UUID id = UUID.randomUUID();
-            invitations.insertInvitation(id, eventId, owner, email, UUID.randomUUID().toString());
+            invitations.insertInvitation(id, eventId, owner, address, UUID.randomUUID().toString());
 
             // Read the row back: sent_at and created_at are column defaults, so they exist only in
             // the stored row, and the envelope has to carry the token the row actually holds.
@@ -128,8 +138,7 @@ public class InvitationServiceImpl implements InvitationService {
     @Override
     public InvitationResponse accept(String token) {
         Invitation invitation = invitations.findByToken(token)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Invitation not found"));
+                .orElseThrow(() -> notFound("Invitation not found"));
         // Already accepted is a no-op, so responded_at keeps the first acceptance's value.
         if (invitation.getStatus() != InvitationStatus.ACCEPTED)
             invitations.accept(invitation.getId());
@@ -140,13 +149,21 @@ public class InvitationServiceImpl implements InvitationService {
     /** The owner scope: an event that exists but belongs to someone else reads as missing. */
     private Event ownedEvent(UUID eventId, UUID owner) {
         return events.findByIdAndOrganizerId(eventId, owner)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Event not found with id: " + eventId));
+                .orElseThrow(() -> notFound(eventId));
     }
 
     /** Only for {@code accept}, which has no owner to check and so never loads the event itself. */
     private String eventTitle(UUID eventId) {
         return events.findById(eventId).map(Event::getTitle).orElse(null);
+    }
+
+    /**
+     * The form an address is compared in: padding is not part of an address, and neither is case.
+     * {@code Locale.ROOT} rather than the default locale, whose rules would let one address look
+     * like two - in the Turkish locale {@code I} folds to a dotless {@code i}.
+     */
+    private static String compareForm(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
     }
 
     private static InvitationResponse response(Invitation i, String eventTitle) {
@@ -161,9 +178,5 @@ public class InvitationServiceImpl implements InvitationService {
         x.setRespondedAt(i.getRespondedAt());
         x.setCreatedAt(i.getCreatedAt());
         return x;
-    }
-
-    private static ResponseStatusException badRequest(String message) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 }

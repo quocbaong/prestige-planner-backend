@@ -7,11 +7,11 @@ import com.prestigeplanner.event.entity.EventTemplate;
 import com.prestigeplanner.event.repository.TemplateRepository;
 import com.prestigeplanner.event.service.TemplateService;
 
+import static com.prestigeplanner.event.support.EventExceptions.bad;
+
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.UUID;
@@ -78,7 +78,7 @@ public class TemplateServiceImpl implements TemplateService {
             // refused, and the constraint text is not the caller's business. It does mean a failure
             // that is NOT the caller's fault is also reported as 400 - which is why the read-back
             // above no longer depends on a keyed lookup that could fail for a server-side reason.
-            throw badRequest(INVALID);
+            throw bad(INVALID);
         }
     }
 
@@ -120,9 +120,5 @@ public class TemplateServiceImpl implements TemplateService {
     private static String pgArray(List<String> values) {
         if (values == null || values.isEmpty()) return "{}";
         return "{" + values.stream().map(value -> "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"").collect(java.util.stream.Collectors.joining(",")) + "}";
-    }
-
-    private static ResponseStatusException badRequest(String message) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 }

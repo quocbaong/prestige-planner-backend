@@ -15,15 +15,17 @@ import com.prestigeplanner.event.service.EventManagementService;
 import com.prestigeplanner.event.support.EventOutboxWriter;
 import com.prestigeplanner.event.support.EventResponseMapper;
 
+import static com.prestigeplanner.event.support.EventExceptions.bad;
 import static com.prestigeplanner.event.support.EventExceptions.conflict;
+import static com.prestigeplanner.event.support.EventExceptions.notFound;
 import static com.prestigeplanner.event.support.EventExceptions.validateDates;
+import static com.prestigeplanner.event.support.EventExceptions.validatePayload;
+import static com.prestigeplanner.event.support.EventExceptions.validateRequired;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
@@ -44,9 +46,15 @@ import java.util.UUID;
  * permissive answer. The same shape governed {@code status}, where a renamed key read as
  * {@code null} and every {@code "DRAFT".equals(...)} guard silently stopped matching.
  *
- * <p>Nothing here validates the request beyond the dates - a service call skips the DTO's bean
- * validation, so a null title reaches a NOT NULL column and surfaces as a
- * {@code DataIntegrityViolationException}, a 5xx rather than the 400 the web layer would produce.
+ * <p>What a request may carry is stated in two places, and the split is deliberate: bean validation
+ * runs on the DTO at the web layer, and {@code EventExceptions.validateRequired} plus
+ * {@code validatePayload} run here for what no annotation expresses - the {@code category} enum label
+ * behind a free-form String, and the width of each column. The paths that never reach the web layer
+ * (a direct service call, and the update route, whose request DTO carries no constraints at all)
+ * would otherwise be refused by the database, which comes back as a
+ * {@code DataIntegrityViolationException}: a 5xx where the same payload over HTTP gets a 400. An
+ * insert asks for the fields the row cannot be written without as well; an update does not, because
+ * an absent field there means "leave the stored value alone".
  *
  * <p>Behaviours preserved as-is, each pinned by the characterization tests:
  * <ul>
@@ -85,6 +93,11 @@ public class EventManagementServiceImpl implements EventManagementService {
             String desc = r.getDescription().trim();
             r.setShortDesc(desc.length() <= 150 ? desc : desc.substring(0, 150));
         }
+        // The parts of the payload the database would refuse, refused here instead - see
+        // EventExceptions.validateRequired and validatePayload. Both run before the slug so a
+        // rejected request writes nothing.
+        validateRequired(r);
+        validatePayload(r);
         validateDates(r.getStartDate(), r.getEndDate());
         String slug = slug(r.getTitle());
         UUID id = events.insertEvent(owner, r, slug);
@@ -99,6 +112,11 @@ public class EventManagementServiceImpl implements EventManagementService {
             String desc = r.getDescription().trim();
             r.setShortDesc(desc.length() <= 150 ? desc : desc.substring(0, 150));
         }
+        // Same contract as create, and the same hole: UpdateEventRequest carries no constraint of its
+        // own, so the @Valid the controller now states has nothing to enforce, and nothing stood
+        // between the request and the database's cast of :category. An absent field is left alone, as
+        // it is below.
+        validatePayload(r);
         // The stored pair is the other half of the merge, so the check runs on what the row will
         // actually hold - not only on what the request carried.
         Event current = owned(id, owner);
@@ -183,11 +201,7 @@ public class EventManagementServiceImpl implements EventManagementService {
 
     /** The owner scope: an event that exists but belongs to someone else reads as missing. */
     private Event owned(UUID id, UUID owner) {
-        return events.byOwner(id, owner)
-                .orElseThrow(
-                        () ->
-                                new ResponseStatusException(
-                                        HttpStatus.NOT_FOUND, "Event not found with id: " + id));
+        return events.byOwner(id, owner).orElseThrow(() -> notFound(id));
     }
 
     /**
@@ -210,9 +224,5 @@ public class EventManagementServiceImpl implements EventManagementService {
 
     private static String status(Event e) {
         return e.getStatus() == null ? null : e.getStatus().name();
-    }
-
-    private static ResponseStatusException bad(String message) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 }

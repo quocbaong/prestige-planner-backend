@@ -7,13 +7,13 @@ import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.repository.ScheduleRepository;
 import com.prestigeplanner.event.service.ScheduleService;
 
+import static com.prestigeplanner.event.support.EventExceptions.bad;
+import static com.prestigeplanner.event.support.EventExceptions.notFound;
 import static com.prestigeplanner.event.support.EventExceptions.validateDates;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
@@ -71,7 +71,7 @@ public class ScheduleServiceImpl implements ScheduleService {
         // event is missing rather than handed a validation error about a schedule they cannot see.
         ensureOwner(eventId, owner);
         // The title check runs before the dates, so a request wrong in both ways reports the title.
-        if (blank(r.getTitle())) throw badRequest(TITLE_REQUIRED);
+        if (blank(r.getTitle())) throw bad(TITLE_REQUIRED);
         validateDates(r.getStartTime(), r.getEndTime());
 
         UUID id = UUID.randomUUID();
@@ -134,9 +134,7 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     /** The owner scope: an event that exists but belongs to someone else reads as missing. */
     private void ensureOwner(UUID eventId, UUID owner) {
-        if (events.findByIdAndOrganizerId(eventId, owner).isEmpty())
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Event not found with id: " + eventId);
+        if (events.findByIdAndOrganizerId(eventId, owner).isEmpty()) throw notFound(eventId);
     }
 
 
@@ -163,14 +161,5 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     private static int value(Integer value) {
         return value == null ? 0 : value;
-    }
-
-    private static ResponseStatusException badRequest(String message) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
-    }
-
-    private static ResponseStatusException notFound(String resource, UUID id) {
-        return new ResponseStatusException(
-                HttpStatus.NOT_FOUND, resource + " not found with id: " + id);
     }
 }

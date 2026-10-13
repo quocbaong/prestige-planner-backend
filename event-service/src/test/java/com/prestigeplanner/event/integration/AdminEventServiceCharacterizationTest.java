@@ -23,7 +23,6 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -264,14 +263,14 @@ class AdminEventServiceCharacterizationTest {
     }
 
     @Test
-    void bulkSuspendFailsWithANoSuchElementForAnUnknownEvent() {
-        // Pinned as-is: this path reads the event with orElseThrow() and no message, so an unknown
-        // id escapes as a bare NoSuchElementException - a 500, where every other unknown id in this
-        // service answers 404 with the id in the message.
+    void bulkSuspendAnswers404ForAnUnknownEvent() {
+        // The suspend branch used to read the event with a bare orElseThrow() and no message, so an
+        // unknown id escaped as a NoSuchElementException - a 500, where every other unknown id in
+        // this service answers 404 with the id in the message. It now delegates to suspend(), which
+        // reads through required() like every other path.
         UUID unknown = UUID.randomUUID();
 
-        assertThatThrownBy(() -> events.bulk(List.of(unknown), false))
-                .isInstanceOf(NoSuchElementException.class);
+        assertNotFound(() -> events.bulk(List.of(unknown), false), unknown);
     }
 
     // ------------------------------------------------------------------ fixtures
