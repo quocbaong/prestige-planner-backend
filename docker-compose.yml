@@ -167,7 +167,11 @@ services:
       event-service: {condition: service_healthy}
       notification-service: {condition: service_healthy}
 
-  auth-service: &service
+  # No anchor on the service itself: `&service` used to hang off this block, which made every
+  # `<<: *service` consumer inherit auth's environment (auth DB password, redis password, the admin
+  # bootstrap credentials) and its core-postgres/redis/kafka dependencies. Services merge
+  # *spring-service directly, the way gateway-service already did.
+  auth-service:
     <<: *spring-service
     profiles: [core, all]
     build: {context: ., dockerfile: auth-service/Dockerfile}
@@ -197,7 +201,8 @@ services:
       redis: {condition: service_healthy}
       kafka: {condition: service_healthy}
   user-service:
-    <<: *service
+    <<: *spring-service
+    profiles: [core, all]
     build: {context: ., dockerfile: user-service/Dockerfile}
     environment:
       SPRING_PROFILES_ACTIVE: docker
@@ -213,7 +218,8 @@ services:
       core-postgres: {condition: service_healthy}
       kafka: {condition: service_healthy}
   event-service:
-    <<: *service
+    <<: *spring-service
+    profiles: [core, all]
     build: {context: ., dockerfile: event-service/Dockerfile}
     environment:
       SPRING_PROFILES_ACTIVE: docker
@@ -238,7 +244,7 @@ services:
       auth-service: {condition: service_healthy}
       ticket-service: {condition: service_healthy}
   ticket-service:
-    <<: *service
+    <<: *spring-service
     profiles: [core, commerce, all]
     build: {context: ., dockerfile: ticket-service/Dockerfile}
     environment:
@@ -262,7 +268,7 @@ services:
       core-postgres: {condition: service_healthy}
 
   order-service:
-    <<: *service
+    <<: *spring-service
     profiles: [commerce, all]
     build: {context: ., dockerfile: order-service/Dockerfile}
     environment:
@@ -296,7 +302,7 @@ services:
       ticket-service: {condition: service_healthy}
       payment-service: {condition: service_healthy}
   payment-service:
-    <<: *service
+    <<: *spring-service
     profiles: [commerce, all]
     build: {context: ., dockerfile: payment-service/Dockerfile}
     environment:
@@ -310,7 +316,8 @@ services:
       PRESTIGEPLANNER_KAFKA_PROVISION_TOPICS: "true"
       USER_SERVICE_URL: http://user-service:8082
       PAYMENT_PROVIDER_REMOTE: "true"
-      PAYMENT_SERVICE_URL: http://payment-service:8080
+      # No PAYMENT_SERVICE_URL here on purpose: it is read only by the gateway and by
+      # order-service, and both declare their own. payment-service does not call itself.
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
       PAYMENT_EVENTS_TOPIC: ${PAYMENT_EVENTS_TOPIC:-prestige-planner.payment.events.v1}
       PAYMENT_PERSISTENCE_ENABLED: "true"
@@ -329,7 +336,7 @@ services:
       payment-postgres: {condition: service_healthy}
       kafka: {condition: service_healthy}
   marketplace-service:
-    <<: *service
+    <<: *spring-service
     profiles: [commerce, all]
     build: {context: ., dockerfile: marketplace-service/Dockerfile}
     healthcheck:
@@ -339,7 +346,7 @@ services:
       retries: 15
       start_period: 30s
   notification-service:
-    <<: *service
+    <<: *spring-service
     profiles: [core, all]
     build: {context: ., dockerfile: notification-service/Dockerfile}
     healthcheck:

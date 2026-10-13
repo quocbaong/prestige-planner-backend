@@ -1,6 +1,5 @@
 package com.prestigeplanner.auth.service.impl;
 
-import com.prestigeplanner.auth.dto.response.AuthResponse;
 import com.prestigeplanner.auth.service.*;
 
 import lombok.RequiredArgsConstructor;
@@ -13,7 +12,7 @@ public class TokenServiceImpl implements TokenService {
     private final AuthApplicationService auth;
 
     @Override
-    public AuthResponse refresh(String token) {
+    public RefreshResult refresh(String token) {
         return auth.refresh(token);
     }
 }

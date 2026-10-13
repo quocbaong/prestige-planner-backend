@@ -99,7 +99,7 @@ class AuthGoogleLoginTest {
         ));
         verify(outbox).append(any(UUID.class), eq("UserRegistered"), any(UUID.class), contains("newuser@gmail.com"));
         verify(audits).record(eq("newuser@gmail.com"), any(UUID.class), eq(true));
-        verify(sessions).create(any(UUID.class), any(UUID.class), anyString(), any());
+        verify(sessions).create(any(UUID.class), any(UUID.class), anyString(), any(), anyBoolean());
     }
 
     @Test
@@ -135,7 +135,7 @@ class AuthGoogleLoginTest {
 
         verify(credentials, never()).insert(any());
         verify(audits).record("existing@gmail.com", userId, true);
-        verify(sessions).create(any(UUID.class), eq(userId), anyString(), any());
+        verify(sessions).create(any(UUID.class), eq(userId), anyString(), any(), anyBoolean());
     }
 
     @Test

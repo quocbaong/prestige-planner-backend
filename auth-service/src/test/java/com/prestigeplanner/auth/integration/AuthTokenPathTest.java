@@ -12,6 +12,7 @@ import com.prestigeplanner.auth.dto.request.VerifyOtpRequest;
 import com.prestigeplanner.auth.dto.response.AuthResponse;
 import com.prestigeplanner.auth.dto.response.UserResponse;
 import com.prestigeplanner.auth.entity.Credential;
+import com.prestigeplanner.auth.entity.RefreshSession;
 import com.prestigeplanner.auth.repository.AuthOutboxRepository;
 import com.prestigeplanner.auth.repository.CredentialRepository;
 import com.prestigeplanner.auth.repository.LoginAuditRepository;
@@ -180,13 +181,19 @@ class AuthTokenPathTest {
         Fixture f = new Fixture();
         UUID userId = UUID.randomUUID();
         Credential c = attendee(userId, "Nguyễn An");
-        when(f.sessions.validUser(anyString(), eq("old-refresh"))).thenReturn(Optional.of(userId));
+        when(f.sessions.validSession(anyString(), eq("old-refresh")))
+                .thenReturn(
+                        Optional.of(
+                                RefreshSession.builder()
+                                        .userId(userId)
+                                        .remembered(true)
+                                        .build()));
         when(f.credentials.byId(userId)).thenReturn(Optional.of(c));
         when(f.jwt.accessToken(c, "Nguyễn An")).thenReturn("rsa-access");
         // Deliberately a bare mock: any interaction at all fails the verification below.
         RestClient users = mock(RestClient.class);
 
-        AuthResponse response = f.service(users, mock(RestClient.class)).refresh("old-refresh");
+        AuthResponse response = f.service(users, mock(RestClient.class)).refresh("old-refresh").tokens();
 
         assertThat(response.getAccessToken()).isEqualTo("rsa-access");
         // The browser throws this field away, which is why not building it costs nothing and buys a
@@ -194,7 +201,7 @@ class AuthTokenPathTest {
         assertThat(response.getUser()).isNull();
         verifyNoInteractions(users);
         verify(f.sessions).revokeToken(anyString(), eq("old-refresh"));
-        verify(f.sessions).create(any(), eq(userId), anyString(), any());
+        verify(f.sessions).create(any(), eq(userId), anyString(), any(), anyBoolean());
     }
 
     @Test
@@ -202,12 +209,18 @@ class AuthTokenPathTest {
         Fixture f = new Fixture();
         UUID userId = UUID.randomUUID();
         Credential c = attendee(userId, null);
-        when(f.sessions.validUser(anyString(), anyString())).thenReturn(Optional.of(userId));
+        when(f.sessions.validSession(anyString(), anyString()))
+                .thenReturn(
+                        Optional.of(
+                                RefreshSession.builder()
+                                        .userId(userId)
+                                        .remembered(false)
+                                        .build()));
         when(f.credentials.byId(userId)).thenReturn(Optional.of(c));
         when(f.jwt.accessToken(c, null)).thenReturn("rsa-access");
 
         AuthResponse response =
-                f.service(mock(RestClient.class), mock(RestClient.class)).refresh("old-refresh");
+                f.service(mock(RestClient.class), mock(RestClient.class)).refresh("old-refresh").tokens();
 
         // Accounts created before V6 have a null here. JwtKeyService already omits a blank claim, so
         // this has to issue a usable token rather than fail; the name arrives at the next login.
@@ -368,7 +381,7 @@ class AuthTokenPathTest {
         try {
             AuthResponse response =
                     f.service(client(users), mock(RestClient.class))
-                            .login(new LoginRequest("user@example.test", "password123"));
+                            .login(new LoginRequest("user@example.test", "password123", false));
 
             assertThat(calls).hasValue(3);
             assertThat(response.getAccessToken()).isEqualTo("rsa-access");
@@ -395,7 +408,7 @@ class AuthTokenPathTest {
                     catchThrowableOfType(
                             () ->
                                     service.login(
-                                            new LoginRequest("user@example.test", "password123")),
+                                            new LoginRequest("user@example.test", "password123", false)),
                             ResponseStatusException.class);
 
             assertThat(ex.getStatusCode().value()).isEqualTo(503);
@@ -425,7 +438,7 @@ class AuthTokenPathTest {
                     catchThrowableOfType(
                             () ->
                                     service.login(
-                                            new LoginRequest("user@example.test", "password123")),
+                                            new LoginRequest("user@example.test", "password123", false)),
                             ResponseStatusException.class);
 
             assertThat(ex.getStatusCode().value()).isEqualTo(503);
@@ -451,7 +464,7 @@ class AuthTokenPathTest {
         try {
             AuthResponse response =
                     f.service(client(users), mock(RestClient.class))
-                            .login(new LoginRequest("user@example.test", "password123"));
+                            .login(new LoginRequest("user@example.test", "password123", false));
 
             // The write-back. This is what lets every later refresh sign its token offline.
             verify(f.credentials).fullName(userId, "Nguyễn An");
@@ -472,7 +485,7 @@ class AuthTokenPathTest {
         HttpServer users = server(exchange -> respond(exchange, 200, profile(userId, "   ", true)));
         try {
             f.service(client(users), mock(RestClient.class))
-                    .login(new LoginRequest("user@example.test", "password123"));
+                    .login(new LoginRequest("user@example.test", "password123", false));
 
             // Writing a blank over a good cached name would strip the claim from every token minted
             // until the next login put it back.
@@ -497,7 +510,7 @@ class AuthTokenPathTest {
         try {
             AuthResponse response =
                     f.service(client(users), mock(RestClient.class))
-                            .login(new LoginRequest("user@example.test", "password123"));
+                            .login(new LoginRequest("user@example.test", "password123", false));
 
             assertThat(response.getUser().getIsVerified()).isTrue();
         } finally {

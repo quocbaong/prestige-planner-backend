@@ -27,8 +27,8 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     }
 
     @Override
-    public void logout(UUID userId) {
-        auth.logout(userId);
+    public void logout(UUID userId, String refreshToken) {
+        auth.logout(userId, refreshToken);
     }
 }
 

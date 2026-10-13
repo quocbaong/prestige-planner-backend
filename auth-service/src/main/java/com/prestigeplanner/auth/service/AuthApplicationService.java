@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.auth.dto.request.*;
 import com.prestigeplanner.auth.dto.response.*;
 import com.prestigeplanner.auth.entity.Credential;
+import com.prestigeplanner.auth.entity.RefreshSession;
 import com.prestigeplanner.auth.kafka.event.AuthOtpRequestedEvent;
 import com.prestigeplanner.auth.kafka.event.KafkaEventEnvelope;
 import com.prestigeplanner.auth.kafka.event.UserRegisteredEvent;
@@ -380,7 +381,7 @@ public class AuthApplicationService {
         } else {
             credentials.fullName(c.getUserId(), name);
         }
-        return tokens(c, name, profile);
+        return tokens(c, name, profile, request.isRememberMe());
     }
 
     @Transactional
@@ -472,14 +473,19 @@ public class AuthApplicationService {
     }
 
     @Transactional
-    public AuthResponse refresh(String raw) {
+    public TokenService.RefreshResult refresh(String raw) {
         String hash = hash(raw);
-        UUID userId =
-                sessions.validUser(hash, raw)
+        RefreshSession session =
+                sessions.validSession(hash, raw)
                         .orElseThrow(
                                 () ->
                                         new ResponseStatusException(
                                                 HttpStatus.UNAUTHORIZED, "Invalid refresh token"));
+        UUID userId = session.getUserId();
+        // Read before revokeToken below: rotation marks this row revoked, and it is the only place the
+        // browser's answer to the "remember me" box is written down. Re-issuing the wrong kind of
+        // cookie here would silently undo that answer at the first access-token expiry.
+        boolean remembered = session.isRemembered();
         Credential c =
                 credentials
                         .byId(userId)
@@ -494,12 +500,18 @@ public class AuthApplicationService {
         // response, and the fullName claim now comes from auth_db, so this method -- the hot path
         // every 401 funnels into -- no longer depends on user-service being up. That is what
         // removes H8 structurally rather than by tuning the retry numbers.
-        return tokens(c, c.getFullName(), null);
+        return new TokenService.RefreshResult(tokens(c, c.getFullName(), null, remembered), remembered);
     }
 
     @Transactional
-    public void logout(UUID userId) {
+    public void logout(UUID userId, String refreshToken) {
         if (userId != null) sessions.revokeUser(userId);
+        // The access token may already have expired, which is exactly the moment someone comes back to
+        // log out -- and with only the header to go on, that call used to revoke nothing while still
+        // answering 200. The refresh cookie names the session on its own, so revoke that too. Both
+        // updates are idempotent, and a caller presenting neither gets a harmless no-op.
+        if (refreshToken != null && !refreshToken.isBlank())
+            sessions.revokeToken(hash(refreshToken), refreshToken);
     }
 
     /**
@@ -599,7 +611,7 @@ public class AuthApplicationService {
      * database write, and having a remote call share the helper is what dragged REST inside
      * {@code refresh()}'s transaction in the first place.
      */
-    private String issueRefreshToken(Credential c) {
+    private String issueRefreshToken(Credential c, boolean remembered) {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -607,12 +619,15 @@ public class AuthApplicationService {
                 UUID.randomUUID(),
                 c.getUserId(),
                 hash(refresh),
-                Instant.now().plusSeconds(refreshSeconds));
+                Instant.now().plusSeconds(refreshSeconds),
+                remembered);
         return refresh;
     }
 
     private AuthResponse tokensWithFallback(Credential c, String fallbackFullName) {
-        String refresh = issueRefreshToken(c);
+        // Google sign-in carries no "remember me" answer -- GoogleAuthRequest has no such field -- so the
+        // session is minted non-remembered. Change this only together with a field on the request.
+        String refresh = issueRefreshToken(c, false);
         UserResponse profile;
         try {
             profile = loadProfile(c);
@@ -655,9 +670,12 @@ public class AuthApplicationService {
      * @param fullName the name to sign into the token -- the profile's, the cached one, or null
      * @param profile the profile to hand back to the client, or null when the client discards it
      *     (which is the case for refresh, and why refresh needs no network)
+     * @param remembered carried onto the new session row so the next rotation re-issues the same kind
+     *     of cookie, rather than only the login that started the chain getting it right
      */
-    private AuthResponse tokens(Credential c, String fullName, UserResponse profile) {
-        String refresh = issueRefreshToken(c);
+    private AuthResponse tokens(
+            Credential c, String fullName, UserResponse profile, boolean remembered) {
+        String refresh = issueRefreshToken(c, remembered);
         return new AuthResponse(jwt.accessToken(c, fullName), refresh, profile);
     }
 

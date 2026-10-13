@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.auth.dto.request.*;
 import com.prestigeplanner.auth.entity.Credential;
+import com.prestigeplanner.auth.entity.RefreshSession;
 import com.prestigeplanner.auth.repository.AuthOutboxRepository;
 import com.prestigeplanner.auth.repository.CredentialRepository;
 import com.prestigeplanner.auth.repository.LoginAuditRepository;
@@ -137,7 +138,7 @@ class AuthRoleGuardTest {
         ResponseStatusException ex =
                 assertThrows(
                         ResponseStatusException.class,
-                        () -> service.login(new LoginRequest("user@example.test", "password123")));
+                        () -> service.login(new LoginRequest("user@example.test", "password123", false)));
 
         assertEquals(403, ex.getStatusCode().value(), "correct password but unverified must not yield tokens");
         verify(audits).record("user@example.test", unverified.getUserId(), false);
@@ -156,7 +157,7 @@ class AuthRoleGuardTest {
         ResponseStatusException ex =
                 assertThrows(
                         ResponseStatusException.class,
-                        () -> service.login(new LoginRequest("user@example.test", "wrong-password")));
+                        () -> service.login(new LoginRequest("user@example.test", "wrong-password", false)));
 
         assertEquals(401, ex.getStatusCode().value());
     }
@@ -174,7 +175,7 @@ class AuthRoleGuardTest {
         ResponseStatusException ex =
                 assertThrows(
                         ResponseStatusException.class,
-                        () -> service.login(new LoginRequest("user@example.test", "password123")));
+                        () -> service.login(new LoginRequest("user@example.test", "password123", false)));
 
         assertEquals(401, ex.getStatusCode().value());
     }
@@ -184,7 +185,13 @@ class AuthRoleGuardTest {
         CredentialRepository credentials = mock(CredentialRepository.class);
         RefreshSessionRepository sessions = mock(RefreshSessionRepository.class);
         Credential unverified = credential(false, true);
-        when(sessions.validUser(anyString(), anyString())).thenReturn(Optional.of(unverified.getUserId()));
+        when(sessions.validSession(anyString(), anyString()))
+                .thenReturn(
+                        Optional.of(
+                                RefreshSession.builder()
+                                        .userId(unverified.getUserId())
+                                        .remembered(true)
+                                        .build()));
         when(credentials.byId(unverified.getUserId())).thenReturn(Optional.of(unverified));
         AuthApplicationService service =
                 newService(credentials, sessions, mock(LoginAuditRepository.class), mock(PasswordEncoder.class));

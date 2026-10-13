@@ -47,7 +47,10 @@ public class GatewayConfiguration {
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of(
                 HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, HttpHeaders.ACCEPT,
-                CorrelationIdFilter.HEADER, "Idempotency-Key", "ngrok-skip-browser-warning"));
+                CorrelationIdFilter.HEADER, "Idempotency-Key", "ngrok-skip-browser-warning",
+                // Sent by the Expo APK, which asks for its refresh token in the login body instead of
+                // a cookie. Only a non-browser client sets it, but a preflight would block it anyway.
+                "X-Client-Platform"));
         configuration.setExposedHeaders(List.of(CorrelationIdFilter.HEADER));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);

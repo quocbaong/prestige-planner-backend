@@ -11,6 +11,13 @@ public interface AuthenticationService {
 
     AuthResponse googleLogin(GoogleAuthRequest request);
 
-    void logout(UUID userId);
+    /**
+     * Ends a session.
+     *
+     * @param userId the caller, when the access token still verifies -- otherwise null
+     * @param refreshToken the token the caller presented, if any. It names a single session even when
+     *     the access token has already expired, which is exactly when someone returns to log out.
+     */
+    void logout(UUID userId, String refreshToken);
 }
 

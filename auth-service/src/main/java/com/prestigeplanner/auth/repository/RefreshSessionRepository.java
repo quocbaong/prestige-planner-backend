@@ -12,7 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface RefreshSessionRepository extends JpaRepository<RefreshSession, UUID> {
-    default void create(UUID id, UUID userId, String hash, Instant expiresAt) {
+    default void create(UUID id, UUID userId, String hash, Instant expiresAt, boolean remembered) {
         save(
                 RefreshSession.builder()
                         .id(id)
@@ -20,13 +20,21 @@ public interface RefreshSessionRepository extends JpaRepository<RefreshSession, 
                         .tokenHash(hash)
                         .expiresAt(expiresAt)
                         .createdAt(Instant.now())
+                        .remembered(remembered)
                         .build());
     }
 
+    /**
+     * The live session the presented token names, or empty when it is unknown, revoked or expired.
+     *
+     * <p>Returns the row rather than the user id because refresh() has to re-issue the same kind of
+     * cookie it was handed, and the only record of which kind that was lives on this row.
+     */
     @Query(
-            "select s.userId from RefreshSession s where (s.tokenHash = :hash or s.tokenHash ="
+            "select s from RefreshSession s where (s.tokenHash = :hash or s.tokenHash ="
                     + " :legacyRaw) and s.revoked = false and s.expiresAt > CURRENT_TIMESTAMP")
-    Optional<UUID> validUser(@Param("hash") String hash, @Param("legacyRaw") String legacyRaw);
+    Optional<RefreshSession> validSession(
+            @Param("hash") String hash, @Param("legacyRaw") String legacyRaw);
 
     @Modifying
     @Query(

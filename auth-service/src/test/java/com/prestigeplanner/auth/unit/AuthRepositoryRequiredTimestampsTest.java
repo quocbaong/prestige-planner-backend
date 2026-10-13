@@ -35,9 +35,11 @@ class AuthRepositoryRequiredTimestampsTest {
         RefreshSessionRepository repository = mock(RefreshSessionRepository.class, CALLS_REAL_METHODS);
         AtomicReference<RefreshSession> saved = captureSave(repository);
 
-        repository.create(UUID.randomUUID(), UUID.randomUUID(), "hash", Instant.now().plusSeconds(60));
+        repository.create(
+                UUID.randomUUID(), UUID.randomUUID(), "hash", Instant.now().plusSeconds(60), true);
 
         assertThat(saved.get().getCreatedAt()).isNotNull();
+        assertThat(saved.get().isRemembered()).isTrue();
     }
 
     @Test

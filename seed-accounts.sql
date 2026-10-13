@@ -8,15 +8,26 @@ ALTER TABLE auth_credentials DROP CONSTRAINT IF EXISTS auth_credentials_role_che
 ALTER TABLE auth_credentials ADD CONSTRAINT auth_credentials_role_check CHECK (role IN ('ADMIN', 'ORGANIZER', 'ATTENDEE', 'VENDOR'));
 
 -- Insert Credentials into auth_db
--- Password hash corresponds to user's registered password / BCrypt standard
+-- All four share the password Password123@, which is what src/constants/demoAccounts.js in the
+-- frontend advertises. The hash below was generated from that exact string:
+--   BCrypt.hashpw("Password123@", BCrypt.gensalt(10))
+-- Keep the two in step. The hash that used to sit here did not match it, so every demo login
+-- answered 401 "Bad credentials" while is_verified was already true -- which reads as a code bug and
+-- is not one. login_audit separates the two cases: a row with user_id set means the account was
+-- found and the password was wrong.
 INSERT INTO auth_credentials (user_id, email, password_hash, role, is_verified, is_active)
 VALUES
-  ('11111111-1111-1111-1111-111111111111', 'admin@prestigeplanner.com', '$2a$10$.9NcAm8qKVMkMUQcoetTF.ePYSCrCDilfLFQone.SH1X2/sFGvD5u', 'ADMIN', true, true),
-  ('22222222-2222-2222-2222-222222222222', 'organizer@prestigeplanner.com', '$2a$10$.9NcAm8qKVMkMUQcoetTF.ePYSCrCDilfLFQone.SH1X2/sFGvD5u', 'ORGANIZER', true, true),
-  ('33333333-3333-3333-3333-333333333333', 'attendee@prestigeplanner.com', '$2a$10$.9NcAm8qKVMkMUQcoetTF.ePYSCrCDilfLFQone.SH1X2/sFGvD5u', 'ATTENDEE', true, true),
-  ('44444444-4444-4444-4444-444444444444', 'vendor@prestigeplanner.com', '$2a$10$.9NcAm8qKVMkMUQcoetTF.ePYSCrCDilfLFQone.SH1X2/sFGvD5u', 'VENDOR', true, true)
+  ('11111111-1111-1111-1111-111111111111', 'admin@prestigeplanner.com', '$2a$10$8XFjX4KJbR1CZXvmlXSdOulMUu5DMT4RWQdN8KJuaFucfy5Nczp1y', 'ADMIN', true, true),
+  ('22222222-2222-2222-2222-222222222222', 'organizer@prestigeplanner.com', '$2a$10$8XFjX4KJbR1CZXvmlXSdOulMUu5DMT4RWQdN8KJuaFucfy5Nczp1y', 'ORGANIZER', true, true),
+  ('33333333-3333-3333-3333-333333333333', 'attendee@prestigeplanner.com', '$2a$10$8XFjX4KJbR1CZXvmlXSdOulMUu5DMT4RWQdN8KJuaFucfy5Nczp1y', 'ATTENDEE', true, true),
+  ('44444444-4444-4444-4444-444444444444', 'vendor@prestigeplanner.com', '$2a$10$8XFjX4KJbR1CZXvmlXSdOulMUu5DMT4RWQdN8KJuaFucfy5Nczp1y', 'VENDOR', true, true)
 ON CONFLICT (email) DO UPDATE SET
   role = EXCLUDED.role,
+  -- Included on purpose. Without it a row that already exists keeps the password it has, so fixing
+  -- the hash above would never reach the four accounts it broke -- re-running the seed would look
+  -- like it worked and change nothing. For a demo seed, re-running must restore the state described
+  -- here; that is the whole point of shipping it.
+  password_hash = EXCLUDED.password_hash,
   is_verified = true,
   is_active = true;
 
