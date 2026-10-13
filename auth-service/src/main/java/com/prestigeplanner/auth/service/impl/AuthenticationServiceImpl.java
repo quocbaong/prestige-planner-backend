@@ -1,5 +1,6 @@
 package com.prestigeplanner.auth.service.impl;
 
+import com.prestigeplanner.auth.dto.request.GoogleAuthRequest;
 import com.prestigeplanner.auth.dto.request.LoginRequest;
 import com.prestigeplanner.auth.dto.response.AuthResponse;
 import com.prestigeplanner.auth.service.*;
@@ -21,7 +22,13 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     }
 
     @Override
+    public AuthResponse googleLogin(GoogleAuthRequest request) {
+        return auth.authenticateWithGoogle(request);
+    }
+
+    @Override
     public void logout(UUID userId, String refreshToken) {
         auth.logout(userId, refreshToken);
     }
 }
+

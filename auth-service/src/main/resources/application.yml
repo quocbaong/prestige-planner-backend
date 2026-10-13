@@ -76,6 +76,7 @@ prestigeplanner:
     notification-internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-token}
     events-topic: ${AUTH_EVENTS_TOPIC:prestige-planner.identity.user.events.v1}
     notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
+    google-client-id: ${GOOGLE_CLIENT_ID:}
     # Deploy-time provisioning of the first ADMIN. Both must be set for the bootstrap to run;
     # leave them empty in local/CI and create admins through AdminBootstrapRunner on demand.
     bootstrap:

@@ -51,6 +51,11 @@ public class AuthenticationController {
                         .body(withoutRefreshToken(issued));
     }
 
+    @PostMapping("/api/v1/auth/google")
+    AuthResponse googleLogin(@Valid @RequestBody com.prestigeplanner.auth.dto.request.GoogleAuthRequest request) {
+        return authentication.googleLogin(request);
+    }
+
     @PostMapping("/api/v1/auth/logout")
     ResponseEntity<String> logout(
             @RequestHeader(value = "Authorization", required = false) String header,

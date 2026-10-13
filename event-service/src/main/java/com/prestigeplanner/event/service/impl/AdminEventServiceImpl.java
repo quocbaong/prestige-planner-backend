@@ -10,6 +10,8 @@ import com.prestigeplanner.event.service.AdminEventService;
 import com.prestigeplanner.event.support.EventOutboxWriter;
 import com.prestigeplanner.event.support.EventResponseMapper;
 
+import static com.prestigeplanner.event.support.EventExceptions.conflict;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
@@ -151,9 +153,5 @@ public class AdminEventServiceImpl implements AdminEventService {
 
     private static ResponseStatusException notFound(UUID id) {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found with id: " + id);
-    }
-
-    private static ResponseStatusException conflict(String message) {
-        return new ResponseStatusException(HttpStatus.CONFLICT, message);
     }
 }

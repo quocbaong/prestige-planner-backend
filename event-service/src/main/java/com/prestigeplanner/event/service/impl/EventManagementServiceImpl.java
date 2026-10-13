@@ -15,6 +15,9 @@ import com.prestigeplanner.event.service.EventManagementService;
 import com.prestigeplanner.event.support.EventOutboxWriter;
 import com.prestigeplanner.event.support.EventResponseMapper;
 
+import static com.prestigeplanner.event.support.EventExceptions.conflict;
+import static com.prestigeplanner.event.support.EventExceptions.validateDates;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
@@ -204,10 +207,6 @@ public class EventManagementServiceImpl implements EventManagementService {
         return b.isBlank() ? "event" : b;
     }
 
-    private static void validateDates(Instant a, Instant b) {
-        if (a == null || b == null) throw bad("Event must have valid start and end dates");
-        if (!a.isBefore(b)) throw bad("Start date must be before end date");
-    }
 
     private static String status(Event e) {
         return e.getStatus() == null ? null : e.getStatus().name();
@@ -215,9 +214,5 @@ public class EventManagementServiceImpl implements EventManagementService {
 
     private static ResponseStatusException bad(String message) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
-    }
-
-    private static ResponseStatusException conflict(String message) {
-        return new ResponseStatusException(HttpStatus.CONFLICT, message);
     }
 }
