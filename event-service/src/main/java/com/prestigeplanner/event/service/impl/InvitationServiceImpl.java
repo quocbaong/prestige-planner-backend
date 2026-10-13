@@ -11,11 +11,12 @@ import com.prestigeplanner.event.repository.InvitationRepository;
 import com.prestigeplanner.event.service.InvitationService;
 import com.prestigeplanner.event.support.EventOutboxWriter;
 
+import static com.prestigeplanner.event.support.EventExceptions.bad;
+import static com.prestigeplanner.event.support.EventExceptions.notFound;
+
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -89,7 +90,7 @@ public class InvitationServiceImpl implements InvitationService {
         // The owner check runs before the email check, so a foreign caller is told the event is
         // missing rather than being told how the payload is malformed.
         Event event = ownedEvent(eventId, owner);
-        if (r.getEmails() == null || r.getEmails().isEmpty()) throw badRequest(EMAILS_REQUIRED);
+        if (r.getEmails() == null || r.getEmails().isEmpty()) throw bad(EMAILS_REQUIRED);
 
         // Addresses already invited to this event, compared as written - see the class note.
         Set<String> existing = invitations.findByEventIdOrderByCreatedAtDesc(eventId).stream()
@@ -128,8 +129,7 @@ public class InvitationServiceImpl implements InvitationService {
     @Override
     public InvitationResponse accept(String token) {
         Invitation invitation = invitations.findByToken(token)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Invitation not found"));
+                .orElseThrow(() -> notFound("Invitation not found"));
         // Already accepted is a no-op, so responded_at keeps the first acceptance's value.
         if (invitation.getStatus() != InvitationStatus.ACCEPTED)
             invitations.accept(invitation.getId());
@@ -140,8 +140,7 @@ public class InvitationServiceImpl implements InvitationService {
     /** The owner scope: an event that exists but belongs to someone else reads as missing. */
     private Event ownedEvent(UUID eventId, UUID owner) {
         return events.findByIdAndOrganizerId(eventId, owner)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Event not found with id: " + eventId));
+                .orElseThrow(() -> notFound(eventId));
     }
 
     /** Only for {@code accept}, which has no owner to check and so never loads the event itself. */
@@ -161,9 +160,5 @@ public class InvitationServiceImpl implements InvitationService {
         x.setRespondedAt(i.getRespondedAt());
         x.setCreatedAt(i.getCreatedAt());
         return x;
-    }
-
-    private static ResponseStatusException badRequest(String message) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 }

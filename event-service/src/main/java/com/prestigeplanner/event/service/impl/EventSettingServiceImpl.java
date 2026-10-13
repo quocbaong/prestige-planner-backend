@@ -5,12 +5,12 @@ import com.prestigeplanner.event.entity.EventSetting;
 import com.prestigeplanner.event.repository.EventSettingRepository;
 import com.prestigeplanner.event.service.EventSettingService;
 
+import static com.prestigeplanner.event.support.EventExceptions.bad;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.data.domain.Sort;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
@@ -41,8 +41,8 @@ public class EventSettingServiceImpl implements EventSettingService {
     public void save(UUID user, String key, String value, String type) {
         // The key is checked before the value: a request wrong in both ways reports the key, which
         // is what the characterization test pins.
-        if (key == null || !key.startsWith(EVENT_NAMESPACE)) throw badRequest(NAMESPACE_ONLY);
-        if (value == null) throw badRequest(VALUE_REQUIRED);
+        if (key == null || !key.startsWith(EVENT_NAMESPACE)) throw bad(NAMESPACE_ONLY);
+        if (value == null) throw bad(VALUE_REQUIRED);
         EventSetting setting =
                 settings.findById(key).orElseGet(() -> EventSetting.builder().key(key).build());
         setting.setValue(value);
@@ -61,13 +61,5 @@ public class EventSettingServiceImpl implements EventSettingService {
     private static EventSettingResponse response(EventSetting setting) {
         return new EventSettingResponse(
                 setting.getKey(), setting.getValue(), setting.getValueType());
-    }
-
-    /**
-     * A {@code ResponseStatusException} rather than a custom error type, so the 400 the test pins
-     * comes out of the same Spring mechanism the rest of the module answers with.
-     */
-    private static ResponseStatusException badRequest(String message) {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 }
