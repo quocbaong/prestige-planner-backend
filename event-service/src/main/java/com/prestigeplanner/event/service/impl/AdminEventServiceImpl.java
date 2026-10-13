@@ -11,13 +11,12 @@ import com.prestigeplanner.event.support.EventOutboxWriter;
 import com.prestigeplanner.event.support.EventResponseMapper;
 
 import static com.prestigeplanner.event.support.EventExceptions.conflict;
+import static com.prestigeplanner.event.support.EventExceptions.notFound;
 
 import lombok.RequiredArgsConstructor;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
@@ -144,9 +143,5 @@ public class AdminEventServiceImpl implements AdminEventService {
         Event event = required(id);
         if (!event.isPendingApproval()) throw conflict(message);
         return event;
-    }
-
-    private static ResponseStatusException notFound(UUID id) {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found with id: " + id);
     }
 }

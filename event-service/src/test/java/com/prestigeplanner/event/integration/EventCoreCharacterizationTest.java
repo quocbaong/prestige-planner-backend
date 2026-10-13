@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -49,10 +48,12 @@ import static org.mockito.Mockito.when;
  * <p>Assertions go through {@link EventManagementService} and {@link EventQueryService} only.
  *
  * <p>This is the slice every other one hangs off, so it owns the properties the rest assume: the
- * service validates nothing but the dates (a service call skips the DTO's bean validation, so a null
- * title reaches the database and comes back a 5xx), the slug is derived from the title and is not
- * meant to move unless the title does, and the public readers differ from the owner-scoped ones by
- * exactly one guard - they answer 404 unless the event is PUBLISHED.
+ * service refuses, in code, the whole payload the {@code events} row would refuse - the fields it
+ * cannot be written without, the category enum label, and the width of each column - because a
+ * service call skips the DTO's bean validation and no annotation expresses the rest. The slug is
+ * derived from the title and is not meant to move unless the title does, and the public readers
+ * differ from the owner-scoped ones by exactly one guard - they answer 404 unless the event is
+ * PUBLISHED.
  *
  * <p>Nothing here is asserted table-wide: every test in the class shares one container and nothing
  * rolls back between them, so a listing assertion is scoped to the rows the test itself created -
@@ -97,6 +98,7 @@ class EventCoreCharacterizationTest {
     private static final String PUBLISHED_MISSING = "Published event not found with id: ";
     private static final String DATES_REQUIRED = "Event must have valid start and end dates";
     private static final String START_BEFORE_END = "Start date must be before end date";
+    private static final String TITLE_REQUIRED = "title is required";
     private static final String ONLY_DRAFT_SUBMIT = "Only DRAFT events can be submitted for approval";
     private static final String ALREADY_APPROVED = "Event is already approved";
     private static final String PENDING_ALREADY = "Event approval is already pending";
@@ -108,23 +110,106 @@ class EventCoreCharacterizationTest {
     // ------------------------------------------------------------------ create
 
     @Test
-    void createChecksOnlyTheDatesAndLeavesEveryOtherFieldToTheDatabase() {
+    void createRefusesTheWholePayloadTheRowWouldRefuse() {
         UUID owner = UUID.randomUUID();
         Instant start = inHours(24);
         Instant end = inHours(25);
 
-        // The one guard in code: both dates present and in order.
+        // The date guard in code: both dates present and in order.
         assertBadRequest(() -> management.create(owner, request("Date Guard", null, end)), DATES_REQUIRED);
         assertBadRequest(() -> management.create(owner, request("Date Guard", start, null)), DATES_REQUIRED);
         assertBadRequest(() -> management.create(owner, request("Date Guard", end, start)), START_BEFORE_END);
         // Equal dates are refused too, because the comparison is isBefore rather than !isAfter.
         assertBadRequest(() -> management.create(owner, request("Date Guard", start, start)), START_BEFORE_END);
 
-        // Everything else is bean validation on the DTO, and a service call skips it: the null
-        // title reaches the NOT NULL column, so the caller sees a 5xx instead of the 400 @NotBlank
-        // would have produced at the web layer.
-        assertThatThrownBy(() -> management.create(owner, request(null, start, end)))
-                .isInstanceOf(DataIntegrityViolationException.class);
+        // The fields the row cannot be written without are refused here now, rather than by the NOT
+        // NULL constraint: a service call skips bean validation, so this used to reach the database
+        // and come back a 5xx where @NotBlank produces a 400 at the web layer. Blank counts as absent,
+        // because a NOT NULL column takes an empty string happily.
+        assertBadRequest(() -> management.create(owner, request(null, start, end)), TITLE_REQUIRED);
+        assertBadRequest(() -> management.create(owner, request("   ", start, end)), TITLE_REQUIRED);
+
+        CreateEventRequest noVenue = request("No Venue", start, end);
+        noVenue.setVenue(null);
+        assertBadRequest(() -> management.create(owner, noVenue), "venue is required");
+
+        // An update is not held to this: there, an absent field means "leave the stored value alone",
+        // so the same empty request is the no-op pinned by updateRefusesTheSamePayloadsAsCreate.
+    }
+
+    @Test
+    void createRefusesACategoryThatIsNotAnEnumLabelBeforeTheDatabaseSeesIt() {
+        // category is a free-form String on the request and an event_category enum in the database,
+        // so @Valid has nothing to say about it. The cast in insertEvent() used to be what refused an
+        // unknown label, which made a payload the client can see is wrong a 5xx. The service states
+        // the rule now, and names both the label it turned down and the ones it would have taken.
+        UUID owner = UUID.randomUUID();
+        CreateEventRequest r = request("Bad Category", inHours(24), inHours(25));
+        r.setCategory("NOT_A_CATEGORY");
+
+        assertBadRequest(() -> management.create(owner, r), "Unknown event category 'NOT_A_CATEGORY'");
+        assertBadRequest(() -> management.create(owner, r), "Expected one of");
+
+        // The guard reads the label the way the repository writes it - upper-cased - so a lower-case
+        // label that is a real category is still accepted.
+        CreateEventRequest lower = request("Lower Category", inHours(24), inHours(25));
+        lower.setCategory("music");
+        assertThat(management.create(owner, lower).getCategory()).isEqualTo("MUSIC");
+    }
+
+    @Test
+    void createRefusesAFieldLongerThanItsColumnBeforeTheDatabaseSeesIt() {
+        // @NotBlank is the only constraint on the title: the 300-character limit lives on the column
+        // alone, so a 301-character title was a request @Valid was happy with and the database was
+        // not. Every capped column on the insert is guarded the same way.
+        UUID owner = UUID.randomUUID();
+        Instant start = inHours(24);
+        Instant end = inHours(25);
+
+        CreateEventRequest longTitle = request("x".repeat(301), start, end);
+        assertBadRequest(() -> management.create(owner, longTitle), "title must be at most 300 characters");
+
+        CreateEventRequest longVenue = request("Long Venue", start, end);
+        longVenue.setVenue("v".repeat(301));
+        assertBadRequest(() -> management.create(owner, longVenue), "venue must be at most 300 characters");
+
+        CreateEventRequest longCity = request("Long City", start, end);
+        longCity.setCity("c".repeat(101));
+        assertBadRequest(() -> management.create(owner, longCity), "city must be at most 100 characters");
+
+        CreateEventRequest longTimezone = request("Long Timezone", start, end);
+        longTimezone.setTimezone("t".repeat(65));
+        assertBadRequest(() -> management.create(owner, longTimezone), "timezone must be at most 64 characters");
+
+        // A title exactly on the limit is not refused: the guard is a ceiling, not an off-by-one.
+        assertThat(management.create(owner, request("x".repeat(300), start, end)).getTitle())
+                .hasSize(300);
+    }
+
+    @Test
+    void updateRefusesTheSamePayloadsAsCreate() {
+        // The PUT route carries the same contract and had the same hole - the update statement casts
+        // :category and coalesces every column, so a bad label or an over-long value reached the
+        // database there too. Null still means "leave the stored value alone".
+        UUID owner = UUID.randomUUID();
+        UUID id = management.create(owner, request("Update Guard", inHours(24), inHours(25))).getId();
+
+        UpdateEventRequest badCategory = new UpdateEventRequest();
+        badCategory.setCategory("NOT_A_CATEGORY");
+        assertBadRequest(() -> management.update(id, owner, badCategory), "Unknown event category 'NOT_A_CATEGORY'");
+
+        UpdateEventRequest longTitle = new UpdateEventRequest();
+        longTitle.setTitle("x".repeat(301));
+        assertBadRequest(() -> management.update(id, owner, longTitle), "title must be at most 300 characters");
+
+        // The guarded fields are skipped when they are absent, so an all-null request is the no-op it
+        // was, and a valid change still lands.
+        assertThat(management.update(id, owner, new UpdateEventRequest()).getTitle())
+                .isEqualTo("Update Guard");
+
+        UpdateEventRequest rename = new UpdateEventRequest();
+        rename.setTitle("Update Guard Renamed");
+        assertThat(management.update(id, owner, rename).getTitle()).isEqualTo("Update Guard Renamed");
     }
 
     @Test

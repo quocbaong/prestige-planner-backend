@@ -12,7 +12,7 @@ import java.util.List;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
-public class CreateEventRequest {
+public class CreateEventRequest implements EventPayload {
     @NotBlank private String title;
     @NotBlank private String description;
     private String shortDesc;
