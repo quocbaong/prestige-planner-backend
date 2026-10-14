@@ -1,0 +1,2 @@
+# Set default behavior for shell scripts to use LF
+*.sh text eol=lf
