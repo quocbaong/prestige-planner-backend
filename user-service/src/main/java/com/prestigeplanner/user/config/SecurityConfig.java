@@ -37,7 +37,7 @@ public class SecurityConfig {
                                                 "/api/v1/admin/feedback/**",
                                                 "/api/v1/admin/settings/branding")
                                         .hasRole("ADMIN")
-                                        .requestMatchers("/api/v1/users/**")
+                                        .requestMatchers("/api/v1/users", "/api/v1/users/**")
                                         .authenticated()
                                         .anyRequest()
                                         .denyAll())

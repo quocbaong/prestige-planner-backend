@@ -34,6 +34,27 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
             """, nativeQuery = true)
     Optional<UserProfileProjection> findProfileViewById(@Param("id") UUID id);
 
+    @Query(value = """
+            select u.user_id as id,
+                   u.email as email,
+                   coalesce(a.display_name, o.company_name, u.email) as full_name,
+                   u.role as role,
+                   u.is_verified as verified,
+                   u.updated_at as updated_at,
+                   coalesce(a.phone, o.phone) as phone,
+                   o.website as website,
+                   coalesce(a.address, o.address) as address
+              from user_profiles u
+              left join attendee_profiles a on a.user_id = u.user_id
+              left join organizer_profiles o on o.user_id = u.user_id
+             order by u.updated_at desc nulls last, u.user_id desc
+            """, nativeQuery = true)
+    List<UserProfileProjection> findAllProfileViews();
+
+    default List<UserProfile> findAllProfiles() {
+        return findAllProfileViews().stream().map(UserProfileRepository::toEntity).toList();
+    }
+
     @Modifying
     @Transactional
     @Query(value = """

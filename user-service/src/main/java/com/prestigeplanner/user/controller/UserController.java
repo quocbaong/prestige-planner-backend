@@ -28,6 +28,18 @@ public class UserController {
         return users.notificationRecipients(target);
     }
 
+    @GetMapping("/api/v1/users")
+    List<UserResponse> findAll() {
+        return users.findAll();
+    }
+
+    @PatchMapping("/api/v1/users/{id}/verification")
+    UserResponse toggleVerification(
+            @PathVariable UUID id,
+            @RequestParam boolean verified) {
+        return users.updateVerification(id, verified);
+    }
+
     @PutMapping("/api/v1/users/profile")
     UserResponse update(
             @org.springframework.security.core.annotation.AuthenticationPrincipal Jwt jwt,

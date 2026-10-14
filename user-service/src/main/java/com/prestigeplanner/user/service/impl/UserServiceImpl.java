@@ -30,8 +30,21 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    public List<UserResponse> findAll() {
+        return users.findAllProfiles().stream()
+                .map(UserServiceImpl::toResponse)
+                .toList();
+    }
+
+    @Override
     public UserResponse update(UUID id, UpdateProfileRequest request) {
         users.update(id, request);
+        return find(id);
+    }
+
+    @Override
+    public UserResponse updateVerification(UUID id, boolean verified) {
+        users.updateVerified(id, verified);
         return find(id);
     }
 

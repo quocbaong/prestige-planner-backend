@@ -9,7 +9,9 @@ import com.prestigeplanner.user.dto.response.NotificationRecipientResponse;
 
 public interface UserService {
     UserResponse find(UUID id);
+    List<UserResponse> findAll();
 
     UserResponse update(UUID id, UpdateProfileRequest request);
+    UserResponse updateVerification(UUID id, boolean verified);
     List<NotificationRecipientResponse> notificationRecipients(String target);
 }
