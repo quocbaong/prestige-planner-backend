@@ -73,6 +73,11 @@ prestigeplanner:
         target: ${USER_SERVICE_URL:http://localhost:8082}
         enabled: ${ROUTE_USER_SERVICE_ENABLED:false}
         order: 6
+      - id: user-service-users-root
+        path: /api/v1/users
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_SERVICE_ENABLED:false}
+        order: 6
       - id: user-service-admin-feedback
         path: /api/v1/admin/feedback/**
         target: ${USER_SERVICE_URL:http://localhost:8082}

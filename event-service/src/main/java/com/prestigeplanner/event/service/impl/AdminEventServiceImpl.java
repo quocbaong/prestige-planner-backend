@@ -80,7 +80,7 @@ public class AdminEventServiceImpl implements AdminEventService {
         if (event.isApproved()) return;
         // Approval is its own flag - the status column is left to the publish path.
         events.updateState(id, null, true, false, null);
-        outbox.write("EventApproved", id, new EventApprovedEvent(id, event.getOrganizerId()));
+        outbox.write("EventApproved", id, new EventApprovedEvent(id, event.getOrganizerId(), event.getTitle()));
     }
 
     @Override

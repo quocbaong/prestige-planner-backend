@@ -23,5 +23,19 @@ public class UserDirectoryClient {
             throw new UserDirectoryUnavailableException(target, ex);
         }
     }
+    public Optional<Recipient> findById(UUID id) {
+        if (id == null) return Optional.empty();
+        try {
+            Recipient result = client.get()
+                    .uri("/internal/users/{id}", id)
+                    .retrieve()
+                    .body(Recipient.class);
+            return Optional.ofNullable(result);
+        } catch (Exception ex) {
+            log.warn("user directory lookup failed for id={}: {}", id, ex.getMessage());
+            return Optional.empty();
+        }
+    }
+
     public record Recipient(UUID id, String email, String fullName, String role) {}
 }
