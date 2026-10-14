@@ -135,4 +135,33 @@ class NotificationEventServiceIdempotencyTest {
                         && email.getTemplate().equals("withdrawal-result")));
         verifyNoInteractions(notifications);
     }
+
+    @Test
+    void eventApprovedCreatesOrganizerNotificationAndQueuesEmail() {
+        UUID eventId = UUID.randomUUID();
+        UUID organizerId = UUID.randomUUID();
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        var request = InternalEventRequest.builder()
+                .eventId(eventId)
+                .eventType("EventApproved")
+                .payload(Map.of(
+                        "eventId", eventId.toString(),
+                        "organizerId", organizerId.toString(),
+                        "title", "Summer Music Festival",
+                        "organizerEmail", "organizer@example.test",
+                        "organizerName", "Festival Org"))
+                .build();
+
+        service.accept(request);
+
+        ArgumentCaptor<NotificationEntity> saved = ArgumentCaptor.forClass(NotificationEntity.class);
+        verify(notifications).save(saved.capture());
+        org.assertj.core.api.Assertions.assertThat(saved.getValue().getUserId()).isEqualTo(organizerId);
+        org.assertj.core.api.Assertions.assertThat(saved.getValue().getType()).isEqualTo("EVENT_APPROVED");
+        org.assertj.core.api.Assertions.assertThat(saved.getValue().getTitle()).isEqualTo("Sự kiện đã được phê duyệt");
+
+        verify(emails).queue(argThat(email -> email.getIdempotencyKey().equals("event-approved:" + eventId)
+                && email.getTo().equals("organizer@example.test")
+                && email.getTemplate().equals("event-approved")));
+    }
 }

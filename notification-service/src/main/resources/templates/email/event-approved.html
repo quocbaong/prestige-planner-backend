@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sự kiện đã được phê duyệt</title>
+</head>
+
+<body style="margin:0;padding:0;background-color:#f4f7fa;font-family:'Segoe UI',Arial,sans-serif">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0"
+        style="background-color:#f4f7fa;padding:40px 0">
+        <tr>
+            <td align="center">
+                <table role="presentation" width="560" cellspacing="0" cellpadding="0"
+                    style="background-color:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,0.05)">
+                    <!-- Banner & Header -->
+                    <tr>
+                        <td style="background:linear-gradient(135deg,#10b981,#059669);padding:40px 40px;text-align:center">
+                            <h1 style="color:#ffffff;margin:0;font-size:28px;font-weight:800;letter-spacing:-0.5px">Prestige Planner</h1>
+                            <div style="margin:16px auto 0;width:60px;height:4px;background-color:#ffffff;border-radius:2px"></div>
+                            <h2 style="color:#ffffff;margin:16px 0 0;font-size:20px;font-weight:600;opacity:0.95">Sự Kiện Đã Được Phê Duyệt</h2>
+                        </td>
+                    </tr>
+                    <!-- Content -->
+                    <tr>
+                        <td style="padding:40px">
+                            <p style="margin:0 0 16px;font-size:16px;color:#1f2937">
+                                Xin chào <strong th:text="${organizerName}">Ban tổ chức</strong>,
+                            </p>
+                            <p style="margin:0 0 24px;font-size:15px;color:#4b5563;line-height:1.6">
+                                Chúng tôi vui mừng thông báo rằng sự kiện của bạn đã được Quản trị viên của <strong>Prestige Planner</strong> kiểm duyệt và chính thức phê duyệt thành công!
+                            </p>
+                            
+                            <!-- Event Detail Box -->
+                            <div style="background-color:#f0fdf4;border:1px dashed #86efac;border-radius:12px;padding:24px;text-align:center;margin:32px 0">
+                                <span style="display:inline-block;padding:4px 12px;border-radius:20px;background-color:#dcfce7;color:#15803d;font-size:12px;font-weight:700;margin-bottom:12px">ĐÃ PHÊ DUYỆT / APPROVED</span>
+                                <h3 style="margin:0 0 8px;font-size:20px;color:#047857;font-weight:700" th:text="${eventTitle}">Tên sự kiện</h3>
+                                <p style="margin:0;font-size:12px;color:#6b7280">
+                                    Mã sự kiện: <span style="font-family:monospace;font-weight:bold" th:text="${eventId}">00000000-0000-0000-0000-000000000000</span>
+                                </p>
+                            </div>
+
+                            <p style="margin:0 0 32px;font-size:15px;color:#4b5563;line-height:1.6">
+                                Sự kiện của bạn hiện đã sẵn sàng để phát hành vé, cấu hình sơ đồ chỗ ngồi và mở bán công khai đến người tham dự. Hãy truy cập trang quản lý sự kiện để bắt đầu:
+                            </p>
+
+                            <!-- CTA Button -->
+                            <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 auto 32px">
+                                <tr>
+                                    <td style="border-radius:8px;background:linear-gradient(135deg,#10b981,#059669);padding:0">
+                                        <a th:href="${dashboardUrl}"
+                                            style="display:inline-block;padding:14px 36px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:700;border-radius:8px">Quản lý sự kiện ngay</a>
+                                    </td>
+                                </tr>
+                            </table>
+                            
+                            <hr style="border:none;border-top:1px solid #f1f5f9;margin:32px 0">
+                            
+                            <p style="margin:0;font-size:12px;color:#94a3b8;line-height:1.5;text-align:center">
+                                Nếu nút bấm trên không hoạt động, bạn có thể truy cập qua đường dẫn sau:
+                                <br>
+                                <span style="color:#059669;word-break:break-all" th:text="${dashboardUrl}">http://localhost:5173/organizer/events</span>
+                            </p>
+                        </td>
+                    </tr>
+                    <!-- Footer -->
+                    <tr>
+                        <td style="background-color:#f8fafc;padding:20px 40px;text-align:center;border-top:1px solid #f1f5f9">
+                            <p style="margin:0;font-size:12px;color:#94a3b8">&copy; 2026 Prestige Planner. Nền tảng quản lý sự kiện hàng đầu Việt Nam.</p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+
+</html>

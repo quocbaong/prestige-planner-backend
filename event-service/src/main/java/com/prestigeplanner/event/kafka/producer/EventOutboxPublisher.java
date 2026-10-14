@@ -50,7 +50,8 @@ public class EventOutboxPublisher {
                         .get(
                                 Duration.ofSeconds(10).toMillis(),
                                 java.util.concurrent.TimeUnit.MILLISECONDS);
-                if ("invitation.created".equals(row.getEventType())) {
+                if ("invitation.created".equals(row.getEventType())
+                        || "EventApproved".equalsIgnoreCase(row.getEventType())) {
                     kafka.send(notificationCommandsTopic,
                                     row.getEventKey(), row.getPayload().toString())
                             .get(Duration.ofSeconds(10).toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);

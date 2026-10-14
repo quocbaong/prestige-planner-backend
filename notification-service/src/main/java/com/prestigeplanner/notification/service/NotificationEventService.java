@@ -25,12 +25,19 @@ public class NotificationEventService {
     private final EmailDeliveryService emails;
     private final OtpChallengeService otpChallenges;
     private final ObjectMapper objectMapper;
+    private final UserDirectoryClient users;
+
+    public NotificationEventService(InboxEventRepository inboxEvents, NotificationRepository notifications,
+                                    EmailDeliveryService emails, OtpChallengeService otpChallenges,
+                                    ObjectMapper objectMapper, UserDirectoryClient users) {
+        this.inboxEvents = inboxEvents; this.notifications = notifications; this.emails = emails;
+        this.otpChallenges = otpChallenges; this.objectMapper = objectMapper; this.users = users;
+    }
 
     public NotificationEventService(InboxEventRepository inboxEvents, NotificationRepository notifications,
                                     EmailDeliveryService emails, OtpChallengeService otpChallenges,
                                     ObjectMapper objectMapper) {
-        this.inboxEvents = inboxEvents; this.notifications = notifications; this.emails = emails;
-        this.otpChallenges = otpChallenges; this.objectMapper = objectMapper;
+        this(inboxEvents, notifications, emails, otpChallenges, objectMapper, null);
     }
 
     @Transactional
@@ -50,6 +57,7 @@ public class NotificationEventService {
         else if (type.equals("invitation.created")) invitationCreated(request.getEventId(), normalizeInvitation(payload));
         else if (type.equals("withdrawal.processed") || type.equals("withdrawalprocessedevent")) withdrawalProcessed(request.getEventId(), payload);
         else if (type.equals("auth.otp.requested")) authOtpRequested(request.getEventId(), payload);
+        else if (type.equals("eventapproved") || type.equals("event.approved") || type.equals("eventapprovedevent")) eventApproved(request.getEventId(), payload);
         else log.info("notification event accepted without side effect eventType={}", request.getEventType());
     }
 
@@ -115,6 +123,66 @@ public class NotificationEventService {
                 .idempotencyKey("invitation-created:" + invitationId).to(email)
                 .subject("Lời mời tham dự sự kiện: " + eventTitle).template("invitation")
                 .variables(asMap(emailPayload)).build());
+    }
+
+    private void eventApproved(UUID eventId, Map<String, Object> p) {
+        UUID eventIdVal = uuid(p, "eventId");
+        UUID organizerId = uuid(p, "organizerId");
+        String eventTitle = text(p, "title", text(p, "eventTitle", "Sự kiện của bạn"));
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (eventIdVal != null) data.put("eventId", eventIdVal.toString());
+        if (organizerId != null) data.put("organizerId", organizerId.toString());
+
+        if (organizerId != null) {
+            notifications.save(NotificationEntity.builder()
+                    .id(UUID.randomUUID())
+                    .userId(organizerId)
+                    .type("EVENT_APPROVED")
+                    .title("Sự kiện đã được phê duyệt")
+                    .body("Chúc mừng! Sự kiện '" + eventTitle + "' của bạn đã được Admin phê duyệt thành công và đã sẵn sàng để mở bán vé.")
+                    .data(data)
+                    .isRead(false)
+                    .createdAt(Instant.now())
+                    .sourceEventId(eventId)
+                    .build());
+        }
+
+        String email = text(p, "organizerEmail", text(p, "email", null));
+        String organizerName = text(p, "organizerName", text(p, "fullName", "Ban tổ chức"));
+
+        if ((email == null || email.isBlank()) && users != null && organizerId != null) {
+            try {
+                var recipientOpt = users.findById(organizerId);
+                if (recipientOpt.isPresent()) {
+                    var r = recipientOpt.get();
+                    if (r.email() != null && !r.email().isBlank()) {
+                        email = r.email();
+                    }
+                    if (r.fullName() != null && !r.fullName().isBlank()) {
+                        organizerName = r.fullName();
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("Cannot look up organizer profile for email notification eventId={}: {}", eventId, ex.getMessage());
+            }
+        }
+
+        if (email != null && !email.isBlank()) {
+            Map<String, Object> templateVars = new LinkedHashMap<>();
+            templateVars.put("organizerName", organizerName);
+            templateVars.put("eventTitle", eventTitle);
+            templateVars.put("eventId", eventIdVal != null ? eventIdVal.toString() : eventId.toString());
+            templateVars.put("dashboardUrl", "http://localhost:5173/organizer/events");
+
+            emails.queue(EmailRequest.builder()
+                    .idempotencyKey("event-approved:" + eventId)
+                    .to(email)
+                    .subject("Sự kiện của bạn đã được phê duyệt - " + eventTitle)
+                    .template("event-approved")
+                    .variables(templateVars)
+                    .build());
+        }
     }
 
     private Map<String, Object> ticketVariables(Map<String, Object> p) {
