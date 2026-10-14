@@ -10,6 +10,8 @@ import com.prestigeplanner.notification.entity.NotificationEntity;
 import com.prestigeplanner.notification.repository.InboxEventRepository;
 import com.prestigeplanner.notification.repository.NotificationRepository;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,9 +29,10 @@ public class NotificationEventService {
     private final ObjectMapper objectMapper;
     private final UserDirectoryClient users;
 
+    @Autowired
     public NotificationEventService(InboxEventRepository inboxEvents, NotificationRepository notifications,
                                     EmailDeliveryService emails, OtpChallengeService otpChallenges,
-                                    ObjectMapper objectMapper, UserDirectoryClient users) {
+                                    ObjectMapper objectMapper, @Nullable UserDirectoryClient users) {
         this.inboxEvents = inboxEvents; this.notifications = notifications; this.emails = emails;
         this.otpChallenges = otpChallenges; this.objectMapper = objectMapper; this.users = users;
     }
