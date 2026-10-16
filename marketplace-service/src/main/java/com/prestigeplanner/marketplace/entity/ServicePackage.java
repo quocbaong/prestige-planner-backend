@@ -90,7 +90,7 @@ public class ServicePackage {
     @Builder.Default
     private String revenue = "0M";
 
-    @Column(name = "image_url", length = 1024)
+    @Column(name = "image_url", columnDefinition = "TEXT")
     private String imageUrl;
 
     @Column(columnDefinition = "TEXT")
