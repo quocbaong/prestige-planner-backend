@@ -75,6 +75,10 @@ class PaymentServicePostgresIntegrationTest {
         UUID registration = UUID.randomUUID();
         jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
                 organizer, new BigDecimal("5000.00"), new BigDecimal("5000.00"));
+        // A balance seeded by hand has no journal behind it, and since chặng 2 the ledger is what the
+        // finance overview reads. Replaying V5 gives this fixture the opening entry a real organizer
+        // would have had, so the two can be compared at all.
+        replayLedgerMigration();
 
         var authorization = finance.authorize(registration, user, event, organizer, new BigDecimal("1250.00"), "Ticket purchase", "MOCK");
         assertThat(authorization.getStatus()).isEqualTo("PENDING");
@@ -84,12 +88,21 @@ class PaymentServicePostgresIntegrationTest {
                 .isEqualTo("SUCCESS");
         assertThat(jdbc.queryForObject("select total_revenue from organizer_finance_balances where organizer_id=?", BigDecimal.class, organizer))
                 .isEqualByComparingTo("6250.00");
+        assertThat(netDebit(organizer, "CASH_AT_PROVIDER")).isEqualByComparingTo("6250.00");
+        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("6250.00");
 
         var withdrawal = finance.createWithdrawal(organizer, CreateWithdrawalRequest.builder()
                 .amount(new BigDecimal("1000.00")).bankName("Bank").bankAccount("123").accountOwner("Owner").build());
         assertThat(withdrawal.getStatus()).isEqualTo("PENDING");
         assertThat(jdbc.queryForObject("select available_balance from organizer_finance_balances where organizer_id=?", BigDecimal.class, organizer))
                 .isEqualByComparingTo("5250.00");
+        // The gate of chặng 2: the number the screen shows is the number the ledger holds, and the
+        // projection still agrees with both. CASH_AT_PROVIDER stays whole because a request only moves
+        // the money between two of the organizer's own accounts; it leaves the provider on settlement.
+        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("5250.00");
+        assertThat(netCredit(organizer, "PAYOUT_CLEARING")).isEqualByComparingTo("1000.00");
+        assertThat(netDebit(organizer, "CASH_AT_PROVIDER")).isEqualByComparingTo("6250.00");
+        assertThat(finance.overview(organizer).getAvailableBalance()).isEqualByComparingTo("5250.00");
     }
 
     @Test
@@ -217,5 +230,17 @@ class PaymentServicePostgresIntegrationTest {
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V5__payment_ledger.sql"));
             return null;
         });
+    }
+
+    /** Credit minus debit: the balance of a liability account such as ORGANIZER_PAYABLE. */
+    private BigDecimal netCredit(UUID organizer, String accountCode) {
+        return jdbc.queryForObject("select coalesce(sum(credit),0)-coalesce(sum(debit),0) from journal_lines "
+                + "where account_code=? and organizer_id=?", BigDecimal.class, accountCode, organizer);
+    }
+
+    /** Debit minus credit: the balance of an asset account such as CASH_AT_PROVIDER. */
+    private BigDecimal netDebit(UUID organizer, String accountCode) {
+        return jdbc.queryForObject("select coalesce(sum(debit),0)-coalesce(sum(credit),0) from journal_lines "
+                + "where account_code=? and organizer_id=?", BigDecimal.class, accountCode, organizer);
     }
 }

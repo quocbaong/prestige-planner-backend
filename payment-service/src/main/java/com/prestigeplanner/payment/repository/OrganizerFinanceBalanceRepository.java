@@ -13,6 +13,15 @@ import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * The projection the finance screens read. Since the ledger arrived it is a copy, not the authority:
+ * every method here mirrors a posting that {@link com.prestigeplanner.payment.service.JournalService}
+ * already wrote, in the same transaction, and the whole table can be rebuilt by replaying the journal.
+ *
+ * <p>{@code decrementIfSufficient} is the one method that does real work beyond mirroring: its
+ * conditional UPDATE takes the row lock that keeps two concurrent withdrawal requests from both
+ * passing the balance check. Do not turn it into a plain read.
+ */
 @Repository
 @ConditionalOnProperty(name = "prestigeplanner.payment.persistence-enabled", havingValue = "true")
 public interface OrganizerFinanceBalanceRepository extends JpaRepository<OrganizerFinanceBalance, UUID> {

@@ -3,6 +3,7 @@ package com.prestigeplanner.payment.unit;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.payment.client.UserDirectoryClient;
 import com.prestigeplanner.payment.dto.response.WithdrawalResponse;
+import com.prestigeplanner.payment.entity.LedgerAccount;
 import com.prestigeplanner.payment.provider.PaymentProviderService;
 import com.prestigeplanner.payment.repository.OrganizerFinanceBalanceRepository;
 import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
@@ -10,6 +11,8 @@ import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
 import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
+import com.prestigeplanner.payment.service.JournalService;
+import com.prestigeplanner.payment.service.JournalService.Posting;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +21,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -35,13 +39,14 @@ class WithdrawalProcessedOutboxTest {
     private final PaymentTransactionRepository transactions = mock(PaymentTransactionRepository.class);
     private final WithdrawalRepository withdrawals = mock(WithdrawalRepository.class);
     private final OrganizerFinanceBalanceRepository balances = mock(OrganizerFinanceBalanceRepository.class);
+    private final JournalService journal = mock(JournalService.class);
     private final PaymentSettingsRepository settings = mock(PaymentSettingsRepository.class);
     private final PaymentProviderService providers = mock(PaymentProviderService.class);
     private final PaymentOutboxRepository outbox = mock(PaymentOutboxRepository.class);
     private final UserDirectoryClient users = mock(UserDirectoryClient.class);
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     private final PaymentFinanceService service = new PaymentFinanceService(
-            authorizations, transactions, withdrawals, balances, settings, providers,
+            authorizations, transactions, withdrawals, balances, journal, settings, providers,
             outbox, users, new TransactionTemplate(transactionManager), new ObjectMapper());
 
     @BeforeEach
@@ -72,6 +77,11 @@ class WithdrawalProcessedOutboxTest {
                         && payload.contains("COMPLETED")
                         && payload.contains("Transferred")));
         verify(balances, never()).restoreAvailable(any(), any());
+        // Settling moves the money out of clearing and out of the provider account for good: nothing
+        // here may put it back into what the organizer can withdraw.
+        verify(journal).post(eq("WITHDRAWAL_PAID"), eq("WITHDRAWAL"), eq(withdrawalId), any(), any(),
+                argThat(lines -> moves(lines, LedgerAccount.PAYOUT_CLEARING, LedgerAccount.CASH_AT_PROVIDER,
+                        new BigDecimal("125000.00"))));
     }
 
     @Test
@@ -92,6 +102,8 @@ class WithdrawalProcessedOutboxTest {
         service.processWithdrawal(withdrawalId, processorId, "REJECTED", "Invalid account");
 
         verify(balances).restoreAvailable(organizerId, amount);
+        verify(journal).post(eq("WITHDRAWAL_REJECTED"), eq("WITHDRAWAL"), eq(withdrawalId), any(), any(),
+                argThat(lines -> moves(lines, LedgerAccount.PAYOUT_CLEARING, LedgerAccount.ORGANIZER_PAYABLE, amount)));
         verify(outbox).append(any(UUID.class), eq("withdrawal.processed"), eq(withdrawalId), any());
     }
 
@@ -113,6 +125,18 @@ class WithdrawalProcessedOutboxTest {
     private void verifyNoEventWritten() {
         verify(outbox, never()).append(any(), any(), any(), any());
         verifyNoUserLookup();
+    }
+
+    /** Exactly two lines: {@code amount} debited on one account and credited on the other. */
+    private static boolean moves(List<Posting> lines, LedgerAccount debitAccount, LedgerAccount creditAccount,
+                                 BigDecimal amount) {
+        return lines.size() == 2
+                && lines.get(0).account() == debitAccount
+                && lines.get(0).debit().compareTo(amount) == 0
+                && lines.get(0).credit().compareTo(BigDecimal.ZERO) == 0
+                && lines.get(1).account() == creditAccount
+                && lines.get(1).credit().compareTo(amount) == 0
+                && lines.get(1).debit().compareTo(BigDecimal.ZERO) == 0;
     }
 
     private void verifyNoUserLookup() {

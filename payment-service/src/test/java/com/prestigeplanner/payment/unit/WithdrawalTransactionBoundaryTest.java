@@ -10,6 +10,7 @@ import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
 import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
+import com.prestigeplanner.payment.service.JournalService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.framework.ProxyFactory;
@@ -45,13 +46,14 @@ class WithdrawalTransactionBoundaryTest {
     private final PaymentTransactionRepository transactions = mock(PaymentTransactionRepository.class);
     private final WithdrawalRepository withdrawals = mock(WithdrawalRepository.class);
     private final OrganizerFinanceBalanceRepository balances = mock(OrganizerFinanceBalanceRepository.class);
+    private final JournalService journal = mock(JournalService.class);
     private final PaymentSettingsRepository settings = mock(PaymentSettingsRepository.class);
     private final PaymentProviderService providers = mock(PaymentProviderService.class);
     private final PaymentOutboxRepository outbox = mock(PaymentOutboxRepository.class);
     private final UserDirectoryClient users = mock(UserDirectoryClient.class);
     private final PlatformTransactionManager transactionManager = new InMemoryTransactionManager();
     private final PaymentFinanceService service = transactional(new PaymentFinanceService(
-            authorizations, transactions, withdrawals, balances, settings, providers, outbox, users,
+            authorizations, transactions, withdrawals, balances, journal, settings, providers, outbox, users,
             new TransactionTemplate(transactionManager), new ObjectMapper()));
 
     @Test

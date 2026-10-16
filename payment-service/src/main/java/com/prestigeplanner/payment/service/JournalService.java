@@ -11,9 +11,9 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * The only writer of the ledger. Every entry is checked for balance before a single row is written, and
- * the {@code idempotency_key} unique index is what turns a replay into a no-op rather than a double
- * posting.
+ * The only reader and writer of the ledger. Every entry is checked for balance before a single row is
+ * written, and the {@code idempotency_key} unique index is what turns a replay into a no-op rather than
+ * a double posting.
  *
  * <p>A malformed posting is {@link IllegalArgumentException} (the caller built it wrong). An entry that
  * does not balance is {@link IllegalStateException}, because by then the money rule itself is broken
@@ -58,6 +58,20 @@ public class JournalService {
                     posting.debit(), posting.credit());
         }
         return true;
+    }
+
+    /**
+     * The money still owed to one organizer: the net credit on their {@code ORGANIZER_PAYABLE} account.
+     * This is the number the finance screen calls the available balance, and the projection column is
+     * only a copy of it.
+     *
+     * <p>Deliberately named for the question, not for the query. A general-purpose "balance of account
+     * X" would be a trap, because an asset's balance runs the opposite way to a liability's and the
+     * caller cannot see which it asked for.
+     */
+    @Transactional(readOnly = true)
+    public BigDecimal organizerPayable(UUID organizerId) {
+        return ledger.netCredit(LedgerAccount.ORGANIZER_PAYABLE.name(), organizerId);
     }
 
     private void requireBalanced(List<Posting> postings) {

@@ -12,6 +12,7 @@ import com.prestigeplanner.payment.kafka.event.KafkaEventEnvelope;
 import com.prestigeplanner.payment.kafka.event.WithdrawalProcessedEvent;
 import com.prestigeplanner.payment.provider.PaymentAuthorization;
 import com.prestigeplanner.payment.provider.PaymentProviderService;
+import com.prestigeplanner.payment.entity.LedgerAccount;
 import com.prestigeplanner.payment.entity.PendingTransaction;
 import com.prestigeplanner.payment.entity.OrganizerFinanceBalance;
 import com.prestigeplanner.payment.repository.OrganizerFinanceBalanceRepository;
@@ -20,6 +21,7 @@ import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
 import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
 import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
+import com.prestigeplanner.payment.service.JournalService.Posting;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +43,7 @@ public class PaymentFinanceService {
     private final PaymentTransactionRepository transactions;
     private final WithdrawalRepository withdrawals;
     private final OrganizerFinanceBalanceRepository balances;
+    private final JournalService journal;
     private final PaymentSettingsRepository settings;
     private final PaymentProviderService providers;
     private final PaymentOutboxRepository outbox;
@@ -52,6 +55,7 @@ public class PaymentFinanceService {
                                  PaymentTransactionRepository transactions,
                                  WithdrawalRepository withdrawals,
                                   OrganizerFinanceBalanceRepository balances,
+                                  JournalService journal,
                                   PaymentSettingsRepository settings,
                                   PaymentProviderService providers,
                                   PaymentOutboxRepository outbox,
@@ -62,6 +66,7 @@ public class PaymentFinanceService {
         this.transactions = transactions;
         this.withdrawals = withdrawals;
         this.balances = balances;
+        this.journal = journal;
         this.settings = settings;
         this.providers = providers;
         this.outbox = outbox;
@@ -104,6 +109,12 @@ public class PaymentFinanceService {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "Payment has not been authorized");
         if (transactions.capture(registrationId) == 1 && pending != null && pending.organizerId() != null) {
+            // The ledger moves first: it is the authority, and the projection below only mirrors it.
+            journal.post("CAPTURE", "REGISTRATION", registrationId, "capture:" + registrationId,
+                    "Ticket sale captured for registration " + registrationId,
+                    List.of(
+                            Posting.debit(LedgerAccount.CASH_AT_PROVIDER, pending.organizerId(), pending.amount()),
+                            Posting.credit(LedgerAccount.ORGANIZER_PAYABLE, pending.organizerId(), pending.amount())));
             balances.increment(pending.organizerId(), pending.amount());
         }
     }
@@ -116,7 +127,7 @@ public class PaymentFinanceService {
         BigDecimal refund = transactions.successfulAmount(organizerId, "REFUND");
         BigDecimal net = total.subtract(fee).subtract(refund);
         BigDecimal pending = withdrawals.pendingAmount(organizerId);
-        BigDecimal available = balance.map(OrganizerFinanceBalance::getAvailableBalance).orElse(net.subtract(pending));
+        BigDecimal available = journal.organizerPayable(organizerId);
         return new FinanceOverviewResponse(total, fee, refund, net, available, pending);
     }
 
@@ -133,6 +144,13 @@ public class PaymentFinanceService {
         UUID id = UUID.randomUUID();
         if (balances.decrementIfSufficient(organizerId, request.getAmount()).isEmpty())
             throw new IllegalArgumentException("Insufficient balance or missing balance projection; reconciliation is required");
+        // The projection update above also takes the row lock that serialises two concurrent requests,
+        // so the ledger below posts money the projection has already reserved.
+        journal.post("WITHDRAWAL_REQUESTED", "WITHDRAWAL", id, "withdrawal:" + id,
+                "Withdrawal requested by the organizer",
+                List.of(
+                        Posting.debit(LedgerAccount.ORGANIZER_PAYABLE, organizerId, request.getAmount()),
+                        Posting.credit(LedgerAccount.PAYOUT_CLEARING, organizerId, request.getAmount())));
         withdrawals.save(id, organizerId, request.getAmount(), request.getBankAccount(), request.getBankName(), request.getAccountOwner());
         return withdrawals.findResponseById(id).orElseThrow();
     }
@@ -170,7 +188,18 @@ public class PaymentFinanceService {
             throw new IllegalStateException("Withdrawal was concurrently processed: " + withdrawalId);
         }
         if ("REJECTED".equals(status)) {
+            journal.post("WITHDRAWAL_REJECTED", "WITHDRAWAL", withdrawalId, "withdrawal-rejected:" + withdrawalId,
+                    "Withdrawal rejected; the money returns to what the organizer can withdraw",
+                    List.of(
+                            Posting.debit(LedgerAccount.PAYOUT_CLEARING, withdrawal.organizerId(), withdrawal.amount()),
+                            Posting.credit(LedgerAccount.ORGANIZER_PAYABLE, withdrawal.organizerId(), withdrawal.amount())));
             balances.restoreAvailable(withdrawal.organizerId(), withdrawal.amount());
+        } else {
+            journal.post("WITHDRAWAL_PAID", "WITHDRAWAL", withdrawalId, "withdrawal-paid:" + withdrawalId,
+                    "Withdrawal settled; the cash has left the provider account",
+                    List.of(
+                            Posting.debit(LedgerAccount.PAYOUT_CLEARING, withdrawal.organizerId(), withdrawal.amount()),
+                            Posting.credit(LedgerAccount.CASH_AT_PROVIDER, withdrawal.organizerId(), withdrawal.amount())));
         }
 
         UUID eventId = UUID.nameUUIDFromBytes(

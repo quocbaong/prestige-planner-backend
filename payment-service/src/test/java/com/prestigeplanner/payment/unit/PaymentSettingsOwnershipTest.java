@@ -9,6 +9,7 @@ import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
 import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
 import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
+import com.prestigeplanner.payment.service.JournalService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionOperations;
@@ -26,6 +27,7 @@ class PaymentSettingsOwnershipTest {
                 mock(PaymentTransactionRepository.class),
                 mock(WithdrawalRepository.class),
                 mock(OrganizerFinanceBalanceRepository.class),
+                mock(JournalService.class),
                 mock(PaymentSettingsRepository.class),
                 mock(PaymentProviderService.class),
                 mock(PaymentOutboxRepository.class),
