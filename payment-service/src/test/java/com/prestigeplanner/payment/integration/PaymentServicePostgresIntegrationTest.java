@@ -8,7 +8,10 @@ import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -49,7 +52,7 @@ class PaymentServicePostgresIntegrationTest {
     @Test
     void flywayCreatesOnlyPaymentOwnedSchemaWithoutForeignKeys() {
         assertThat(jdbc.queryForObject("select count(*) from payment_flyway_schema_history where success=true", Integer.class))
-                .isEqualTo(4);
+                .isEqualTo(5);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.table_constraints where table_schema='public' and constraint_type='FOREIGN KEY'", Integer.class))
                 .isZero();
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name in ('transactions','withdrawal_requests','organizer_finance_balances','payment_settings')", Integer.class))
@@ -58,6 +61,10 @@ class PaymentServicePostgresIntegrationTest {
                 .isEqualTo(3);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name='payment_outbox'", Integer.class))
                 .isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name in ('ledger_accounts','journal_entries','journal_lines')", Integer.class))
+                .isEqualTo(3);
+        assertThat(jdbc.queryForObject("select count(*) from ledger_accounts", Integer.class))
+                .isEqualTo(5);
     }
 
     @Test
@@ -143,5 +150,72 @@ class PaymentServicePostgresIntegrationTest {
         outbox.markPublished(eventId, stale.claimId());
         assertThat(jdbc.queryForObject("select published_at is not null from payment_outbox where event_id=?", Boolean.class, eventId))
                 .isTrue();
+    }
+
+    /**
+     * V5 runs at boot, before any fixture exists, so the opening-balance step finds nothing then. The
+     * migration file is replayed here against real rows instead of restating its SQL in Java — which is
+     * why every statement in V5 is idempotent.
+     */
+    @Test
+    void openingBalanceCarriesThePreLedgerCountersIntoTheLedger() {
+        UUID organizer = UUID.randomUUID();
+        UUID paidUpOrganizer = UUID.randomUUID();
+        jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
+                organizer, new BigDecimal("900.00"), new BigDecimal("400.00"));
+        jdbc.update("insert into withdrawal_requests(id,organizer_id,amount,bank_account,bank_name,account_owner,status) values(?,?,?,?,?,?,?)",
+                UUID.randomUUID(), organizer, new BigDecimal("300.00"), "123", "Bank", "Owner", "PENDING");
+        jdbc.update("insert into withdrawal_requests(id,organizer_id,amount,bank_account,bank_name,account_owner,status) values(?,?,?,?,?,?,?)",
+                UUID.randomUUID(), organizer, new BigDecimal("200.00"), "123", "Bank", "Owner", "COMPLETED");
+        // Nothing outstanding: revenue already paid out must not conjure an opening entry.
+        jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
+                paidUpOrganizer, new BigDecimal("500.00"), new BigDecimal("0.00"));
+
+        replayLedgerMigration();
+
+        assertThat(jdbc.queryForObject("select count(*) from journal_entries where idempotency_key=?", Integer.class, "opening:" + organizer))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from journal_entries where idempotency_key=?", Integer.class, "opening:" + paidUpOrganizer))
+                .isZero();
+        UUID entry = UUID.fromString(jdbc.queryForObject("select id::text from journal_entries where idempotency_key=?", String.class, "opening:" + organizer));
+        assertThat(jdbc.queryForObject("select coalesce(sum(credit),0)-coalesce(sum(debit),0) from journal_lines where entry_id=? and account_code='ORGANIZER_PAYABLE'", BigDecimal.class, entry))
+                .isEqualByComparingTo("400.00");
+        assertThat(jdbc.queryForObject("select coalesce(sum(credit),0)-coalesce(sum(debit),0) from journal_lines where entry_id=? and account_code='PAYOUT_CLEARING'", BigDecimal.class, entry))
+                .isEqualByComparingTo("300.00");
+        assertThat(jdbc.queryForObject("select coalesce(sum(debit),0)-coalesce(sum(credit),0) from journal_lines where entry_id=? and account_code='CASH_AT_PROVIDER'", BigDecimal.class, entry))
+                .isEqualByComparingTo("700.00");
+
+        replayLedgerMigration();
+
+        assertThat(jdbc.queryForObject("select count(*) from journal_entries where idempotency_key=?", Integer.class, "opening:" + organizer))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from journal_lines where entry_id=?", Integer.class, entry))
+                .isEqualTo(3);
+    }
+
+    /** The whole-ledger invariant: no entry may move one side without the other. */
+    @Test
+    void everyJournalEntryBalances() {
+        UUID organizer = UUID.randomUUID();
+        jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
+                organizer, new BigDecimal("150.00"), new BigDecimal("90.00"));
+        jdbc.update("insert into withdrawal_requests(id,organizer_id,amount,bank_account,bank_name,account_owner,status) values(?,?,?,?,?,?,?)",
+                UUID.randomUUID(), organizer, new BigDecimal("60.00"), "123", "Bank", "Owner", "PROCESSING");
+
+        replayLedgerMigration();
+
+        assertThat(jdbc.queryForObject("select count(*) from journal_lines", Integer.class)).isPositive();
+        assertThat(jdbc.queryForObject("select coalesce(sum(debit),0)-coalesce(sum(credit),0) from journal_lines", BigDecimal.class))
+                .isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(jdbc.queryForObject("select count(*) from (select entry_id from journal_lines "
+                + "group by entry_id having coalesce(sum(debit),0) <> coalesce(sum(credit),0)) unbalanced", Integer.class))
+                .isZero();
+    }
+
+    private void replayLedgerMigration() {
+        jdbc.execute((ConnectionCallback<Void>) connection -> {
+            ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration/V5__payment_ledger.sql"));
+            return null;
+        });
     }
 }
