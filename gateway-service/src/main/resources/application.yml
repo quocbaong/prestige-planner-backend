@@ -46,7 +46,7 @@ prestigeplanner:
       - id: marketplace-service-skeleton
         path: /api/v1/marketplace/**
         target: ${MARKETPLACE_SERVICE_URL:http://localhost:8087}
-        enabled: ${ROUTE_MARKETPLACE_SERVICE_ENABLED:false}
+        enabled: ${ROUTE_MARKETPLACE_SERVICE_ENABLED:true}
         order: 20
       - id: chat-service-skeleton
         path: /api/v1/chat/**

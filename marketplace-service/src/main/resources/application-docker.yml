@@ -2,5 +2,18 @@ spring:
   config:
     activate:
       on-profile: docker
+  datasource:
+    url: ${MARKETPLACE_DATABASE_URL:jdbc:postgresql://core-postgres:5432/marketplace_db}
+    username: ${MARKETPLACE_DB_USER:core_owner}
+    password: ${MARKETPLACE_DB_PASSWORD:123456789}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
 server:
   port: 8080
+
+management:
+  otlp:
+    tracing:
+      endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://otel-collector:4318/v1/traces}
