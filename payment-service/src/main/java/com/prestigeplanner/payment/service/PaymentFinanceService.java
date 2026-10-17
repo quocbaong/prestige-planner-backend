@@ -87,8 +87,11 @@ public class PaymentFinanceService {
                         org.springframework.http.HttpStatus.CONFLICT, "Payment authorization payload mismatch");
         });
         PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId, organizerId, amount, description);
+        // providers.authorize threw above unless this named a real gateway, so the row records the gateway
+        // that actually handled the payment. A null here would have to be invented into a name, and the only
+        // name available is the sandbox one -- a row claiming MOCK for money that moved somewhere else.
         authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
-                provider == null ? "MOCK" : provider, result.status(), result.paymentUrl(), result.message());
+                provider, result.status(), result.paymentUrl(), result.message());
         if (userId != null) {
             if (organizerId != null) {
                 balances.initializeForFirstSale(organizerId);
