@@ -57,3 +57,15 @@ prestigeplanner:
     notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
     outbox-publisher-delay-ms: ${PAYMENT_OUTBOX_PUBLISHER_DELAY_MS:1000}
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
+    # PayOS. `enabled` is what decides whether the provider exists at all: with the flag off the strategy
+    # bean is never created, so a laptop without sandbox credentials still boots and simply answers 400 to
+    # anyone who asks for PAYOS. Production must set it to true -- ProductionSecretGuard enforces that.
+    payos:
+      enabled: ${PAYOS_ENABLED:false}
+      client-id: ${PAYOS_CLIENT_ID:}
+      api-key: ${PAYOS_API_KEY:}
+      checksum-key: ${PAYOS_CHECKSUM_KEY:}
+      return-url: ${PAYOS_RETURN_URL:http://localhost:5173/payment-result?status=success}
+      cancel-url: ${PAYOS_CANCEL_URL:http://localhost:5173/payment-result?status=cancel}
+      # How old a signed webhook may be before it is refused as a replay.
+      webhook-max-age-seconds: ${PAYOS_WEBHOOK_MAX_AGE_SECONDS:300}

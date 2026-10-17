@@ -4,6 +4,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.UUID;
 
 @Component
@@ -23,6 +25,22 @@ public class MockPaymentStrategy implements PaymentProvider {
     }
 
     @Override public String providerName() { return "MOCK"; }
+
+    /**
+     * The sandbox has no shared secret, so there is nothing here to verify: any body is accepted, and the
+     * event id is derived from the body so that a webhook delivered twice still collapses into one event.
+     *
+     * <p>This is precisely why this provider must never be reachable in production — an unauthenticated
+     * caller could post a body and have money recorded as arrived. The port cannot express "I do not
+     * verify"; it can only make the limitation impossible to miss, which is what this comment is for.
+     */
+    @Override
+    public WebhookVerification verifyWebhook(String rawBody, Map<String, String> headers) {
+        String body = rawBody == null ? "" : rawBody;
+        return WebhookVerification.valid(
+                "MOCK-" + UUID.nameUUIDFromBytes(body.getBytes(StandardCharsets.UTF_8)),
+                null, null, WebhookVerification.PAID);
+    }
 
     private static String normalize(String value) {
         if (value == null || value.isBlank()) return "http://localhost:8080";
