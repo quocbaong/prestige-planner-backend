@@ -10,6 +10,8 @@ import com.prestigeplanner.order.kafka.event.RegistrationConfirmedEvent;
 import com.prestigeplanner.order.repository.RegistrationRepository;
 import com.prestigeplanner.order.validation.CanonicalTicketLines;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
@@ -32,6 +34,7 @@ public class OrderApplicationService {
     }
 
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Logger log = LoggerFactory.getLogger(OrderApplicationService.class);
 
     private final RegistrationRepository store;
     private final PaymentProvider payment;
@@ -269,31 +272,15 @@ public class OrderApplicationService {
     private List<OrderTicketItemResponse> fulfill(
             UUID id, UUID eventId, Target target, String key) {
         List<TicketSelectionRequest> lines = store.items(id);
-        FulfillmentStateResponse state = fulfillmentState(id, eventId, lines);
-        if (!state.isItemsMatch()) {
-            try {
-                repair(id, eventId, lines);
-            } catch (RuntimeException ex) {
-                throw downstreamConflict(ex, id, key);
-            }
-            state = fulfillmentState(id, eventId, lines);
-        }
-        if (!state.isItemsMatch()) throw review(id, key);
+        FulfillmentStateResponse state = repaired(id, eventId, lines, key);
         if (target == Target.ISSUED) return state.getTickets();
-        if (!state.isQrComplete()) {
-            try {
-                prepareTickets(id, registrationSnapshot(eventId).getMaxAttendees());
-            } catch (RuntimeException ex) {
-                throw downstreamConflict(ex, id, key);
-            }
-            state = fulfillmentState(id, eventId, lines);
-        }
-        if (!state.isItemsMatch() || !state.isQrComplete()) throw review(id, key);
+        state = prepared(id, eventId, lines, state, key);
         Map<String, Object> current = store.registration(id);
-        // Preparation commits inventory and QR, but tickets remain unusable until capture succeeds.
-        // On a downstream failure the durable ticket state can be completed with the same order id.
+        // Money moves only when the gateway's webhook has been verified, so a priced booking stops
+        // here: inventory and QR are committed, but the tickets stay unusable and the registration
+        // stays PENDING until completeAfterPayment runs. A free booking has nothing to wait for.
         if (!"CONFIRMED".equals(current.get("status"))) {
-            if (money(current.get("final_amount")).signum() > 0) payment.capture(id);
+            if (money(current.get("final_amount")).signum() > 0) return state.getTickets();
             activateTickets(id);
             state = fulfillmentState(id, eventId, lines);
         }
@@ -312,35 +299,100 @@ public class OrderApplicationService {
         FulfillmentStateResponse done = fulfillmentState(id, eventId, lines);
         if (!converged(done, String.valueOf(store.registration(id).get("status"))))
             throw review(id, key);
-        if (affected == 1) {
-            EventSnapshotResponse eventSnapshot = snapshot(eventId);
-            var message = new RegistrationConfirmedEvent(
-                    id,
-                    new RegistrationConfirmedEvent.Attendee(
-                            uuid(after.get("attendee_id")),
-                            Objects.toString(after.get("attendee_email"), null),
-                            Objects.toString(after.get("attendee_name"), null)),
-                    new RegistrationConfirmedEvent.Organizer(
-                            eventSnapshot == null ? null : eventSnapshot.getOrganizerId()),
-                    new RegistrationConfirmedEvent.EventSnapshot(
-                            eventId,
-                            eventSnapshot == null ? null : eventSnapshot.getTitle(),
-                            eventSnapshot == null ? null : eventSnapshot.getStartDate(),
-                            eventSnapshot == null ? null : eventSnapshot.getVenue(),
-                            eventSnapshot == null ? null : eventSnapshot.getAddress()),
-                    money(after.get("final_amount")),
-                    done.getTickets().stream()
-                            .map(RegistrationConfirmedEvent::ticket)
-                            .toList());
-            store.outbox(
-                    UUID.randomUUID(),
-                    id,
-                    "registration.confirmed",
-                    message.toPayload(),
-                    UUID.randomUUID().toString(),
-                    "prestige-planner.order.events.v1");
-        }
+        if (affected == 1) appendConfirmed(id, eventId, after, done);
         return done.getTickets();
+    }
+
+    /**
+     * The half of confirmation a gateway owns: payment-service publishes payment.succeeded once its
+     * webhook has posted the capture, and only then may the tickets become usable. Re-delivery is
+     * harmless -- a booking that is no longer PENDING is skipped, and both writes are keyed on the
+     * registration, so a retry after a crash between them lands on the same durable state.
+     */
+    @Transactional
+    public void completeAfterPayment(UUID registrationId) {
+        Map<String, Object> r = store.registration(registrationId);
+        if ("CONFIRMED".equals(r.get("status"))) return;
+        if (!"PENDING".equals(r.get("status"))) {
+            // Cancelled or refunded while the money was arriving: the capture stands, so this needs a
+            // human. Retrying the message cannot make the booking completable, so it is not thrown.
+            log.warn("payment.succeeded for registration {} left in state {}",
+                    registrationId, r.get("status"));
+            return;
+        }
+        UUID eventId = uuid(r.get("event_id"));
+        List<TicketSelectionRequest> lines = store.items(registrationId);
+        // Prepares whatever the confirm request may not have reached yet (the payment can arrive
+        // before the attendee's confirm call), then re-uses the same durable state activation.
+        prepared(registrationId, eventId, lines, repaired(registrationId, eventId, lines, null), null);
+        activateTickets(registrationId);
+        int affected = store.confirm(registrationId);
+        Map<String, Object> after = store.registration(registrationId);
+        FulfillmentStateResponse done = fulfillmentState(registrationId, eventId, lines);
+        if (!converged(done, String.valueOf(after.get("status")))) throw review(registrationId, null);
+        if (affected == 1) appendConfirmed(registrationId, eventId, after, done);
+    }
+
+    /** Re-creates missing tickets so the caller can tell whether the registration is fulfilled. */
+    private FulfillmentStateResponse repaired(
+            UUID id, UUID eventId, List<TicketSelectionRequest> lines, String key) {
+        FulfillmentStateResponse state = fulfillmentState(id, eventId, lines);
+        if (!state.isItemsMatch()) {
+            try {
+                repair(id, eventId, lines);
+            } catch (RuntimeException ex) {
+                throw downstreamConflict(ex, id, key);
+            }
+            state = fulfillmentState(id, eventId, lines);
+        }
+        if (!state.isItemsMatch()) throw review(id, key);
+        return state;
+    }
+
+    /** Inventory and QR must both exist before a ticket can be activated. */
+    private FulfillmentStateResponse prepared(
+            UUID id, UUID eventId, List<TicketSelectionRequest> lines,
+            FulfillmentStateResponse state, String key) {
+        if (!state.isQrComplete()) {
+            try {
+                prepareTickets(id, registrationSnapshot(eventId).getMaxAttendees());
+            } catch (RuntimeException ex) {
+                throw downstreamConflict(ex, id, key);
+            }
+            state = fulfillmentState(id, eventId, lines);
+        }
+        if (!state.isItemsMatch() || !state.isQrComplete()) throw review(id, key);
+        return state;
+    }
+
+    private void appendConfirmed(
+            UUID id, UUID eventId, Map<String, Object> after, FulfillmentStateResponse done) {
+        EventSnapshotResponse eventSnapshot = snapshot(eventId);
+        var message = new RegistrationConfirmedEvent(
+                id,
+                new RegistrationConfirmedEvent.Attendee(
+                        uuid(after.get("attendee_id")),
+                        Objects.toString(after.get("attendee_email"), null),
+                        Objects.toString(after.get("attendee_name"), null)),
+                new RegistrationConfirmedEvent.Organizer(
+                        eventSnapshot == null ? null : eventSnapshot.getOrganizerId()),
+                new RegistrationConfirmedEvent.EventSnapshot(
+                        eventId,
+                        eventSnapshot == null ? null : eventSnapshot.getTitle(),
+                        eventSnapshot == null ? null : eventSnapshot.getStartDate(),
+                        eventSnapshot == null ? null : eventSnapshot.getVenue(),
+                        eventSnapshot == null ? null : eventSnapshot.getAddress()),
+                money(after.get("final_amount")),
+                done.getTickets().stream()
+                        .map(RegistrationConfirmedEvent::ticket)
+                        .toList());
+        store.outbox(
+                UUID.randomUUID(),
+                id,
+                "registration.confirmed",
+                message.toPayload(),
+                UUID.randomUUID().toString(),
+                "prestige-planner.order.events.v1");
     }
 
     private static UUID uuid(Object value) {

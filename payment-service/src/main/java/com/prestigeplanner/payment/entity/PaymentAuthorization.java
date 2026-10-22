@@ -32,6 +32,8 @@ public class PaymentAuthorization {
     private String provider;
     private String status;
     @Column(name = "payment_url") private String paymentUrl;
+    /** The gateway's own id for this payment; it is the only thing its webhook can quote back. */
+    @Column(name = "provider_order_code") private String providerOrderCode;
     private String message;
     @Column(name = "created_at") private Instant createdAt;
     @Column(name = "updated_at") private Instant updatedAt;

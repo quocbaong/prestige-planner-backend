@@ -36,9 +36,4 @@ public class PaymentServiceProviderAdapter implements PaymentProvider {
         if (organizerId != null) body.put("organizerId", organizerId);
         return payment.post().uri("/api/v1/internal/payments/authorize").header("X-Service-Token", token).body(body).retrieve().body(PaymentAuthorizationResponse.class);
     }
-
-    @Override
-    public void capture(UUID registrationId) {
-        payment.post().uri("/api/v1/internal/payments/{registrationId}/capture", registrationId).header("X-Service-Token", token).retrieve().toBodilessEntity();
-    }
 }

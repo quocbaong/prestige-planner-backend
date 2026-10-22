@@ -2,6 +2,7 @@ package com.prestigeplanner.payment.unit;
 
 import com.prestigeplanner.payment.provider.MockPaymentStrategy;
 import com.prestigeplanner.payment.provider.PaymentProvider;
+import com.prestigeplanner.payment.provider.WebhookVerification;
 import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.util.Map;
@@ -42,5 +43,29 @@ class MockPaymentStrategyTest extends PaymentProviderContractTest {
         assertThat(mock.verifyWebhook(body, Map.of()).providerEventId())
                 .isEqualTo(mock.verifyWebhook(body, Map.of()).providerEventId())
                 .isNotEqualTo(mock.verifyWebhook("{\"orderCode\":999}", Map.of()).providerEventId());
+    }
+
+    /**
+     * The delivery has to name the payment it settles. Without the order code the service cannot find the
+     * authorisation, so a sandbox webhook that omitted it could never complete a booking -- it would only
+     * leave a receipt behind.
+     */
+    @Test
+    void theWebhookNamesThePaymentItSettles() {
+        WebhookVerification verdict = mock.verifyWebhook("{\"orderCode\":\"MOCK-ab12cd34\",\"amount\":5000.00}", Map.of());
+
+        assertThat(verdict.valid()).isTrue();
+        assertThat(verdict.orderCode()).isEqualTo("MOCK-ab12cd34");
+        assertThat(verdict.amount()).isEqualByComparingTo("5000.00");
+        assertThat(verdict.status()).isEqualTo(WebhookVerification.PAID);
+    }
+
+    @Test
+    void aBodyThatNamesNoPaymentIsRefusedRatherThanAcceptedBlindly() {
+        WebhookVerification verdict = mock.verifyWebhook("{\"amount\":5000.00}", Map.of());
+
+        assertThat(verdict.valid()).isFalse();
+        assertThat(verdict.orderCode()).isNull();
+        assertThat(verdict.failureReason()).contains("orderCode");
     }
 }

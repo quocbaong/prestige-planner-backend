@@ -26,7 +26,15 @@ public class PaymentSecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers("/api/v1/internal/**").permitAll()
+                        // The gateway holds no JWT; it proves itself with a signature over the body, which
+                        // is checked (and can only be checked) by the provider adapter itself.
+                        .requestMatchers(HttpMethod.POST, "/api/v1/payments/webhooks/*").permitAll()
+                        // The sandbox page is opened in a browser with no JWT, and its "Pay" button is a
+                        // plain form post, so it has to reach the page and the handler unauthenticated.
+                        // Only the fake gateway lives here; it can settle nothing the payment service did
+                        // not already authorise, because it reads the row that authorisation wrote.
                         .requestMatchers(HttpMethod.GET, "/api/v1/test/payment-mock-ui").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/test/payment-mock-ui").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN")
                         .requestMatchers("/api/v1/organizer/**").hasRole("ORGANIZER")
                         .anyRequest().authenticated())
