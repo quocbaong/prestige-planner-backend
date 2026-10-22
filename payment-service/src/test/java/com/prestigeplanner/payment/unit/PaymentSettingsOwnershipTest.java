@@ -33,7 +33,8 @@ class PaymentSettingsOwnershipTest {
                 mock(PaymentOutboxRepository.class),
                 mock(UserDirectoryClient.class),
                 mock(TransactionOperations.class),
-                new ObjectMapper());
+                new ObjectMapper(),
+                mock(com.prestigeplanner.payment.service.EscrowService.class));
 
         assertThatThrownBy(() -> service.updatePaymentSettings(Map.of("security.sessionTimeout", "30")))
                 .isInstanceOf(IllegalArgumentException.class)

@@ -48,16 +48,28 @@ public class JournalService {
     @Transactional
     public boolean post(String entryType, String referenceType, UUID referenceId, String idempotencyKey,
                         String memo, List<Posting> postings) {
+        return postEntry(entryType, referenceType, referenceId, idempotencyKey, memo, postings) != null;
+    }
+
+    /**
+     * The same posting, returning the id of the entry it wrote. The escrow audit row has to name the
+     * entry that moved the money, and the id is generated here, so a caller cannot recover it afterwards.
+     *
+     * @return the entry id, or null when {@code idempotencyKey} was already used and nothing was written
+     */
+    @Transactional
+    public UUID postEntry(String entryType, String referenceType, UUID referenceId, String idempotencyKey,
+                          String memo, List<Posting> postings) {
         requireBalanced(postings);
         UUID entryId = UUID.randomUUID();
         if (ledger.insertEntry(entryId, entryType, referenceType, referenceId, idempotencyKey, memo) == 0) {
-            return false;
+            return null;
         }
         for (Posting posting : postings) {
             ledger.insertLine(UUID.randomUUID(), entryId, posting.account().name(), posting.organizerId(),
                     posting.debit(), posting.credit());
         }
-        return true;
+        return entryId;
     }
 
     /**

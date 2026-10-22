@@ -2,6 +2,7 @@ package com.prestigeplanner.payment.integration;
 
 import com.prestigeplanner.payment.PaymentServiceApplication;
 import com.prestigeplanner.payment.dto.request.CreateWithdrawalRequest;
+import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import com.prestigeplanner.payment.outbox.PaymentOutboxClaimService;
 import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
@@ -17,12 +18,14 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(classes = PaymentServiceApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE,
@@ -46,13 +49,14 @@ class PaymentServicePostgresIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired PaymentFinanceService finance;
+    @Autowired EscrowService escrow;
     @Autowired PaymentOutboxRepository outbox;
     @Autowired PaymentOutboxClaimService outboxClaims;
 
     @Test
     void flywayCreatesOnlyPaymentOwnedSchemaWithoutForeignKeys() {
         assertThat(jdbc.queryForObject("select count(*) from payment_flyway_schema_history where success=true", Integer.class))
-                .isEqualTo(6);
+                .isEqualTo(7);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.table_constraints where table_schema='public' and constraint_type='FOREIGN KEY'", Integer.class))
                 .isZero();
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name in ('transactions','withdrawal_requests','organizer_finance_balances','payment_settings')", Integer.class))
@@ -70,6 +74,13 @@ class PaymentServicePostgresIntegrationTest {
                 .isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_name='payment_authorizations' and column_name='provider_order_code'", Integer.class))
                 .isEqualTo(1);
+        // V7: the escrow hold and the audit trail of every move it made.
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name in ('escrow_holds','escrow_transitions')", Integer.class))
+                .isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_name='escrow_holds' and column_name in ('registration_id','organizer_id','amount','fee_amount','net_amount','status','held_at','released_at','updated_at')", Integer.class))
+                .isEqualTo(9);
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_name='escrow_transitions' and column_name in ('hold_id','from_status','to_status','actor_id','reason','journal_entry_id','occurred_at')", Integer.class))
+                .isEqualTo(7);
     }
 
     @Test
@@ -93,21 +104,123 @@ class PaymentServicePostgresIntegrationTest {
                 .isEqualTo("SUCCESS");
         assertThat(jdbc.queryForObject("select total_revenue from organizer_finance_balances where organizer_id=?", BigDecimal.class, organizer))
                 .isEqualByComparingTo("6250.00");
+        // Chặng 5: the sale credits the escrow liability, not the organizer's payable. The revenue shows
+        // up, but nothing new can be withdrawn until an admin releases the hold.
         assertThat(netDebit(organizer, "CASH_AT_PROVIDER")).isEqualByComparingTo("6250.00");
-        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("6250.00");
+        assertThat(netCredit(organizer, "ESCROW_LIABILITY")).isEqualByComparingTo("1250.00");
+        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("5000.00");
+        assertThat(finance.overview(organizer).getAvailableBalance()).isEqualByComparingTo("5000.00");
+        UUID hold = holdId(registration);
+        assertThat(jdbc.queryForObject("select status from escrow_holds where id=?", String.class, hold)).isEqualTo("HELD");
+        assertThat(jdbc.queryForObject("select amount from escrow_holds where id=?", BigDecimal.class, hold))
+                .isEqualByComparingTo("1250.00");
+
+        var release = escrow.release(hold, UUID.randomUUID(), "Event delivered; no disputes");
+        assertThat(release.status()).isEqualTo("RELEASED");
+        assertThat(release.fee()).isEqualByComparingTo("187.50");
+        assertThat(release.net()).isEqualByComparingTo("1062.50");
+        // The release debits exactly the hold, so the escrow liability is discharged to zero.
+        assertThat(jdbc.queryForObject("select coalesce(sum(debit),0) from journal_lines where entry_id=("
+                + "select journal_entry_id from escrow_transitions where hold_id=? and to_status='RELEASED') "
+                + "and account_code='ESCROW_LIABILITY'", BigDecimal.class, hold)).isEqualByComparingTo("1250.00");
+        assertThat(netCredit(organizer, "ESCROW_LIABILITY")).isEqualByComparingTo("0.00");
+        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("6062.50");
 
         var withdrawal = finance.createWithdrawal(organizer, CreateWithdrawalRequest.builder()
                 .amount(new BigDecimal("1000.00")).bankName("Bank").bankAccount("123").accountOwner("Owner").build());
         assertThat(withdrawal.getStatus()).isEqualTo("PENDING");
         assertThat(jdbc.queryForObject("select available_balance from organizer_finance_balances where organizer_id=?", BigDecimal.class, organizer))
-                .isEqualByComparingTo("5250.00");
-        // The gate of chặng 2: the number the screen shows is the number the ledger holds, and the
-        // projection still agrees with both. CASH_AT_PROVIDER stays whole because a request only moves
-        // the money between two of the organizer's own accounts; it leaves the provider on settlement.
-        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("5250.00");
+                .isEqualByComparingTo("5062.50");
+        // The gate of chặng 2 still holds after the release: the number the screen shows is the number
+        // the ledger holds, and the projection agrees with both. CASH_AT_PROVIDER stays whole because a
+        // request only moves the money between two of the organizer's own accounts.
+        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("5062.50");
         assertThat(netCredit(organizer, "PAYOUT_CLEARING")).isEqualByComparingTo("1000.00");
         assertThat(netDebit(organizer, "CASH_AT_PROVIDER")).isEqualByComparingTo("6250.00");
-        assertThat(finance.overview(organizer).getAvailableBalance()).isEqualByComparingTo("5250.00");
+        assertThat(finance.overview(organizer).getAvailableBalance()).isEqualByComparingTo("5062.50");
+    }
+
+    /**
+     * The gate "chuyển trạng thái sai (RELEASED → HELD) bị từ chối": only edges that have a money rule
+     * exist, and a release leaves an audit row naming the admin, the reason and the journal entry.
+     */
+    @Test
+    void anEscrowHoldMovesOnlyAlongTheEdgesThatHaveMoneyRules() {
+        UUID organizer = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        UUID registration = UUID.randomUUID();
+        jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
+                organizer, new BigDecimal("0.00"), new BigDecimal("0.00"));
+        finance.authorize(registration, UUID.randomUUID(), UUID.randomUUID(), organizer,
+                new BigDecimal("500.00"), "Ticket", "MOCK");
+        finance.capture(registration);
+        UUID hold = holdId(registration);
+
+        assertThatThrownBy(() -> escrow.transition(hold, "REFUNDED", admin, "refund"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+
+        assertThat(escrow.release(hold, admin, "delivered").status()).isEqualTo("RELEASED");
+
+        assertThatThrownBy(() -> escrow.release(hold, admin, "again"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        assertThatThrownBy(() -> escrow.transition(hold, "HELD", admin, "back"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).as(e.getMessage()).isEqualTo(409));
+
+        // The rejected moves changed no money: the hold was released exactly once.
+        assertThat(jdbc.queryForObject("select coalesce(sum(debit),0) from journal_lines where entry_id=("
+                + "select journal_entry_id from escrow_transitions where hold_id=? and to_status='RELEASED') "
+                + "and account_code='ESCROW_LIABILITY'", BigDecimal.class, hold)).isEqualByComparingTo("500.00");
+        assertThat(netCredit(organizer, "ESCROW_LIABILITY")).isEqualByComparingTo("0.00");
+        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("425.00");
+        assertThat(jdbc.queryForObject("select count(*) from escrow_transitions where hold_id=?", Integer.class, hold))
+                .isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from escrow_transitions t "
+                + "join journal_entries e on e.id=t.journal_entry_id "
+                + "where t.hold_id=? and t.to_status='RELEASED' and t.actor_id=? and t.reason='delivered' and e.reference_id=?",
+                Integer.class, hold, admin, hold)).isEqualTo(1);
+        // "Release post bút toán cân bằng": the release entry balances like every other entry.
+        assertThat(jdbc.queryForObject("select coalesce(sum(l.debit),0)-coalesce(sum(l.credit),0) from journal_lines l "
+                + "join escrow_transitions t on t.journal_entry_id=l.entry_id where t.hold_id=?", BigDecimal.class, hold))
+                .isEqualByComparingTo(BigDecimal.ZERO);
+    }
+
+    /** The gate: revenue is visible, but held money is not on the balance the withdrawal screen reads. */
+    @Test
+    void heldMoneyIsRevenueButIsNotWithdrawableUntilReleased() {
+        UUID organizer = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        UUID registration = UUID.randomUUID();
+        jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
+                organizer, new BigDecimal("0.00"), new BigDecimal("0.00"));
+        finance.authorize(registration, UUID.randomUUID(), UUID.randomUUID(), organizer,
+                new BigDecimal("800.00"), "Ticket", "MOCK");
+        finance.capture(registration);
+
+        assertThat(finance.overview(organizer).getTotalRevenue()).isEqualByComparingTo("800.00");
+        assertThat(finance.overview(organizer).getAvailableBalance()).isEqualByComparingTo("0.00");
+        assertThatThrownBy(() -> finance.createWithdrawal(organizer, CreateWithdrawalRequest.builder()
+                .amount(new BigDecimal("800.00")).bankName("Bank").bankAccount("123").accountOwner("Owner").build()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Insufficient balance");
+
+        UUID hold = holdId(registration);
+        // A release is only explainable later if it recorded who asked and why.
+        assertThatThrownBy(() -> escrow.release(hold, null, "no admin"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> escrow.release(hold, admin, "  "))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(jdbc.queryForObject("select status from escrow_holds where id=?", String.class, hold)).isEqualTo("HELD");
+
+        var release = escrow.release(hold, admin, "Event delivered");
+        assertThat(release.fee()).isEqualByComparingTo("120.00");
+        assertThat(release.net()).isEqualByComparingTo("680.00");
+        assertThat(finance.overview(organizer).getAvailableBalance()).isEqualByComparingTo("680.00");
+        assertThat(finance.createWithdrawal(organizer, CreateWithdrawalRequest.builder()
+                .amount(new BigDecimal("680.00")).bankName("Bank").bankAccount("123").accountOwner("Owner").build())
+                .getStatus()).isEqualTo("PENDING");
     }
 
     @Test
@@ -228,6 +341,11 @@ class PaymentServicePostgresIntegrationTest {
         assertThat(jdbc.queryForObject("select count(*) from (select entry_id from journal_lines "
                 + "group by entry_id having coalesce(sum(debit),0) <> coalesce(sum(credit),0)) unbalanced", Integer.class))
                 .isZero();
+    }
+
+    private UUID holdId(UUID registration) {
+        return UUID.fromString(jdbc.queryForObject(
+                "select id::text from escrow_holds where registration_id=?", String.class, registration));
     }
 
     private void replayLedgerMigration() {

@@ -11,6 +11,7 @@ import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
 import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
+import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.JournalService;
 import com.prestigeplanner.payment.service.JournalService.Posting;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
@@ -44,10 +45,11 @@ class WithdrawalProcessedOutboxTest {
     private final PaymentProviderService providers = mock(PaymentProviderService.class);
     private final PaymentOutboxRepository outbox = mock(PaymentOutboxRepository.class);
     private final UserDirectoryClient users = mock(UserDirectoryClient.class);
+    private final EscrowService escrow = mock(EscrowService.class);
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     private final PaymentFinanceService service = new PaymentFinanceService(
             authorizations, transactions, withdrawals, balances, journal, settings, providers,
-            outbox, users, new TransactionTemplate(transactionManager), new ObjectMapper());
+            outbox, users, new TransactionTemplate(transactionManager), new ObjectMapper(), escrow);
 
     @BeforeEach
     void runTheTransactionalSeamInline() {

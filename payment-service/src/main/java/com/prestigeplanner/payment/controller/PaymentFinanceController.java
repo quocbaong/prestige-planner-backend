@@ -9,6 +9,7 @@ import com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse;
 import com.prestigeplanner.payment.dto.response.TransactionResponse;
 import com.prestigeplanner.payment.dto.response.WithdrawalResponse;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
+import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentReportService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -35,9 +36,11 @@ import java.util.UUID;
 public class PaymentFinanceController {
     private final PaymentFinanceService service;
     private final PaymentReportService reports;
-    public PaymentFinanceController(PaymentFinanceService service, PaymentReportService reports) {
+    private final EscrowService escrow;
+    public PaymentFinanceController(PaymentFinanceService service, PaymentReportService reports, EscrowService escrow) {
         this.service = service;
         this.reports = reports;
+        this.escrow = escrow;
     }
 
     @PostMapping("/internal/payments/authorize")
@@ -87,6 +90,18 @@ public class PaymentFinanceController {
                                                 @Valid @RequestBody ProcessWithdrawalRequest body) {
         return service.processWithdrawal(withdrawalId, PaymentIdentity.user(auth, request),
                 body.getStatus(), body.getAdminNote());
+    }
+
+    /**
+     * The one action that turns escrowed money into a withdrawable balance. The reason is part of the
+     * request because the transition is only explainable later if it was recorded now.
+     */
+    @PostMapping("/admin/finance/escrow/{holdId}/release")
+    public EscrowService.EscrowRelease releaseEscrow(@PathVariable UUID holdId, Authentication auth,
+                                                     HttpServletRequest request,
+                                                     @RequestBody(required = false) Map<String, String> body) {
+        return escrow.release(holdId, PaymentIdentity.user(auth, request),
+                body == null ? null : body.get("reason"));
     }
     @GetMapping("/admin/finance/export")
     public ResponseEntity<byte[]> adminFinanceExport() {

@@ -4,6 +4,7 @@ import com.prestigeplanner.payment.config.PaymentSecurityConfig;
 import com.prestigeplanner.payment.config.PaymentServiceTokenFilter;
 import com.prestigeplanner.payment.controller.PaymentFinanceController;
 import com.prestigeplanner.payment.dto.response.FinanceOverviewResponse;
+import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import com.prestigeplanner.payment.service.PaymentReportService;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,7 @@ class PaymentAuthorizationContractTest {
     @Autowired MockMvc mvc;
     @MockBean PaymentFinanceService finance;
     @MockBean PaymentReportService reports;
+    @MockBean EscrowService escrow;
     @MockBean JwtDecoder jwtDecoder;
 
     @Test

@@ -52,6 +52,23 @@ public interface OrganizerFinanceBalanceRepository extends JpaRepository<Organiz
         }
     }
 
+    /**
+     * Revenue that has been taken but is still escrowed: the all-time counter moves, the withdrawable
+     * balance does not. This is the whole point of the hold -- the organizer can see the sale and cannot
+     * spend it until an admin releases it.
+     */
+    @Modifying
+    @Transactional
+    @Query(value = "UPDATE organizer_finance_balances SET total_revenue=total_revenue+:amount,calculated_at=now() "
+            + "WHERE organizer_id=:organizerId", nativeQuery = true)
+    int recordRevenueRow(@Param("organizerId") UUID organizerId, @Param("amount") BigDecimal amount);
+
+    default void recordRevenue(UUID organizerId, BigDecimal amount) {
+        if (recordRevenueRow(organizerId, amount) != 1) {
+            throw new IllegalStateException("Balance projection missing for organizer " + organizerId);
+        }
+    }
+
     @Modifying
     @Transactional
     @Query(value = "UPDATE organizer_finance_balances SET available_balance=available_balance-:amount,calculated_at=now() "

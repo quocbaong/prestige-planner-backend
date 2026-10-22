@@ -50,6 +50,7 @@ public class PaymentFinanceService {
     private final UserDirectoryClient users;
     private final TransactionOperations tx;
     private final ObjectMapper json;
+    private final EscrowService escrow;
 
     public PaymentFinanceService(PaymentAuthorizationRepository authorizations,
                                  PaymentTransactionRepository transactions,
@@ -61,7 +62,8 @@ public class PaymentFinanceService {
                                   PaymentOutboxRepository outbox,
                                   UserDirectoryClient users,
                                   TransactionOperations tx,
-                                  ObjectMapper json) {
+                                  ObjectMapper json,
+                                  EscrowService escrow) {
         this.authorizations = authorizations;
         this.transactions = transactions;
         this.withdrawals = withdrawals;
@@ -73,6 +75,7 @@ public class PaymentFinanceService {
         this.users = users;
         this.tx = tx;
         this.json = json;
+        this.escrow = escrow;
     }
 
     @Transactional
@@ -113,12 +116,17 @@ public class PaymentFinanceService {
                     org.springframework.http.HttpStatus.CONFLICT, "Payment has not been authorized");
         if (transactions.capture(registrationId) == 1 && pending != null && pending.organizerId() != null) {
             // The ledger moves first: it is the authority, and the projection below only mirrors it.
-            journal.post("CAPTURE", "REGISTRATION", registrationId, "capture:" + registrationId,
+            // The credit is the escrow liability, not the payable: the money has arrived but it is not the
+            // organizer's yet, and only an admin release can turn a hold into a withdrawable balance.
+            UUID entry = journal.postEntry("CAPTURE", "REGISTRATION", registrationId, "capture:" + registrationId,
                     "Ticket sale captured for registration " + registrationId,
                     List.of(
                             Posting.debit(LedgerAccount.CASH_AT_PROVIDER, pending.organizerId(), pending.amount()),
-                            Posting.credit(LedgerAccount.ORGANIZER_PAYABLE, pending.organizerId(), pending.amount())));
-            balances.increment(pending.organizerId(), pending.amount());
+                            Posting.credit(LedgerAccount.ESCROW_LIABILITY, pending.organizerId(), pending.amount())));
+            escrow.hold(registrationId, pending.organizerId(), pending.amount(), entry);
+            // total_revenue counts what the platform has taken in; available_balance stays where it was
+            // until the release moves the money, which is exactly what the hold is for.
+            balances.recordRevenue(pending.organizerId(), pending.amount());
         }
     }
 

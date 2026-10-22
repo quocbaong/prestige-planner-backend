@@ -1,0 +1,150 @@
+package com.prestigeplanner.payment.service;
+
+import com.prestigeplanner.payment.entity.EscrowHold;
+import com.prestigeplanner.payment.entity.LedgerAccount;
+import com.prestigeplanner.payment.repository.EscrowHoldRepository;
+import com.prestigeplanner.payment.repository.OrganizerFinanceBalanceRepository;
+import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
+import com.prestigeplanner.payment.service.JournalService.Posting;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * The escrow state machine. Money that a verified payment brought in is not the organizer's yet: it sits
+ * on {@code ESCROW_LIABILITY} until an admin releases it, and only the release splits it into the platform
+ * fee and what the organizer may withdraw.
+ *
+ * <p>Only the edges whose money rule is implemented here are accepted. A freeze or a refund has a posting
+ * of its own and will arrive with it; recording the status without the posting would be a promise the
+ * books do not keep.
+ *
+ * <p>Every transition writes one audit row carrying the actor, the reason and the journal entry that
+ * moved the money, which is the only thing that makes a release explainable months later.
+ */
+@Service
+@ConditionalOnProperty(name = "prestigeplanner.payment.persistence-enabled", havingValue = "true")
+public class EscrowService {
+    private static final Logger log = LoggerFactory.getLogger(EscrowService.class);
+
+    private static final Map<String, Set<String>> ALLOWED = Map.of(
+            "PENDING", Set.of("HELD"),
+            "HELD", Set.of("RELEASED"));
+
+    private final EscrowHoldRepository holds;
+    private final JournalService journal;
+    private final OrganizerFinanceBalanceRepository balances;
+    private final PaymentSettingsRepository settings;
+
+    public EscrowService(EscrowHoldRepository holds, JournalService journal,
+                         OrganizerFinanceBalanceRepository balances, PaymentSettingsRepository settings) {
+        this.holds = holds;
+        this.journal = journal;
+        this.balances = balances;
+        this.settings = settings;
+    }
+
+    /** What a release did, so the admin screen can show the split instead of having to re-read the ledger. */
+    public record EscrowRelease(UUID holdId, UUID registrationId, String status, BigDecimal amount,
+                                BigDecimal fee, BigDecimal net) { }
+
+    /**
+     * Called from capture, inside capture's transaction: the payment is verified, so the money is held.
+     * A replayed capture finds the hold already there and writes no second transition.
+     *
+     * @return the hold id, new or pre-existing
+     */
+    @Transactional
+    public UUID hold(UUID registrationId, UUID organizerId, BigDecimal amount, UUID journalEntryId) {
+        UUID id = UUID.randomUUID();
+        if (holds.insertIfNew(id, registrationId, organizerId, amount) == 0) {
+            return holds.findByRegistrationId(registrationId).map(EscrowHold::getId).orElse(id);
+        }
+        holds.insertTransition(UUID.randomUUID(), id, "PENDING", "HELD", null,
+                "Payment verified; funds held in escrow", journalEntryId);
+        return id;
+    }
+
+    @Transactional
+    public EscrowRelease release(UUID holdId, UUID actorId, String reason) {
+        return transition(holdId, "RELEASED", actorId, reason);
+    }
+
+    /**
+     * @throws ResponseStatusException 409 when the edge is not allowed or the hold was already released,
+     *                                  404 when the hold does not exist
+     */
+    @Transactional
+    public EscrowRelease transition(UUID holdId, String requested, UUID actorId, String reason) {
+        if (actorId == null) throw new IllegalArgumentException("An escrow transition needs the admin who made it");
+        if (reason == null || reason.isBlank()) throw new IllegalArgumentException("An escrow transition needs a reason");
+        EscrowHold hold = holds.findById(holdId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Escrow hold not found: " + holdId));
+        String to = requested == null ? "" : requested.trim().toUpperCase(Locale.ROOT);
+        if (!ALLOWED.getOrDefault(hold.getStatus(), Set.of()).contains(to)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Escrow hold " + holdId + " cannot move from " + hold.getStatus() + " to " + to);
+        }
+
+        BigDecimal amount = hold.getAmount();
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalStateException("Escrow hold " + holdId + " carries no money to release");
+        }
+        BigDecimal fee = fee(amount);
+        BigDecimal net = amount.subtract(fee);
+        // The debit is the whole hold and the credits are carved out of it, so the entry balances by
+        // construction instead of by hoping the fee and the remainder add up.
+        List<Posting> postings = new ArrayList<>();
+        postings.add(Posting.debit(LedgerAccount.ESCROW_LIABILITY, hold.getOrganizerId(), amount));
+        if (fee.signum() > 0) postings.add(Posting.credit(LedgerAccount.PLATFORM_FEE_REVENUE, null, fee));
+        if (net.signum() > 0) postings.add(Posting.credit(LedgerAccount.ORGANIZER_PAYABLE, hold.getOrganizerId(), net));
+
+        UUID entry = journal.postEntry("ESCROW_RELEASE", "ESCROW_HOLD", holdId, "escrow-release:" + holdId,
+                "Escrow released for registration " + hold.getRegistrationId() + ": " + reason, postings);
+        if (entry == null) {
+            // The idempotency key was already used, so the money has moved before and only the status can
+            // be behind. Answering 409 is the truth: this call did not release anything.
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Escrow hold " + holdId + " was already released");
+        }
+        if (holds.markReleased(holdId, fee, net) != 1) {
+            // The ledger has posted but the row would not move: refuse rather than leave the two apart.
+            throw new IllegalStateException("Escrow hold " + holdId + " changed while it was being released");
+        }
+        balances.restoreAvailable(hold.getOrganizerId(), net);
+        holds.insertTransition(UUID.randomUUID(), holdId, hold.getStatus(), to, actorId, reason, entry);
+        return new EscrowRelease(holdId, hold.getRegistrationId(), to, amount, fee, net);
+    }
+
+    /**
+     * The platform's cut, read from the one setting that owns it. A rate that cannot be parsed releases
+     * without a fee rather than refusing money the organizer has already earned -- and says so in the log,
+     * because a silent zero here would hide a mistyped setting forever.
+     */
+    private BigDecimal fee(BigDecimal amount) {
+        String configured = settings.findPaymentOwned().get("finance.commissionRate");
+        if (configured == null || configured.isBlank()) return BigDecimal.ZERO.setScale(2);
+        BigDecimal rate;
+        try {
+            rate = new BigDecimal(configured.trim());
+        } catch (NumberFormatException notANumber) {
+            log.warn("finance.commissionRate is not a number ({}); releasing without a platform fee", configured);
+            return BigDecimal.ZERO.setScale(2);
+        }
+        BigDecimal fee = amount.multiply(rate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        // A rate above 100 would otherwise ask the organizer to hand back money they never received.
+        return fee.compareTo(amount) > 0 ? amount : fee;
+    }
+}
