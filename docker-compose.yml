@@ -155,6 +155,7 @@ services:
       ROUTE_ORDER_REPORT_ENABLED: ${ROUTE_ORDER_REPORT_ENABLED:-true}
       ROUTE_PAYMENT_MOCK_ENABLED: ${ROUTE_PAYMENT_MOCK_ENABLED:-true}
       ROUTE_PAYMENT_FINANCE_ENABLED: ${ROUTE_PAYMENT_FINANCE_ENABLED:-true}
+      ROUTE_PAYMENT_WEBHOOK_ENABLED: ${ROUTE_PAYMENT_WEBHOOK_ENABLED:-true}
       ROUTE_NOTIFICATION_SERVICE_ENABLED: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:-true}
       MARKETPLACE_SERVICE_URL: http://marketplace-service:8080
       CHAT_SERVICE_URL: http://chat-service:8080
@@ -284,6 +285,8 @@ services:
       PAYMENT_MOCK_PUBLIC_URL: ${PAYMENT_MOCK_PUBLIC_URL:-http://localhost:8080}
       PAYMENT_SERVICE_URL: http://payment-service:8080
       PAYMENT_PROVIDER_REMOTE: "true"
+      # The provider order-service asks payment-service to use. PAYOS needs the keys in payment-service.
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-MOCK}
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
       PAYMENT_EVENTS_TOPIC: ${PAYMENT_EVENTS_TOPIC:-prestige-planner.payment.events.v1}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092

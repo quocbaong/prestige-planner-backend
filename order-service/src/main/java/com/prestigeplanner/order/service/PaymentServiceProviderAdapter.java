@@ -15,10 +15,14 @@ import java.util.UUID;
 public class PaymentServiceProviderAdapter implements PaymentProvider {
     private final RestClient payment;
     private final String token;
+    private final String provider;
 
     public PaymentServiceProviderAdapter(Environment env) {
         this.payment = RestClient.builder().baseUrl(env.getProperty("prestigeplanner.order.payment-service-url", "http://localhost:8086")).build();
         this.token = env.getProperty("prestigeplanner.order.payment-service-token", "local-payment-token");
+        // The gateway is a deployment decision, not a code constant: hardcoding MOCK here meant a stack with
+        // real PayOS credentials still created sandbox links, so the end-to-end flow could never be proven.
+        this.provider = env.getProperty("prestigeplanner.order.payment-provider", "MOCK");
     }
 
     @Override
@@ -30,7 +34,7 @@ public class PaymentServiceProviderAdapter implements PaymentProvider {
     public PaymentAuthorizationResponse authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId, BigDecimal amount, String description) {
         Map<String, Object> body = new java.util.HashMap<>();
         body.put("registrationId", registrationId); body.put("amount", amount);
-        body.put("description", description == null ? "Ticket purchase" : description); body.put("provider", "MOCK");
+        body.put("description", description == null ? "Ticket purchase" : description); body.put("provider", provider);
         if (userId != null) body.put("userId", userId);
         if (eventId != null) body.put("eventId", eventId);
         if (organizerId != null) body.put("organizerId", organizerId);

@@ -54,6 +54,16 @@ class GatewayAuthenticationBoundaryTest {
         assertThat(forwarded).isTrue();
         assertThat(exchange.getResponse().getStatusCode()).isNull();
     }
+
+    /** Chặng 6: the gateway verifies no signature of its own, so a webhook must reach payment-service unauthorised. */
+    @Test void paymentWebhookWithoutTokenIsForwarded() {
+        JwtVerificationGlobalFilter filter=new JwtVerificationGlobalFilter(new GatewayRouteProperties());
+        ServerWebExchange exchange=MockServerWebExchange.from(MockServerHttpRequest.post("/api/v1/payments/webhooks/PAYOS").build());
+        AtomicBoolean forwarded=new AtomicBoolean();
+        filter.filter(exchange,next->{forwarded.set(true);return Mono.empty();}).block();
+        assertThat(forwarded).isTrue();
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+    }
     @Test void adminSettingRouteWithoutTokenIs401AndNotForwarded() {
         JwtVerificationGlobalFilter filter=new JwtVerificationGlobalFilter(new GatewayRouteProperties());
         ServerWebExchange exchange=MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/admin/settings/security").build());

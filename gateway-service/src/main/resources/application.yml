@@ -248,6 +248,11 @@ prestigeplanner:
         target: ${EVENT_SERVICE_URL:http://localhost:8083}
         enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
         order: 10
+      - id: payment-service-webhooks
+        path: /api/v1/payments/webhooks/**
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_WEBHOOK_ENABLED:false}
+        order: 5
       - id: payment-service-organizer-finance
         path: /api/v1/organizer/finance/**
         target: ${PAYMENT_SERVICE_URL:http://localhost:8086}

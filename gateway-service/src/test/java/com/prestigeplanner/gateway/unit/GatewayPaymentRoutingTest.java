@@ -27,5 +27,19 @@ class GatewayPaymentRoutingTest {
                 "PAYMENT_SERVICE_URL: http://payment-service:8080",
                 "ROUTE_PAYMENT_MOCK_ENABLED: ${ROUTE_PAYMENT_MOCK_ENABLED:-true}");
     }
+
+    /** Chặng 6: PayOS calls the webhook on the gateway, so the path needs its own gated route. */
+    @Test
+    void paymentWebhookRouteIsGatedAndEnabledOnTheLocalStack() throws Exception {
+        String yaml = Files.readString(Path.of("src/main/resources/application.yml"));
+        assertThat(yaml).contains(
+                "id: payment-service-webhooks",
+                "path: /api/v1/payments/webhooks/**",
+                "target: ${PAYMENT_SERVICE_URL:http://localhost:8086}",
+                "enabled: ${ROUTE_PAYMENT_WEBHOOK_ENABLED:false}");
+
+        String compose = Files.readString(Path.of("../docker-compose.yml"));
+        assertThat(compose).contains("ROUTE_PAYMENT_WEBHOOK_ENABLED: ${ROUTE_PAYMENT_WEBHOOK_ENABLED:-true}");
+    }
 }
 
