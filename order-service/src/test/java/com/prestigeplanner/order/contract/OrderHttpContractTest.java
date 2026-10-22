@@ -105,7 +105,7 @@ class OrderHttpContractTest {
                         null,
                         now,
                         List.of(item),
-                        "http://localhost:8080/api/v1/test/payment-mock-ui?regId="
+                        "https://pay.payos.vn/web/"
                                 + registrationId,
                         "launch-event");
         mvc =
@@ -161,7 +161,7 @@ class OrderHttpContractTest {
                 .andExpect(
                         jsonPath("$.paymentUrl")
                                 .value(
-                                        "http://localhost:8080/api/v1/test/payment-mock-ui?regId="
+                                        "https://pay.payos.vn/web/"
                                                 + registrationId));
 
         mvc.perform(

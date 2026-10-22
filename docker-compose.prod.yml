@@ -93,13 +93,16 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env}
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:?Set PAYMENT_SERVICE_TOKEN in .env}
-      # Mandatory here, not optional: the prod profile runs ProductionSecretGuard, which refuses to start
-      # without all four. A production deployment with no real gateway would otherwise take money through
-      # the sandbox provider.
-      PAYOS_ENABLED: ${PAYOS_ENABLED:?Set PAYOS_ENABLED in .env}
+      # Mandatory here, not optional: PayOS is the only gateway and the prod profile runs
+      # ProductionSecretGuard, which refuses to start without these.
       PAYOS_CLIENT_ID: ${PAYOS_CLIENT_ID:?Set PAYOS_CLIENT_ID in .env}
       PAYOS_API_KEY: ${PAYOS_API_KEY:?Set PAYOS_API_KEY in .env}
       PAYOS_CHECKSUM_KEY: ${PAYOS_CHECKSUM_KEY:?Set PAYOS_CHECKSUM_KEY in .env}
+      # The public HTTPS endpoint PayOS calls, and the two browser redirects. All three must be the
+      # deployed domains: the localhost defaults in the base file would send customers nowhere.
+      PAYOS_WEBHOOK_URL: ${PAYOS_WEBHOOK_URL:?Set PAYOS_WEBHOOK_URL in .env}
+      PAYOS_RETURN_URL: ${PAYOS_RETURN_URL:?Set PAYOS_RETURN_URL in .env}
+      PAYOS_CANCEL_URL: ${PAYOS_CANCEL_URL:?Set PAYOS_CANCEL_URL in .env}
 
   marketplace-service:
     restart: unless-stopped

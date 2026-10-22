@@ -48,9 +48,6 @@ public class PaymentFinanceController {
         return service.authorize(request.getRegistrationId(), request.getUserId(), request.getEventId(), request.getOrganizerId(), request.getAmount(), request.getDescription(), request.getProvider());
     }
 
-    @PostMapping("/internal/payments/{registrationId}/capture")
-    public ResponseEntity<Void> capture(@PathVariable UUID registrationId) { service.capture(registrationId); return ResponseEntity.noContent().build(); }
-
     @GetMapping("/organizer/finance/overview")
     public FinanceOverviewResponse overview(Authentication auth, HttpServletRequest request) { return service.overview(PaymentIdentity.user(auth, request)); }
     @GetMapping("/organizer/finance/transactions")

@@ -24,6 +24,15 @@ public record WebhookVerification(boolean valid, String providerEventId, String 
     /** The gateway says the payment did not complete. */
     public static final String FAILED = "FAILED";
 
+    /**
+     * A reachability probe the gateway sends while registering the webhook URL. It is signed like a real
+     * delivery but carries no transaction, so it is acknowledged without writing anything.
+     */
+    public static final String PING = "PING";
+
+    /** A correctly signed delivery that is too old to act on; acknowledged so it is not retried. */
+    public static final String STALE = "STALE";
+
     /** The gateway refused this webhook. {@code reason} is for the log, never for the HTTP response. */
     public static WebhookVerification invalid(String reason) {
         return new WebhookVerification(false, null, null, null, null, reason);
@@ -32,5 +41,14 @@ public record WebhookVerification(boolean valid, String providerEventId, String 
     public static WebhookVerification valid(String providerEventId, String orderCode, BigDecimal amount,
                                             String status) {
         return new WebhookVerification(true, providerEventId, orderCode, amount, status, null);
+    }
+
+    /** A signed body that is not a payment, such as the gateway's webhook-URL probe. */
+    public static WebhookVerification acknowledged() {
+        return acknowledged(PING);
+    }
+
+    public static WebhookVerification acknowledged(String status) {
+        return new WebhookVerification(true, null, null, null, status, null);
     }
 }

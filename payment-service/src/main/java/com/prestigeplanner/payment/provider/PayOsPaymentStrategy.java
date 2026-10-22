@@ -2,8 +2,9 @@ package com.prestigeplanner.payment.provider;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import vn.payos.PayOS;
 import vn.payos.core.ClientOptions;
@@ -15,7 +16,11 @@ import vn.payos.model.webhooks.WebhookData;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.UUID;
 
@@ -29,11 +34,16 @@ import java.util.UUID;
  * rejected, or forged ones accepted.
  */
 @Component
-@ConditionalOnProperty(name = "prestigeplanner.payment.payos.enabled", havingValue = "true")
 public class PayOsPaymentStrategy implements PaymentProvider {
+    private static final Logger log = LoggerFactory.getLogger(PayOsPaymentStrategy.class);
 
     /** PayOS reports success in the payload's {@code code} field as this string, not as a boolean. */
     private static final String SUCCESS_CODE = "00";
+
+    /** PayOS sends local time in its documented sample, without an offset. */
+    private static final DateTimeFormatter PAYOS_LOCAL_TIME =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final ZoneId PAYOS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final PayOS payOS;
     private final ObjectMapper json;
@@ -49,6 +59,9 @@ public class PayOsPaymentStrategy implements PaymentProvider {
             @Value("${prestigeplanner.payment.payos.cancel-url}") String cancelUrl,
             @Value("${prestigeplanner.payment.payos.webhook-max-age-seconds}") long webhookMaxAgeSeconds,
             ObjectMapper json) {
+        requireCredential(clientId, "PAYOS_CLIENT_ID");
+        requireCredential(apiKey, "PAYOS_API_KEY");
+        requireCredential(checksumKey, "PAYOS_CHECKSUM_KEY");
         this.payOS = new PayOS(ClientOptions.builder()
                 .clientId(clientId)
                 .apiKey(apiKey)
@@ -58,6 +71,13 @@ public class PayOsPaymentStrategy implements PaymentProvider {
         this.returnUrl = returnUrl;
         this.cancelUrl = cancelUrl;
         this.webhookMaxAge = Duration.ofSeconds(webhookMaxAgeSeconds);
+    }
+
+    /** PayOS is the only provider, so an empty credential is a deployment error, not a runtime 400. */
+    private static void requireCredential(String value, String name) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalStateException(name + " is required: PayOS is the only payment provider");
+        }
     }
 
     @Override
@@ -100,14 +120,21 @@ public class PayOsPaymentStrategy implements PaymentProvider {
             // Nothing below this line may run on a body the signature did not cover.
             return WebhookVerification.invalid("PayOS would not vouch for this webhook: " + e);
         }
-        Instant occurredAt;
-        try {
-            occurredAt = OffsetDateTime.parse(data.getTransactionDateTime()).toInstant();
-        } catch (RuntimeException e) {
+        if (registrationPing(data)) {
+            // PayOS probes the URL when it is registered with a sample transaction that has no timestamp.
+            log.info("Ignoring PayOS webhook URL probe (orderCode={})", data.getOrderCode());
+            return WebhookVerification.acknowledged();
+        }
+        Instant occurredAt = parseTransactionTime(data.getTransactionDateTime());
+        if (occurredAt == null) {
+            log.warn("PayOS webhook with an unreadable transaction time: '{}'",
+                    data.getTransactionDateTime());
             return WebhookVerification.invalid("the signed webhook carries no readable transaction time");
         }
         if (stale(occurredAt, Instant.now(), webhookMaxAge)) {
-            return WebhookVerification.invalid("the webhook is older than " + webhookMaxAge.toMinutes() + " minutes");
+            // PayOS proves the URL with a fixed 2023 sample, which lands here. A real delivery that is
+            // this old is equally unpostable, and either way a 2xx stops the retries.
+            return WebhookVerification.acknowledged(WebhookVerification.STALE);
         }
         return WebhookVerification.valid(data.getReference(), String.valueOf(data.getOrderCode()),
                 BigDecimal.valueOf(data.getAmount()),
@@ -117,6 +144,14 @@ public class PayOsPaymentStrategy implements PaymentProvider {
     @Override
     public String providerName() {
         return "PAYOS";
+    }
+
+    /**
+     * Tells PayOS where to deliver webhooks. Re-running this is how a rotated tunnel or hostname is
+     * adopted, and PayOS treats the last confirmed URL as the live one.
+     */
+    public void confirmWebhook(String webhookUrl) {
+        payOS.webhooks().confirm(webhookUrl);
     }
 
     /**
@@ -138,6 +173,29 @@ public class PayOsPaymentStrategy implements PaymentProvider {
      * and two registrations colliding inside it is not a risk worth trading statement clarity for.
      */
     private static final long ORDER_CODE_SPACE = 10_000_000_000_000L;
+
+    static Instant parseTransactionTime(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return OffsetDateTime.parse(value).toInstant();
+        } catch (DateTimeParseException ignored) {
+            // Fall through to PayOS's documented local-time form.
+        }
+        try {
+            return LocalDateTime.parse(value, PAYOS_LOCAL_TIME).atZone(PAYOS_ZONE).toInstant();
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * PayOS proves the URL is reachable by sending a signed sample transaction. A signed body without
+     * any transaction time cannot be dated or posted, so it is acknowledged and ignored.
+     */
+    static boolean registrationPing(WebhookData data) {
+        return data != null
+                && (data.getTransactionDateTime() == null || data.getTransactionDateTime().isBlank());
+    }
 
     private static long orderCodeFor(UUID registrationId) {
         long mixed = registrationId.getMostSignificantBits() ^ registrationId.getLeastSignificantBits();

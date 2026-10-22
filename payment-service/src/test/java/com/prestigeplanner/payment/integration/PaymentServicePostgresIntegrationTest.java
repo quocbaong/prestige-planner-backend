@@ -2,6 +2,9 @@ package com.prestigeplanner.payment.integration;
 
 import com.prestigeplanner.payment.PaymentServiceApplication;
 import com.prestigeplanner.payment.dto.request.CreateWithdrawalRequest;
+import com.prestigeplanner.payment.provider.PaymentAuthorization;
+import com.prestigeplanner.payment.provider.PaymentProvider;
+import com.prestigeplanner.payment.provider.WebhookVerification;
 import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import com.prestigeplanner.payment.outbox.PaymentOutboxClaimService;
@@ -9,6 +12,9 @@ import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,6 +28,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,7 +38,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest(classes = PaymentServiceApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate",
                 "prestigeplanner.payment.persistence-enabled=true",
+                "prestigeplanner.payment.payos.client-id=test-client",
+                "prestigeplanner.payment.payos.api-key=test-api-key",
+                "prestigeplanner.payment.payos.checksum-key=test-checksum-key",
                 "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.security.oauth2.resource.servlet.JwtDecoderProviderConfiguration"})
+@Import(PaymentServicePostgresIntegrationTest.StubGatewayConfiguration.class)
 class PaymentServicePostgresIntegrationTest {
     @Container
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
@@ -96,7 +107,7 @@ class PaymentServicePostgresIntegrationTest {
         // would have had, so the two can be compared at all.
         replayLedgerMigration();
 
-        var authorization = finance.authorize(registration, user, event, organizer, new BigDecimal("1250.00"), "Ticket purchase", "MOCK");
+        var authorization = finance.authorize(registration, user, event, organizer, new BigDecimal("1250.00"), "Ticket purchase", "TESTGW");
         assertThat(authorization.getStatus()).isEqualTo("PENDING");
         finance.capture(registration);
 
@@ -152,7 +163,7 @@ class PaymentServicePostgresIntegrationTest {
         jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
                 organizer, new BigDecimal("0.00"), new BigDecimal("0.00"));
         finance.authorize(registration, UUID.randomUUID(), UUID.randomUUID(), organizer,
-                new BigDecimal("500.00"), "Ticket", "MOCK");
+                new BigDecimal("500.00"), "Ticket", "TESTGW");
         finance.capture(registration);
         UUID hold = holdId(registration);
 
@@ -196,7 +207,7 @@ class PaymentServicePostgresIntegrationTest {
         jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
                 organizer, new BigDecimal("0.00"), new BigDecimal("0.00"));
         finance.authorize(registration, UUID.randomUUID(), UUID.randomUUID(), organizer,
-                new BigDecimal("800.00"), "Ticket", "MOCK");
+                new BigDecimal("800.00"), "Ticket", "TESTGW");
         finance.capture(registration);
 
         assertThat(finance.overview(organizer).getTotalRevenue()).isEqualByComparingTo("800.00");
@@ -232,8 +243,8 @@ class PaymentServicePostgresIntegrationTest {
         jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
                 organizer, new BigDecimal("0.00"), new BigDecimal("0.00"));
 
-        finance.authorize(registration, user, event, organizer, new BigDecimal("700.00"), "Ticket", "MOCK");
-        finance.authorize(registration, user, event, organizer, new BigDecimal("700.00"), "Ticket", "MOCK");
+        finance.authorize(registration, user, event, organizer, new BigDecimal("700.00"), "Ticket", "TESTGW");
+        finance.authorize(registration, user, event, organizer, new BigDecimal("700.00"), "Ticket", "TESTGW");
         finance.capture(registration);
         finance.capture(registration);
 
@@ -365,5 +376,33 @@ class PaymentServicePostgresIntegrationTest {
     private BigDecimal netDebit(UUID organizer, String accountCode) {
         return jdbc.queryForObject("select coalesce(sum(debit),0)-coalesce(sum(credit),0) from journal_lines "
                 + "where account_code=? and organizer_id=?", BigDecimal.class, accountCode, organizer);
+    }
+
+    /** Authorisation is persisted, so it must not call a real gateway; only the ledger is under test. */
+    @TestConfiguration
+    static class StubGatewayConfiguration {
+        @Bean
+        PaymentProvider stubGateway() {
+            return new StubGateway();
+        }
+    }
+
+    static final class StubGateway implements PaymentProvider {
+        @Override
+        public PaymentAuthorization authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                              BigDecimal amount, String description) {
+            return new PaymentAuthorization("ORDER-" + registrationId, "PENDING",
+                    "https://stub.test/" + registrationId, "stub gateway");
+        }
+
+        @Override
+        public WebhookVerification verifyWebhook(String rawBody, Map<String, String> headers) {
+            return WebhookVerification.invalid("stub: no webhooks in this test");
+        }
+
+        @Override
+        public String providerName() {
+            return "TESTGW";
+        }
     }
 }

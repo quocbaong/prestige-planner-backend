@@ -52,20 +52,20 @@ prestigeplanner:
     persistence-enabled: ${PAYMENT_PERSISTENCE_ENABLED:true}
     events-topic: ${PAYMENT_EVENTS_TOPIC:prestige-planner.payment.events.v1}
     service-token: ${PAYMENT_SERVICE_TOKEN:local-payment-token}
-    mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL:http://localhost:8080}
-    remote-enabled: ${PAYMENT_PROVIDER_REMOTE:false}
     notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
     outbox-publisher-delay-ms: ${PAYMENT_OUTBOX_PUBLISHER_DELAY_MS:1000}
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
-    # PayOS. `enabled` is what decides whether the provider exists at all: with the flag off the strategy
-    # bean is never created, so a laptop without sandbox credentials still boots and simply answers 400 to
-    # anyone who asks for PAYOS. Production must set it to true -- ProductionSecretGuard enforces that.
+    # PayOS is the only gateway, so the three credentials have no defaults: a deployment that cannot
+    # take payments must fail at boot instead of starting with no provider at all.
     payos:
-      enabled: ${PAYOS_ENABLED:false}
-      client-id: ${PAYOS_CLIENT_ID:}
-      api-key: ${PAYOS_API_KEY:}
-      checksum-key: ${PAYOS_CHECKSUM_KEY:}
+      client-id: ${PAYOS_CLIENT_ID}
+      api-key: ${PAYOS_API_KEY}
+      checksum-key: ${PAYOS_CHECKSUM_KEY}
+      # Browser redirects belong to the frontend, not to this service or the gateway.
       return-url: ${PAYOS_RETURN_URL:http://localhost:5173/payment-result?status=success}
       cancel-url: ${PAYOS_CANCEL_URL:http://localhost:5173/payment-result?status=cancel}
+      # Where PayOS should POST a paid order. Registered with PayOS at boot when set (local ngrok or the
+      # public gateway); left blank it must be configured in the PayOS dashboard instead.
+      webhook-url: ${PAYOS_WEBHOOK_URL:}
       # How old a signed webhook may be before it is refused as a replay.
       webhook-max-age-seconds: ${PAYOS_WEBHOOK_MAX_AGE_SECONDS:300}

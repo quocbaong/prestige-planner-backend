@@ -67,6 +67,11 @@ public class PaymentWebhookService {
             log.warn("Refused {} webhook: {}", provider.providerName(), verdict.failureReason());
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Webhook verification failed");
         }
+        if (WebhookVerification.PING.equals(verdict.status())
+                || WebhookVerification.STALE.equals(verdict.status())) {
+            log.info("Acknowledged {} webhook without posting ({})", provider.providerName(), verdict.status());
+            return;
+        }
         if (isBlank(verdict.providerEventId()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Webhook carried no event id");
 

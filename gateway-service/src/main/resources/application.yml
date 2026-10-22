@@ -46,7 +46,7 @@ prestigeplanner:
       - id: marketplace-service-skeleton
         path: /api/v1/marketplace/**
         target: ${MARKETPLACE_SERVICE_URL:http://localhost:8087}
-        enabled: ${ROUTE_MARKETPLACE_SERVICE_ENABLED:true}
+        enabled: ${ROUTE_MARKETPLACE_SERVICE_ENABLED:false}
         order: 20
       - id: chat-service-skeleton
         path: /api/v1/chat/**
@@ -258,11 +258,6 @@ prestigeplanner:
         target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
         enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
         order: 6
-      - id: payment-service-mock-ui
-        path: /api/v1/test/payment-mock-ui
-        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
-        enabled: ${ROUTE_PAYMENT_MOCK_ENABLED:false}
-        order: 5
       - id: payment-service-organizer-financial-report
         path: /api/v1/organizer/reports/financial
         target: ${PAYMENT_SERVICE_URL:http://localhost:8086}

@@ -80,9 +80,9 @@ class PaymentWebhookContractTest {
     void aDeliveryWithNoBodyIsStillRouted() throws Exception {
         // An empty body must reach the adapter, which is the only layer that can say whether a gateway
         // signs an empty payload. Rejecting it here would be this class inventing a rule.
-        mvc.perform(post("/api/v1/payments/webhooks/MOCK"))
+        mvc.perform(post("/api/v1/payments/webhooks/PAYOS"))
                 .andExpect(status().isOk());
 
-        verify(webhooks).handle(eq("MOCK"), eq(""), anyMap());
+        verify(webhooks).handle(eq("PAYOS"), eq(""), anyMap());
     }
 }

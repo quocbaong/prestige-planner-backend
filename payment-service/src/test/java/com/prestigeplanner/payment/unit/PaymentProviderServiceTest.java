@@ -26,7 +26,7 @@ class PaymentProviderServiceTest {
     @Test
     void routesToAProviderTheServiceHasNeverHeardOf() {
         PaymentProviderService providers = new PaymentProviderService(
-                List.of(new StubProvider("MOCK"), new StubProvider("THIRD")));
+                List.of(new StubProvider("TESTGW"), new StubProvider("THIRD")));
 
         PaymentAuthorization result = providers.authorize("third", UUID.randomUUID(), null, null, null,
                 BigDecimal.TEN, "anything");
@@ -36,7 +36,7 @@ class PaymentProviderServiceTest {
 
     @Test
     void refusesANameNoProviderAnswersTo() {
-        PaymentProviderService providers = new PaymentProviderService(List.of(new StubProvider("MOCK")));
+        PaymentProviderService providers = new PaymentProviderService(List.of(new StubProvider("TESTGW")));
 
         assertThatThrownBy(() -> providers.authorize("PAYOS", UUID.randomUUID(), null, null, null,
                 BigDecimal.TEN, "anything"))
@@ -45,12 +45,12 @@ class PaymentProviderServiceTest {
     }
 
     /**
-     * The case the removed fallback used to swallow. A caller that names nothing must not be quietly
-     * routed to the sandbox, because that is a payment URL for money that will never arrive.
+     * The case the removed fallback used to swallow. A caller that names nothing must not be routed to a
+     * provider it did not name, because that is a payment URL for money that will never arrive.
      */
     @Test
     void refusesAProviderThatWasNotNamedAtAll() {
-        PaymentProviderService providers = new PaymentProviderService(List.of(new StubProvider("MOCK")));
+        PaymentProviderService providers = new PaymentProviderService(List.of(new StubProvider("TESTGW")));
 
         assertThatThrownBy(() -> providers.authorize(null, UUID.randomUUID(), null, null, null,
                 BigDecimal.TEN, "anything"))

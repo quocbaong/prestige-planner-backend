@@ -14,18 +14,19 @@ class GatewayPaymentRoutingTest {
         assertThat(yaml).contains("path: /api/v1/organizer/finance/**");
     }
 
+    /** The sandbox gateway and its page are gone; no route may resurrect a way to settle without PayOS. */
     @Test
-    void mockPaymentUiHasAnIndependentGatewayRoute() throws Exception {
+    void mockPaymentUiIsNotExposedAtAll() throws Exception {
         String yaml = Files.readString(Path.of("src/main/resources/application.yml"));
-        assertThat(yaml).contains(
-                "id: payment-service-mock-ui",
-                "path: /api/v1/test/payment-mock-ui",
-                "enabled: ${ROUTE_PAYMENT_MOCK_ENABLED:false}");
+        assertThat(yaml).doesNotContain(
+                "payment-service-mock-ui",
+                "payment-mock-ui",
+                "ROUTE_PAYMENT_MOCK_ENABLED");
 
         String compose = Files.readString(Path.of("../docker-compose.yml"));
-        assertThat(compose).contains(
-                "PAYMENT_SERVICE_URL: http://payment-service:8080",
-                "ROUTE_PAYMENT_MOCK_ENABLED: ${ROUTE_PAYMENT_MOCK_ENABLED:-true}");
+        assertThat(compose).doesNotContain(
+                "ROUTE_PAYMENT_MOCK_ENABLED",
+                "PAYMENT_MOCK_PUBLIC_URL");
     }
 
     /** Chặng 6: PayOS calls the webhook on the gateway, so the path needs its own gated route. */

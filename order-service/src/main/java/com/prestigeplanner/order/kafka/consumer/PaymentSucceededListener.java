@@ -15,13 +15,11 @@ import java.util.UUID;
  * its webhook has posted the capture, so the button the attendee presses never moves money and never
  * issues a ticket on its own.
  *
- * <p>Gated on the remote provider: with the in-process mock there is no payment-service and therefore
- * no event to consume, and the persistence tests that exclude Kafka never build a listener container.
+ * <p>Gated on persistence because a registration must exist before an event can complete it; the tests
+ * that exclude Kafka never build a listener container.
  */
 @Component
-@ConditionalOnProperty(
-        name = {"prestigeplanner.order.persistence-enabled", "prestigeplanner.order.payment-remote-enabled"},
-        havingValue = "true")
+@ConditionalOnProperty(name = "prestigeplanner.order.persistence-enabled", havingValue = "true")
 public class PaymentSucceededListener {
     private final OrderApplicationService orders;
     private final ObjectMapper json;

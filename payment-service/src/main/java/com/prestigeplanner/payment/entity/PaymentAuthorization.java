@@ -46,7 +46,7 @@ public class PaymentAuthorization {
         // recorded against a gateway that did not handle it. Today the row is written by
         // PaymentAuthorizationRepository.upsert, which takes the name as a parameter, and the router throws
         // before that call when the name matches nothing -- so a null here means a code path nobody expected,
-        // and inventing "MOCK" would hide it in the reconciliation record.
+        // and inventing a provider name would hide it in the reconciliation record.
         if (status == null) status = "PENDING";
         if (createdAt == null) createdAt = now;
         if (updatedAt == null) updatedAt = now;

@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 
 @Service
-@ConditionalOnProperty(name = "prestigeplanner.order.payment-remote-enabled", havingValue = "true")
+@ConditionalOnProperty(name = "prestigeplanner.order.persistence-enabled", havingValue = "true")
 public class PaymentServiceProviderAdapter implements PaymentProvider {
     private final RestClient payment;
     private final String token;
@@ -20,9 +20,9 @@ public class PaymentServiceProviderAdapter implements PaymentProvider {
     public PaymentServiceProviderAdapter(Environment env) {
         this.payment = RestClient.builder().baseUrl(env.getProperty("prestigeplanner.order.payment-service-url", "http://localhost:8086")).build();
         this.token = env.getProperty("prestigeplanner.order.payment-service-token", "local-payment-token");
-        // The gateway is a deployment decision, not a code constant: hardcoding MOCK here meant a stack with
-        // real PayOS credentials still created sandbox links, so the end-to-end flow could never be proven.
-        this.provider = env.getProperty("prestigeplanner.order.payment-provider", "MOCK");
+        // PayOS is the only gateway now; the property remains so a future provider can be named without
+        // another code change, but it must never fall back to a sandbox that cannot settle real money.
+        this.provider = env.getProperty("prestigeplanner.order.payment-provider", "PAYOS");
     }
 
     @Override

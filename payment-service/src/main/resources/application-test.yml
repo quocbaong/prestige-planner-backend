@@ -10,3 +10,10 @@ spring:
 prestigeplanner:
   payment:
     persistence-enabled: false
+    # PayOS is the only provider bean, so a placeholder is needed for contexts that only load the
+    # application. Nothing here calls PayOS: no payment link is created in this profile.
+    payos:
+      client-id: test-client
+      api-key: test-api-key
+      checksum-key: test-checksum-key
+      webhook-url: ""

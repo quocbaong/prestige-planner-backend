@@ -91,8 +91,8 @@ public class PaymentFinanceService {
         });
         PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId, organizerId, amount, description);
         // providers.authorize threw above unless this named a real gateway, so the row records the gateway
-        // that actually handled the payment. A null here would have to be invented into a name, and the only
-        // name available is the sandbox one -- a row claiming MOCK for money that moved somewhere else.
+        // that actually handled the payment. A null here would have to be invented into a name, which would
+        // put a gateway in the reconciliation record for money that moved somewhere else.
         authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
                 provider, result.status(), result.paymentUrl(), result.message(), result.paymentId());
         if (userId != null) {
@@ -108,6 +108,10 @@ public class PaymentFinanceService {
         return new PaymentAuthorizationResponse(result.paymentId(), result.status(), result.paymentUrl(), result.message());
     }
 
+    /**
+     * Called only by {@link PaymentWebhookService}, after a gateway signature has been verified. It is
+     * deliberately not mapped to an HTTP route: a client must never be able to settle its own booking.
+     */
     @Transactional
     public void capture(UUID registrationId) {
         PendingTransaction pending = transactions.findPending(registrationId);

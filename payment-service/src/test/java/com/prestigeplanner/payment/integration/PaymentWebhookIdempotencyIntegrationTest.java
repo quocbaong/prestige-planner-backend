@@ -46,6 +46,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest(classes = PaymentServiceApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate",
                 "prestigeplanner.payment.persistence-enabled=true",
+                "prestigeplanner.payment.payos.client-id=test-client",
+                "prestigeplanner.payment.payos.api-key=test-api-key",
+                "prestigeplanner.payment.payos.checksum-key=test-checksum-key",
                 "spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.security.oauth2.resource.servlet.JwtDecoderProviderConfiguration"})
 @Import(PaymentWebhookIdempotencyIntegrationTest.StubGatewayConfiguration.class)
 class PaymentWebhookIdempotencyIntegrationTest {
@@ -82,6 +85,24 @@ class PaymentWebhookIdempotencyIntegrationTest {
                 registrationId)).isEqualTo(1);
         assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
                 .isEqualTo("SUCCEEDED");
+    }
+
+    @Test
+    void acknowledgesASignedUrlProbeWithoutRecordingIt() {
+        long before = count("select count(*) from webhook_events");
+
+        webhooks.handle("TESTGW", "{\"signature\":\"ping\"}", Map.of());
+
+        assertThat(count("select count(*) from webhook_events")).isEqualTo(before);
+    }
+
+    @Test
+    void acknowledgesAStaleDeliveryWithoutRecordingIt() {
+        long before = count("select count(*) from webhook_events");
+
+        webhooks.handle("TESTGW", "{\"signature\":\"stale\"}", Map.of());
+
+        assertThat(count("select count(*) from webhook_events")).isEqualTo(before);
     }
 
     @Test
@@ -211,6 +232,10 @@ class PaymentWebhookIdempotencyIntegrationTest {
         public WebhookVerification verifyWebhook(String rawBody, Map<String, String> headers) {
             try {
                 Map<String, Object> body = JSON.readValue(rawBody, new TypeReference<Map<String, Object>>() { });
+                if ("ping".equals(body.get("signature")))
+                    return WebhookVerification.acknowledged();
+                if ("stale".equals(body.get("signature")))
+                    return WebhookVerification.acknowledged(WebhookVerification.STALE);
                 if (!"good".equals(body.get("signature")))
                     return WebhookVerification.invalid("stub: signature missing");
                 Object amount = body.get("amount");
