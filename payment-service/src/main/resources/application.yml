@@ -55,6 +55,13 @@ prestigeplanner:
     notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
     outbox-publisher-delay-ms: ${PAYMENT_OUTBOX_PUBLISHER_DELAY_MS:1000}
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
+    # The webhook is the only path that settles a payment, so a delivery that never arrives has to be
+    # recoverable: this job asks the gateway itself about authorisations the webhook left PENDING. The grace
+    # period must stay well inside order-service's pending-registration TTL (30 minutes), otherwise the order
+    # is released before the money is ever posted.
+    reconciliation-delay-ms: ${PAYMENT_RECONCILIATION_DELAY_MS:60000}
+    reconciliation-grace-minutes: ${PAYMENT_RECONCILIATION_GRACE_MINUTES:5}
+    reconciliation-batch-size: ${PAYMENT_RECONCILIATION_BATCH_SIZE:50}
     # PayOS is the only gateway, so the three credentials have no defaults: a deployment that cannot
     # take payments must fail at boot instead of starting with no provider at all.
     payos:

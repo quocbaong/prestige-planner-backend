@@ -247,6 +247,12 @@ class PaymentWebhookIdempotencyIntegrationTest {
             }
         }
 
+        /** This stub holds no links, so the reconciliation job has nothing to ask it about. */
+        @Override
+        public java.util.Optional<com.prestigeplanner.payment.provider.PaymentProvider.Snapshot> inspect(String providerOrderCode) {
+            return java.util.Optional.empty();
+        }
+
         @Override
         public String providerName() {
             return "TESTGW";

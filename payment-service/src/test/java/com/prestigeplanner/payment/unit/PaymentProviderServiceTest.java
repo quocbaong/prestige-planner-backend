@@ -70,6 +70,11 @@ class PaymentProviderServiceTest {
         }
 
         @Override
+        public java.util.Optional<com.prestigeplanner.payment.provider.PaymentProvider.Snapshot> inspect(String providerOrderCode) {
+            return java.util.Optional.empty();
+        }
+
+        @Override
         public String providerName() {
             return name;
         }

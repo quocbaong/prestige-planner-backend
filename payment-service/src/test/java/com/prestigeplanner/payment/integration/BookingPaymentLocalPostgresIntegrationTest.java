@@ -86,6 +86,12 @@ class BookingPaymentLocalPostgresIntegrationTest {
             return WebhookVerification.invalid("stub: no webhooks in this test");
         }
 
+        /** Nothing real is behind this stub, so there is no gateway to ask about an unsettled payment. */
+        @Override
+        public java.util.Optional<com.prestigeplanner.payment.provider.PaymentProvider.Snapshot> inspect(String providerOrderCode) {
+            return java.util.Optional.empty();
+        }
+
         @Override
         public String providerName() {
             return "TESTGW";

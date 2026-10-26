@@ -1,0 +1,163 @@
+package com.prestigeplanner.payment.unit;
+
+import com.prestigeplanner.payment.entity.PaymentAuthorization;
+import com.prestigeplanner.payment.provider.PaymentProvider;
+import com.prestigeplanner.payment.provider.PaymentProviderService;
+import com.prestigeplanner.payment.provider.PaymentProvider.Snapshot;
+import com.prestigeplanner.payment.provider.WebhookVerification;
+import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
+import com.prestigeplanner.payment.service.PaymentReconciliationJob;
+import com.prestigeplanner.payment.service.PaymentWebhookService;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+/**
+ * The webhook has no retry on this side, so this job is what stands between "the payer's money left their
+ * bank" and "nothing here ever recorded it". Each test is one of the four things the gateway can say.
+ */
+class PaymentReconciliationJobTest {
+    private final PaymentAuthorizationRepository authorizations = mock(PaymentAuthorizationRepository.class);
+    private final PaymentProviderService providers = mock(PaymentProviderService.class);
+    private final PaymentWebhookService webhooks = mock(PaymentWebhookService.class);
+    private final PaymentReconciliationJob job = new PaymentReconciliationJob(authorizations, providers, webhooks, 5, 50);
+
+    @Test
+    void settlesAPaymentTheWebhookNeverDeliveredUnderTheGatewaysOwnReference() {
+        PaymentAuthorization pending = pendingAuthorization();
+        when(authorizations.findUnsettledPending(any(), anyInt())).thenReturn(List.of(pending));
+        when(providers.require("PAYOS")).thenReturn(gatewayReturning(new Snapshot(
+                Snapshot.PAID, new BigDecimal("5000"), "FT24000000001")));
+
+        job.reconcileUnsettledPayments();
+
+        // The transfer reference, not a locally invented id: a webhook for the same money that arrives later
+        // has to land on this receipt row instead of posting a second entry.
+        verify(webhooks).settle("PAYOS", "FT24000000001", "123456", new BigDecimal("5000"),
+                WebhookVerification.PAID);
+    }
+
+    @Test
+    void leavesALiveLinkAlone() {
+        PaymentAuthorization pending = pendingAuthorization();
+        when(authorizations.findUnsettledPending(any(), anyInt())).thenReturn(List.of(pending));
+        when(providers.require("PAYOS")).thenReturn(gatewayReturning(
+                new Snapshot(Snapshot.PENDING, null, null)));
+
+        job.reconcileUnsettledPayments();
+
+        verifyNoInteractions(webhooks);
+        verify(authorizations, never()).markStatus(any(), any());
+    }
+
+    @Test
+    void closesADeadLinkWithoutTouchingTheLedger() {
+        PaymentAuthorization pending = pendingAuthorization();
+        when(authorizations.findUnsettledPending(any(), anyInt())).thenReturn(List.of(pending));
+        when(providers.require("PAYOS")).thenReturn(gatewayReturning(
+                new Snapshot(Snapshot.EXPIRED, null, null)));
+
+        job.reconcileUnsettledPayments();
+
+        verify(authorizations).markStatus(pending.getRegistrationId(), Snapshot.EXPIRED);
+        verifyNoInteractions(webhooks);
+    }
+
+    /**
+     * A gateway that cannot be reached answers nothing at all, and "I could not ask" must never be written
+     * down as "this payment did not happen": the row stays PENDING and the next pass asks again.
+     */
+    @Test
+    void anUnreachableGatewayLeavesTheRowPendingForTheNextPass() {
+        PaymentAuthorization pending = pendingAuthorization();
+        when(authorizations.findUnsettledPending(any(), anyInt())).thenReturn(List.of(pending));
+        PaymentProvider unreachable = gatewayFailingWith(new IllegalStateException("PayOS timed out"));
+        when(providers.require("PAYOS")).thenReturn(unreachable);
+
+        assertThatCode(job::reconcileUnsettledPayments).doesNotThrowAnyException();
+
+        verify(authorizations, never()).markStatus(any(), any());
+        verifyNoInteractions(webhooks);
+    }
+
+    /** Only payments older than the grace period are worth an HTTP call; the rest are still being paid. */
+    @Test
+    void asksOnlyForRowsOlderThanItsGracePeriod() {
+        when(authorizations.findUnsettledPending(any(), anyInt())).thenReturn(List.of());
+
+        job.reconcileUnsettledPayments();
+
+        verify(authorizations).findUnsettledPending(
+                org.mockito.ArgumentMatchers.argThat(cutoff -> cutoff.isBefore(Instant.now().minusSeconds(60 * 4))),
+                eq(50));
+    }
+
+    private static PaymentAuthorization pendingAuthorization() {
+        return PaymentAuthorization.builder()
+                .id(UUID.randomUUID())
+                .registrationId(UUID.randomUUID())
+                .provider("PAYOS")
+                .status("PENDING")
+                .providerOrderCode("123456")
+                .paymentUrl("https://pay.payos.vn/web/link-1")
+                .amount(new BigDecimal("5000"))
+                .build();
+    }
+
+    private static PaymentProvider gatewayReturning(Snapshot snapshot) {
+        return new StubGateway() {
+            @Override
+            public Optional<Snapshot> inspect(String providerOrderCode) {
+                return Optional.of(snapshot);
+            }
+        };
+    }
+
+    private static PaymentProvider gatewayFailingWith(RuntimeException failure) {
+        return new StubGateway() {
+            @Override
+            public Optional<Snapshot> inspect(String providerOrderCode) {
+                throw failure;
+            }
+        };
+    }
+
+    private static class StubGateway implements PaymentProvider {
+        @Override
+        public com.prestigeplanner.payment.provider.PaymentAuthorization authorize(UUID registrationId, UUID userId,
+                                                                                   UUID eventId, UUID organizerId,
+                                                                                   BigDecimal amount, String description) {
+            throw new UnsupportedOperationException("not used by the reconciliation job");
+        }
+
+        @Override
+        public WebhookVerification verifyWebhook(String rawBody, Map<String, String> headers) {
+            throw new UnsupportedOperationException("not used by the reconciliation job");
+        }
+
+        @Override
+        public Optional<Snapshot> inspect(String providerOrderCode) {
+            return Optional.empty();
+        }
+
+        @Override
+        public String providerName() {
+            return "PAYOS";
+        }
+    }
+}

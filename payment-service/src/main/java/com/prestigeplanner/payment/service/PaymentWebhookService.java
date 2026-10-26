@@ -75,35 +75,52 @@ public class PaymentWebhookService {
         if (isBlank(verdict.providerEventId()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Webhook carried no event id");
 
+        settle(provider.providerName(), verdict.providerEventId(), verdict.orderCode(), verdict.amount(),
+                verdict.status());
+    }
+
+    /**
+     * The one place money is posted, whether the news came from a webhook or from
+     * {@link PaymentReconciliationJob} asking the gateway itself.
+     *
+     * <p>Both callers pass the gateway's own event id for the settlement, which is what lets the two paths
+     * recognise each other: the reconciliation job settles with the transfer reference, and the late webhook
+     * carrying that same reference collapses into the receipt row already written.
+     *
+     * <p>Answering twice is normal here, and never moves the ledger twice: the receipt row is unique on
+     * {@code (provider, providerEventId)} and the capture is a conditional update.
+     */
+    @Transactional
+    public void settle(String providerName, String providerEventId, String orderCode, BigDecimal amount,
+                       String status) {
         UUID rowId = UUID.randomUUID();
-        if (webhooks.insertIfNew(rowId, provider.providerName(), verdict.providerEventId(), verdict.orderCode(),
-                verdict.amount(), verdict.status(), null) == 0) {
+        if (webhooks.insertIfNew(rowId, providerName, providerEventId, orderCode, amount, status, null) == 0) {
             // This delivery was already recorded, which means a previous one committed everything below.
             // The gateway is retrying because it never saw our 2xx; answering 2xx again is the whole point.
-            log.info("Ignoring replayed {} webhook {}", provider.providerName(), verdict.providerEventId());
+            log.info("Ignoring replayed {} webhook {}", providerName, providerEventId);
             return;
         }
 
-        if (!WebhookVerification.PAID.equals(verdict.status())) {
-            webhooks.recordOutcome(rowId, "IGNORED_" + verdict.status());
+        if (!WebhookVerification.PAID.equals(status)) {
+            webhooks.recordOutcome(rowId, "IGNORED_" + status);
             return;
         }
-        if (isBlank(verdict.orderCode()))
+        if (isBlank(orderCode))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Webhook carried no payment reference");
 
         PaymentAuthorization authorization = authorizations
-                .findByProviderOrderCode(provider.providerName(), verdict.orderCode())
+                .findByProviderOrderCode(providerName, orderCode)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "No payment authorisation for reference " + verdict.orderCode()));
+                        "No payment authorisation for reference " + orderCode));
 
-        if (verdict.amount() == null || verdict.amount().compareTo(authorization.getAmount()) != 0) {
+        if (amount == null || amount.compareTo(authorization.getAmount()) != 0) {
             // The gateway vouched for this body, so the amount really is what it says. What it does not
             // match is what this platform asked for, and moving that number into the ledger would record
             // money nobody here authorised. Keep the receipt, answer 2xx (a retry cannot fix it) and make
             // the mismatch loud enough to be reconciled by hand.
             webhooks.recordOutcome(rowId, "AMOUNT_MISMATCH");
             log.warn("Refusing to post: {} webhook for registration {} quoted {}, authorised {}",
-                    provider.providerName(), authorization.getRegistrationId(), verdict.amount(),
+                    providerName, authorization.getRegistrationId(), amount,
                     authorization.getAmount());
             return;
         }
@@ -111,17 +128,26 @@ public class PaymentWebhookService {
         UUID registrationId = authorization.getRegistrationId();
         // The same rule the client-triggered capture used to run, so there is one definition of what a
         // paid registration looks like in the ledger; the difference is only who is allowed to trigger it.
-        finance.capture(registrationId);
+        if (!finance.capture(registrationId)) {
+            // Someone already settled this registration: reconciliation found the payment first and the
+            // webhook arrived late under a different gateway id, or vice versa. The ledger must not move
+            // twice, and order-service must not be told to issue the same tickets twice.
+            webhooks.recordOutcome(rowId, "ALREADY_SETTLED");
+            log.info("Payment for registration {} was already settled; recording {} as a late duplicate",
+                    registrationId, providerEventId);
+            return;
+        }
         authorizations.markStatus(registrationId, SUCCEEDED);
-        appendSucceeded(registrationId, provider.providerName(), verdict);
+        appendSucceeded(registrationId, providerName, providerEventId, orderCode, amount);
         webhooks.recordOutcome(rowId, "ACCEPTED");
     }
 
-    private void appendSucceeded(UUID registrationId, String provider, WebhookVerification verdict) {
+    private void appendSucceeded(UUID registrationId, String provider, String providerEventId, String orderCode,
+                                 BigDecimal amount) {
         // Derived from the gateway's event id so that a re-delivery would append the same event rather than
         // a second one, even if it somehow got past the receipt row.
         UUID eventId = UUID.nameUUIDFromBytes(
-                ("payment-succeeded:" + provider + ":" + verdict.providerEventId()).getBytes(StandardCharsets.UTF_8));
+                ("payment-succeeded:" + provider + ":" + providerEventId).getBytes(StandardCharsets.UTF_8));
         String occurredAt = Instant.now().toString();
         var envelope = new KafkaEventEnvelope<>(
                 eventId,
@@ -131,7 +157,7 @@ public class PaymentWebhookService {
                 "payment-service",
                 registrationId.toString(),
                 registrationId,
-                new PaymentSucceededEvent(registrationId, verdict.orderCode(), verdict.amount(), provider, occurredAt));
+                new PaymentSucceededEvent(registrationId, orderCode, amount, provider, occurredAt));
         outbox.append(eventId, "payment.succeeded", registrationId, toJson(envelope));
     }
 

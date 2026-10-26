@@ -8,9 +8,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import vn.payos.PayOS;
 import vn.payos.core.ClientOptions;
+import vn.payos.exception.NotFoundException;
 import vn.payos.model.v2.paymentRequests.CreatePaymentLinkRequest;
 import vn.payos.model.v2.paymentRequests.CreatePaymentLinkResponse;
+import vn.payos.model.v2.paymentRequests.PaymentLink;
 import vn.payos.model.v2.paymentRequests.PaymentLinkItem;
+import vn.payos.model.v2.paymentRequests.PaymentLinkStatus;
 import vn.payos.model.webhooks.WebhookData;
 
 import java.math.BigDecimal;
@@ -22,6 +25,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -139,6 +143,67 @@ public class PayOsPaymentStrategy implements PaymentProvider {
         return WebhookVerification.valid(data.getReference(), String.valueOf(data.getOrderCode()),
                 BigDecimal.valueOf(data.getAmount()),
                 SUCCESS_CODE.equals(data.getCode()) ? WebhookVerification.PAID : WebhookVerification.FAILED);
+    }
+
+    /**
+     * Asks PayOS what became of a payment this service created. The order code is the id both sides already
+     * share, so no extra state is needed to reconcile a delivery that never arrived.
+     */
+    @Override
+    public Optional<Snapshot> inspect(String providerOrderCode) {
+        if (providerOrderCode == null || providerOrderCode.isBlank()) return Optional.empty();
+        long orderCode;
+        try {
+            orderCode = Long.parseLong(providerOrderCode.trim());
+        } catch (NumberFormatException notOurs) {
+            // Something that is not a PayOS order code cannot be a payment PayOS holds.
+            return Optional.empty();
+        }
+        try {
+            return Optional.ofNullable(snapshot(payOS.paymentRequests().get(orderCode)));
+        } catch (NotFoundException absent) {
+            return Optional.empty();
+        } catch (RuntimeException unreachable) {
+            // Anything else is PayOS being unreachable or unhappy, which says nothing about the payment.
+            // Rethrowing keeps the caller from writing "not paid" over a question it never got an answer to.
+            throw new IllegalStateException("PayOS would not report payment " + providerOrderCode, unreachable);
+        }
+    }
+
+    /**
+     * PayOS's status names, folded into the five the rest of the service reasons about. UNDERPAID is not a
+     * settlement and not a dead link — the payer can still top it up — so it stays PENDING.
+     */
+    static Snapshot snapshot(PaymentLink link) {
+        if (link == null) return null;
+        BigDecimal paid = link.getAmountPaid() != null ? BigDecimal.valueOf(link.getAmountPaid())
+                : link.getAmount() != null ? BigDecimal.valueOf(link.getAmount()) : null;
+        return new Snapshot(state(link.getStatus()), paid, settlementReference(link));
+    }
+
+    private static String state(PaymentLinkStatus status) {
+        if (status == null) return Snapshot.PENDING;
+        return switch (status) {
+            case PAID -> Snapshot.PAID;
+            case EXPIRED -> Snapshot.EXPIRED;
+            case CANCELLED -> Snapshot.CANCELLED;
+            case FAILED -> Snapshot.FAILED;
+            case PENDING, PROCESSING, UNDERPAID -> Snapshot.PENDING;
+        };
+    }
+
+    /**
+     * The reference PayOS puts on the transfer, which is exactly what its webhook carries. Choosing it here
+     * is what makes a settlement found by reconciliation and the same settlement announced by a webhook
+     * recognise each other.
+     */
+    private static String settlementReference(PaymentLink link) {
+        if (link.getTransactions() == null) return null;
+        return link.getTransactions().stream()
+                .map(vn.payos.model.v2.paymentRequests.Transaction::getReference)
+                .filter(reference -> reference != null && !reference.isBlank())
+                .findFirst()
+                .orElse(null);
     }
 
     @Override

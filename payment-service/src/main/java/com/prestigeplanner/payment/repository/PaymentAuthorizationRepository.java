@@ -10,6 +10,8 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -52,4 +54,16 @@ public interface PaymentAuthorizationRepository extends JpaRepository<PaymentAut
     @Query(value = "UPDATE payment_authorizations SET status=:status,updated_at=now() "
             + "WHERE registration_id=:registrationId", nativeQuery = true)
     int markStatus(@Param("registrationId") UUID registrationId, @Param("status") String status);
+
+    /**
+     * Authorisations the webhook never settled, oldest first, so the reconciliation job can ask the gateway
+     * itself what happened to them. Only rows that have a gateway reference can be asked about at all.
+     *
+     * <p>Bounded by {@code limit} on purpose: every row costs one outbound HTTP call, and a backlog must be
+     * worked down over several passes rather than in one burst that starves the request threads.
+     */
+    @Query(value = "SELECT * FROM payment_authorizations WHERE status='PENDING' "
+            + "AND provider_order_code IS NOT NULL AND updated_at < :cutoff "
+            + "ORDER BY updated_at LIMIT :limit", nativeQuery = true)
+    List<PaymentAuthorization> findUnsettledPending(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
 }

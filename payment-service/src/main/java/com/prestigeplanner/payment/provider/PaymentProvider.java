@@ -2,6 +2,7 @@ package com.prestigeplanner.payment.provider;
 
 import java.math.BigDecimal;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -25,5 +26,50 @@ public interface PaymentProvider {
      */
     WebhookVerification verifyWebhook(String rawBody, Map<String, String> headers);
 
+    /**
+     * What the gateway says about a payment it already holds, or empty when it holds no such payment.
+     *
+     * <p>Also has no {@code default}, for the same reason as {@code verifyWebhook}: a provider that quietly
+     * answered "no such payment" would disable the reconciliation that exists for the case where the webhook
+     * never arrived, and it would do so silently.
+     *
+     * @param providerOrderCode the gateway's own id for the payment, as returned by {@code authorize}
+     * @throws IllegalStateException when the gateway could not be asked at all — a failed call must be
+     *         retried later, not mistaken for "this payment does not exist"
+     */
+    Optional<Snapshot> inspect(String providerOrderCode);
+
     String providerName();
+
+    /**
+     * What a gateway itself says about a payment it already holds, asked with the reference {@code authorize}
+     * returned.
+     *
+     * <p>It exists because the webhook is not guaranteed to arrive. A gateway retries a delivery, but a gateway
+     * restart, a 502 from the tunnel, or this service being killed at the wrong moment all end the same way: the
+     * payer's money left their bank and no callback ever reached the ledger. Asking the gateway is the only
+     * honest answer to "did this payment happen?" — the local row cannot know.
+     *
+     * <p>{@code settlementReference} is the gateway's id for the transfer that completed the payment, which is
+     * the same value its webhook carries. Settling from a snapshot therefore writes the same
+     * {@code (provider, providerEventId)} receipt the webhook would have written, so the two paths collapse into
+     * one ledger movement instead of racing.
+     */
+    record Snapshot(String state, BigDecimal amountPaid, String settlementReference) {
+
+        /** The gateway has the money. */
+        public static final String PAID = "PAID";
+
+        /** The link is live and unpaid: nothing to post, and nothing to give up on yet. */
+        public static final String PENDING = "PENDING";
+
+        /** The link ran out of time without being paid. */
+        public static final String EXPIRED = "EXPIRED";
+
+        /** The link was cancelled without being paid. */
+        public static final String CANCELLED = "CANCELLED";
+
+        /** The gateway gave up on the payment without the money arriving. */
+        public static final String FAILED = "FAILED";
+    }
 }

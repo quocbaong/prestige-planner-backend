@@ -12,6 +12,7 @@ import com.prestigeplanner.payment.kafka.event.KafkaEventEnvelope;
 import com.prestigeplanner.payment.kafka.event.WithdrawalProcessedEvent;
 import com.prestigeplanner.payment.provider.PaymentAuthorization;
 import com.prestigeplanner.payment.provider.PaymentProviderService;
+import com.prestigeplanner.payment.provider.PaymentProvider.Snapshot;
 import com.prestigeplanner.payment.entity.LedgerAccount;
 import com.prestigeplanner.payment.entity.PendingTransaction;
 import com.prestigeplanner.payment.entity.OrganizerFinanceBalance;
@@ -23,14 +24,17 @@ import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
 import com.prestigeplanner.payment.service.JournalService.Posting;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -89,6 +93,16 @@ public class PaymentFinanceService {
                 throw new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.CONFLICT, "Payment authorization payload mismatch");
         });
+        // A retry of the same registration must reach the same payment link, and the gateway is the only
+        // one that can mint it: the order code is derived from the registration, so asking for a second link
+        // is either refused as a duplicate or silently produces two links for one order. Handing back the
+        // live one is the only answer that is both cheap and correct.
+        Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> live = liveLink(registrationId, provider);
+        if (live.isPresent()) {
+            com.prestigeplanner.payment.entity.PaymentAuthorization existing = live.get();
+            return new PaymentAuthorizationResponse(existing.getProviderOrderCode(), existing.getStatus(),
+                    existing.getPaymentUrl(), existing.getMessage());
+        }
         PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId, organizerId, amount, description);
         // providers.authorize threw above unless this named a real gateway, so the row records the gateway
         // that actually handled the payment. A null here would have to be invented into a name, which would
@@ -109,16 +123,44 @@ public class PaymentFinanceService {
     }
 
     /**
-     * Called only by {@link PaymentWebhookService}, after a gateway signature has been verified. It is
-     * deliberately not mapped to an HTTP route: a client must never be able to settle its own booking.
+     * The pending authorisation of this registration, if the link it was given is still payable.
+     *
+     * <p>Only the gateway can answer that last part: an expired or already-paid link must not be handed back
+     * as if the payer could still use it, and a closed link cannot be replaced under the same order code.
+     * A row that names a different gateway is not ours to reuse either — the link belongs to whatever minted
+     * it.
+     */
+    private Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> liveLink(UUID registrationId,
+                                                                                     String provider) {
+        Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> candidate =
+                authorizations.findByRegistrationId(registrationId)
+                .filter(row -> "PENDING".equals(row.getStatus()))
+                .filter(row -> provider != null && provider.equalsIgnoreCase(row.getProvider()))
+                .filter(row -> row.getPaymentUrl() != null && !row.getPaymentUrl().isBlank())
+                .filter(row -> row.getProviderOrderCode() != null && !row.getProviderOrderCode().isBlank());
+        return candidate.filter(row -> providers.require(provider).inspect(row.getProviderOrderCode())
+                .map(snapshot -> Snapshot.PENDING.equals(snapshot.state()))
+                .orElse(false));
+    }
+
+    /**
+     * Called only by {@link PaymentWebhookService} and {@link PaymentReconciliationJob}, after a gateway has
+     * vouched for the payment. It is deliberately not mapped to an HTTP route: a client must never be able to
+     * settle its own booking.
+     *
+     * @return true when this call moved the ledger, false when the registration was already settled. The
+     *         caller needs that answer to decide whether the tickets still have to be announced: two sources
+     *         of payment news (a webhook and the reconciliation job) can both arrive for one payment, and only
+     *         one of them may publish {@code payment.succeeded}.
      */
     @Transactional
-    public void capture(UUID registrationId) {
+    public boolean capture(UUID registrationId) {
         PendingTransaction pending = transactions.findPending(registrationId);
         if (pending == null && !transactions.existsByRegistrationIdAndStatusAndType(registrationId, "SUCCESS", "TICKET_SALE"))
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "Payment has not been authorized");
-        if (transactions.capture(registrationId) == 1 && pending != null && pending.organizerId() != null) {
+        if (transactions.capture(registrationId) != 1) return false;
+        if (pending != null && pending.organizerId() != null) {
             // The ledger moves first: it is the authority, and the projection below only mirrors it.
             // The credit is the escrow liability, not the payable: the money has arrived but it is not the
             // organizer's yet, and only an admin release can turn a hold into a withdrawable balance.
@@ -132,6 +174,7 @@ public class PaymentFinanceService {
             // until the release moves the money, which is exactly what the hold is for.
             balances.recordRevenue(pending.organizerId(), pending.amount());
         }
+        return true;
     }
 
     @Transactional(readOnly = true)
@@ -182,27 +225,70 @@ public class PaymentFinanceService {
      */
     public WithdrawalResponse processWithdrawal(UUID withdrawalId, UUID processorId, String requestedStatus,
                                                 String adminNote) {
-        String status = requestedStatus == null ? "" : requestedStatus.trim().toUpperCase();
-        if (!Set.of("COMPLETED", "REJECTED").contains(status)) {
-            throw new IllegalArgumentException("Withdrawal status must be COMPLETED or REJECTED");
+        return processWithdrawal(withdrawalId, processorId, requestedStatus, adminNote, null);
+    }
+
+    /**
+     * The three states a payout passes through, each with its own rule:
+     * <ul>
+     *   <li>{@code PROCESSING} records who picked the request up and when. No money moves and no event is
+     *       published, because the transfer has not happened yet.</li>
+     *   <li>{@code COMPLETED} requires {@code PROCESSING} first (a direct call from {@code PENDING} starts
+     *       it in the same transaction, so the old one-click flow still works) and records the bank's
+     *       reference before the cash leaves {@code PAYOUT_CLEARING}.</li>
+     *   <li>{@code REJECTED} returns the money to what the organizer can withdraw, from either state.</li>
+     * </ul>
+     * The row update runs before the ledger posting in every branch: it is the conditional update that
+     * picks a single winner, so a concurrent admin cannot post the same movement twice.
+     */
+    public WithdrawalResponse processWithdrawal(UUID withdrawalId, UUID processorId, String requestedStatus,
+                                                String adminNote, String transferReference) {
+        String status = requestedStatus == null ? "" : requestedStatus.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("PROCESSING", "COMPLETED", "REJECTED").contains(status)) {
+            throw new IllegalArgumentException("Withdrawal status must be PROCESSING, COMPLETED or REJECTED");
         }
         var withdrawal = withdrawals.findSnapshotById(withdrawalId)
                 .orElseThrow(() -> new IllegalArgumentException("Withdrawal not found: " + withdrawalId));
         if (!Set.of("PENDING", "PROCESSING").contains(withdrawal.status())) {
-            throw new IllegalStateException("Withdrawal was already processed: " + withdrawalId);
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Withdrawal was already processed: " + withdrawalId);
+        }
+        String note = adminNote == null ? "" : adminNote.trim();
+        if ("PROCESSING".equals(status)) {
+            return tx.execute(ignored -> start(withdrawal, processorId, note));
         }
         String organizerEmail = users.email(withdrawal.organizerId());
-        String note = adminNote == null ? "" : adminNote.trim();
-        return tx.execute(ignored -> complete(withdrawal, organizerEmail, processorId, status, note));
+        return tx.execute(ignored -> complete(withdrawal, organizerEmail, processorId, status, note,
+                transferReference));
+    }
+
+    private WithdrawalResponse start(WithdrawalRepository.WithdrawalSnapshot withdrawal, UUID processorId,
+                                     String note) {
+        if (!"PROCESSING".equals(withdrawal.status())) {
+            if (!withdrawals.startProcessing(withdrawal.id(), processorId, note)
+                    && !"PROCESSING".equals(currentStatus(withdrawal.id()))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Withdrawal was concurrently processed: " + withdrawal.id());
+            }
+        }
+        // Re-read rather than echo the request: the response carries who started it and when.
+        return withdrawals.findResponseById(withdrawal.id()).orElseThrow();
+    }
+
+    /** The row's status right now, used to tell "another admin already moved it" from "it is gone". */
+    private String currentStatus(UUID withdrawalId) {
+        return withdrawals.findSnapshotById(withdrawalId)
+                .map(WithdrawalRepository.WithdrawalSnapshot::status).orElse("MISSING");
     }
 
     private WithdrawalResponse complete(WithdrawalRepository.WithdrawalSnapshot withdrawal, String organizerEmail,
-                                        UUID processorId, String status, String note) {
+                                        UUID processorId, String status, String note, String transferReference) {
         UUID withdrawalId = withdrawal.id();
-        if (!withdrawals.process(withdrawalId, processorId, status, note)) {
-            throw new IllegalStateException("Withdrawal was concurrently processed: " + withdrawalId);
-        }
         if ("REJECTED".equals(status)) {
+            if (!withdrawals.reject(withdrawalId, processorId, note)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Withdrawal was concurrently processed: " + withdrawalId);
+            }
             journal.post("WITHDRAWAL_REJECTED", "WITHDRAWAL", withdrawalId, "withdrawal-rejected:" + withdrawalId,
                     "Withdrawal rejected; the money returns to what the organizer can withdraw",
                     List.of(
@@ -210,6 +296,21 @@ public class PaymentFinanceService {
                             Posting.credit(LedgerAccount.ORGANIZER_PAYABLE, withdrawal.organizerId(), withdrawal.amount())));
             balances.restoreAvailable(withdrawal.organizerId(), withdrawal.amount());
         } else {
+            // Completing from PENDING starts the transfer first, in this same transaction, so the row
+            // still records who began it and when even if an admin skipped the intermediate call.
+            if ("PENDING".equals(withdrawal.status())) {
+                if (!withdrawals.startProcessing(withdrawalId, processorId, note)
+                        && !"PROCESSING".equals(currentStatus(withdrawalId))) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Withdrawal was concurrently processed: " + withdrawalId);
+                }
+            }
+            String reference = transferReference == null || transferReference.isBlank()
+                    ? null : transferReference.trim();
+            if (!withdrawals.complete(withdrawalId, processorId, note, reference, Instant.now())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Withdrawal was concurrently processed: " + withdrawalId);
+            }
             journal.post("WITHDRAWAL_PAID", "WITHDRAWAL", withdrawalId, "withdrawal-paid:" + withdrawalId,
                     "Withdrawal settled; the cash has left the provider account",
                     List.of(
