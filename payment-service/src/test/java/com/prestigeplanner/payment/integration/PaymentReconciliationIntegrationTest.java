@@ -72,6 +72,7 @@ class PaymentReconciliationIntegrationTest {
     void forgetWhatTheGatewayWasSaying() {
         StubGateway.state = null;
         StubGateway.paid = null;
+        StubGateway.inspections.set(0);
     }
 
     @Test
@@ -168,6 +169,78 @@ class PaymentReconciliationIntegrationTest {
                 .isEqualTo("EXPIRED");
     }
 
+    /**
+     * A payment that arrived for a different amount is recorded once, marked so nobody asks again, and
+     * never posted. The second pass is aged deliberately: only the status can keep it out of the queue.
+     */
+    @Test
+    void aMismatchedAmountIsMarkedAndNeverAskedAgain() {
+        UUID registrationId = authorize(new BigDecimal("5000.00"));
+        StubGateway.state = Snapshot.PAID;
+        StubGateway.paid = new BigDecimal("1.00");
+        ageTheAuthorization(registrationId);
+
+        reconciliation.reconcileUnsettledPayments();
+
+        assertThat(captureEntries(registrationId)).isZero();
+        assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
+                .isEqualTo("AMOUNT_MISMATCH");
+        assertThat(column("select outcome from webhook_events where provider_event_id=?",
+                transfer(orderCode(registrationId)))).isEqualTo("AMOUNT_MISMATCH");
+
+        int asked = StubGateway.inspections.get();
+        ageTheAuthorization(registrationId);
+        reconciliation.reconcileUnsettledPayments();
+        assertThat(StubGateway.inspections.get()).isEqualTo(asked);
+        assertThat(captureEntries(registrationId)).isZero();
+    }
+
+    /**
+     * The same loop in the other order: the webhook is the one that saw the mismatch. It has to leave the
+     * row terminal itself, or reconciliation picks the same unanswerable question up again.
+     */
+    @Test
+    void aMismatchedWebhookLeavesNothingForTheJobToRetry() {
+        UUID registrationId = authorize(new BigDecimal("5000.00"));
+        webhooks.handle("RECONGW",
+                body("evt-" + UUID.randomUUID(), orderCode(registrationId), "1.00"), Map.of());
+
+        assertThat(captureEntries(registrationId)).isZero();
+        assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
+                .isEqualTo("AMOUNT_MISMATCH");
+
+        StubGateway.state = Snapshot.PAID;
+        StubGateway.paid = new BigDecimal("1.00");
+        ageTheAuthorization(registrationId);
+        int asked = StubGateway.inspections.get();
+        reconciliation.reconcileUnsettledPayments();
+        assertThat(StubGateway.inspections.get()).isEqualTo(asked);
+        assertThat(captureEntries(registrationId)).isZero();
+    }
+
+    /**
+     * If the local status was left PENDING after the ledger already moved (a lost status write, a row
+     * repaired by hand), the job must repair the row instead of posting the same money twice.
+     */
+    @Test
+    void aRowLeftPendingAfterTheMoneyWasPostedIsRepairedNotPostedAgain() {
+        UUID registrationId = authorize(new BigDecimal("5000.00"));
+        webhooks.handle("RECONGW",
+                body("evt-" + UUID.randomUUID(), orderCode(registrationId), "5000.00"), Map.of());
+        jdbc.update("update payment_authorizations set status='PENDING' where registration_id=?", registrationId);
+        StubGateway.state = Snapshot.PAID;
+        StubGateway.paid = new BigDecimal("5000.00");
+        ageTheAuthorization(registrationId);
+
+        reconciliation.reconcileUnsettledPayments();
+
+        assertThat(captureEntries(registrationId)).isEqualTo(1);
+        assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
+                .isEqualTo("SUCCEEDED");
+        assertThat(count("select count(*) from payment_outbox where event_type='payment.succeeded' and aggregate_id=?",
+                registrationId)).isEqualTo(1);
+    }
+
     private UUID authorize(BigDecimal amount) {
         UUID registrationId = UUID.randomUUID();
         finance.authorize(registrationId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), amount,
@@ -225,6 +298,8 @@ class PaymentReconciliationIntegrationTest {
         private static final ObjectMapper JSON = new ObjectMapper();
         static volatile String state;
         static volatile BigDecimal paid;
+        static final java.util.concurrent.atomic.AtomicInteger inspections =
+                new java.util.concurrent.atomic.AtomicInteger();
 
         @Override
         public com.prestigeplanner.payment.provider.PaymentAuthorization authorize(
@@ -252,6 +327,7 @@ class PaymentReconciliationIntegrationTest {
         public Optional<Snapshot> inspect(String providerOrderCode) {
             // The reference is derived from the order code rather than held in a field: every row the job
             // asks about has to come back with its own transfer, exactly as the real gateway would.
+            inspections.incrementAndGet();
             return state == null ? Optional.empty()
                     : Optional.of(new Snapshot(state, paid, transfer(providerOrderCode)));
         }

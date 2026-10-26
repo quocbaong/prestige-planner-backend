@@ -8,6 +8,7 @@ import com.prestigeplanner.payment.provider.WebhookVerification;
 import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
 import com.prestigeplanner.payment.service.PaymentReconciliationJob;
 import com.prestigeplanner.payment.service.PaymentWebhookService;
+import com.prestigeplanner.payment.service.PaymentWebhookService.Outcome;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -29,7 +30,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * The webhook has no retry on this side, so this job is what stands between "the payer's money left their
- * bank" and "nothing here ever recorded it". Each test is one of the four things the gateway can say.
+ * bank" and "nothing here ever recorded it". Each test is one of the things the gateway can say.
  */
 class PaymentReconciliationJobTest {
     private final PaymentAuthorizationRepository authorizations = mock(PaymentAuthorizationRepository.class);
@@ -43,13 +44,14 @@ class PaymentReconciliationJobTest {
         when(authorizations.findUnsettledPending(any(), anyInt())).thenReturn(List.of(pending));
         when(providers.require("PAYOS")).thenReturn(gatewayReturning(new Snapshot(
                 Snapshot.PAID, new BigDecimal("5000"), "FT24000000001")));
+        when(webhooks.settleFromGateway("PAYOS", "FT24000000001", "123456", new BigDecimal("5000")))
+                .thenReturn(Outcome.ACCEPTED);
 
         job.reconcileUnsettledPayments();
 
         // The transfer reference, not a locally invented id: a webhook for the same money that arrives later
         // has to land on this receipt row instead of posting a second entry.
-        verify(webhooks).settle("PAYOS", "FT24000000001", "123456", new BigDecimal("5000"),
-                WebhookVerification.PAID);
+        verify(webhooks).settleFromGateway("PAYOS", "FT24000000001", "123456", new BigDecimal("5000"));
     }
 
     @Test
@@ -76,6 +78,42 @@ class PaymentReconciliationJobTest {
 
         verify(authorizations).markStatus(pending.getRegistrationId(), Snapshot.EXPIRED);
         verifyNoInteractions(webhooks);
+    }
+
+    /**
+     * A mismatch is terminal. The settlement service marks the row, so the next pass no longer selects it;
+     * the job only reports it loudly because the money still needs a person.
+     */
+    @Test
+    void aMismatchedAmountIsNotRetriedAsIfItWereStillUnpaid() {
+        PaymentAuthorization pending = pendingAuthorization();
+        when(authorizations.findUnsettledPending(any(), anyInt())).thenReturn(List.of(pending));
+        when(providers.require("PAYOS")).thenReturn(gatewayReturning(
+                new Snapshot(Snapshot.PAID, new BigDecimal("1.00"), "FT24000000001")));
+        when(webhooks.settleFromGateway("PAYOS", "FT24000000001", "123456", new BigDecimal("1.00")))
+                .thenReturn(Outcome.AMOUNT_MISMATCH);
+
+        assertThatCode(job::reconcileUnsettledPayments).doesNotThrowAnyException();
+
+        verify(webhooks).settleFromGateway("PAYOS", "FT24000000001", "123456", new BigDecimal("1.00"));
+    }
+
+    /**
+     * A payment that is already in the ledger is not posted twice; the settlement service repairs a row
+     * that an earlier, non-settling delivery left PENDING.
+     */
+    @Test
+    void anAlreadySettledPaymentAddsNothing() {
+        PaymentAuthorization pending = pendingAuthorization();
+        when(authorizations.findUnsettledPending(any(), anyInt())).thenReturn(List.of(pending));
+        when(providers.require("PAYOS")).thenReturn(gatewayReturning(
+                new Snapshot(Snapshot.PAID, new BigDecimal("5000"), "FT24000000001")));
+        when(webhooks.settleFromGateway("PAYOS", "FT24000000001", "123456", new BigDecimal("5000")))
+                .thenReturn(Outcome.ALREADY_SETTLED);
+
+        assertThatCode(job::reconcileUnsettledPayments).doesNotThrowAnyException();
+
+        verify(webhooks).settleFromGateway("PAYOS", "FT24000000001", "123456", new BigDecimal("5000"));
     }
 
     /**

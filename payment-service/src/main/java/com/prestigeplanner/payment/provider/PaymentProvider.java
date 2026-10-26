@@ -19,6 +19,23 @@ public interface PaymentProvider {
                                    BigDecimal amount, String description);
 
     /**
+     * Creates a replacement link under a new order code when the previous one can no longer be paid.
+     *
+     * <p>A gateway keys a payment by its order code and keeps that code after the link closes, so a dead
+     * link cannot be revived and its code cannot be reused. The abandoned code is passed so the replacement
+     * is derived deterministically: two retries of the same dead link must reach the same replacement rather
+     * than minting two.
+     *
+     * <p>The default refuses rather than falling back to {@code authorize}: silently reusing the dead code
+     * is exactly the duplicate-order 500 this method exists to remove. A provider that cannot replace a link
+     * says so the moment a retry needs one.
+     */
+    default PaymentAuthorization replace(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                         BigDecimal amount, String description, String abandonedOrderCode) {
+        throw new UnsupportedOperationException(providerName() + " cannot replace a payment link");
+    }
+
+    /**
      * @param rawBody the request body exactly as it arrived, before anything on our side has parsed it
      * @param headers the request headers; a gateway that signs in a header reads them here, a gateway
      *                that signs inside the body (PayOS) ignores them

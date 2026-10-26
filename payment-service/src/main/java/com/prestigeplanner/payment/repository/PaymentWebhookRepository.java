@@ -34,4 +34,17 @@ public interface PaymentWebhookRepository extends JpaRepository<WebhookEvent, UU
     @Transactional
     @Query(value = "UPDATE webhook_events SET outcome=:outcome WHERE id=:id", nativeQuery = true)
     int recordOutcome(@Param("id") UUID id, @Param("outcome") String outcome);
+
+    /**
+     * Rewrites the conclusion of a delivery that is already recorded, found by the same natural key the
+     * insert uses. Reconciliation needs this when it settles money a non-settling delivery (a mismatch or
+     * a failed attempt) left a receipt for: the receipt must end up saying what actually happened, not
+     * what the earlier attempt guessed.
+     */
+    @Modifying
+    @Transactional
+    @Query(value = "UPDATE webhook_events SET outcome=:outcome "
+            + "WHERE provider=:provider AND provider_event_id=:providerEventId", nativeQuery = true)
+    int recordOutcome(@Param("provider") String provider, @Param("providerEventId") String providerEventId,
+                      @Param("outcome") String outcome);
 }

@@ -130,6 +130,10 @@ class PaymentWebhookIdempotencyIntegrationTest {
         assertThat(captureEntries(registrationId)).isZero();
         assertThat(column("select status from transactions where registration_id=?", registrationId))
                 .isEqualTo("PENDING");
+        // The row leaves PENDING so the reconciliation job stops asking the gateway the same question:
+        // a mismatch is not something a retry can fix, only a person can.
+        assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
+                .isEqualTo("AMOUNT_MISMATCH");
     }
 
     @Test

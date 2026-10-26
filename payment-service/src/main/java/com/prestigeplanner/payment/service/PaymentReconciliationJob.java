@@ -3,8 +3,8 @@ package com.prestigeplanner.payment.service;
 import com.prestigeplanner.payment.entity.PaymentAuthorization;
 import com.prestigeplanner.payment.provider.PaymentProviderService;
 import com.prestigeplanner.payment.provider.PaymentProvider.Snapshot;
-import com.prestigeplanner.payment.provider.WebhookVerification;
 import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
+import com.prestigeplanner.payment.service.PaymentWebhookService.Outcome;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,7 +27,7 @@ import java.util.List;
  * timer, and the payer's money sits at the gateway with nothing here recording that it arrived.
  *
  * <p>So this job asks the gateway directly about authorisations the webhook never settled. It posts through
- * the same {@link PaymentWebhookService#settle} the webhook uses, with the gateway's transfer reference as
+ * {@link PaymentWebhookService#settleFromGateway the snapshot path} with the gateway's transfer reference as
  * the event id, so a delivery that arrives later — or a payment this job settles while a retry is in flight —
  * still produces exactly one ledger movement and one {@code payment.succeeded}.
  *
@@ -91,10 +91,23 @@ public class PaymentReconciliationJob {
             return;
         }
         if (Snapshot.PAID.equals(snapshot.state())) {
-            webhooks.settle(authorization.getProvider(), settlementId(authorization, snapshot),
-                    authorization.getProviderOrderCode(), snapshot.amountPaid(), WebhookVerification.PAID);
-            log.info("Reconciled payment {} for registration {} the webhook never delivered",
-                    authorization.getProviderOrderCode(), authorization.getRegistrationId());
+            Outcome outcome = webhooks.settleFromGateway(authorization.getProvider(),
+                    settlementId(authorization, snapshot), authorization.getProviderOrderCode(),
+                    snapshot.amountPaid());
+            if (outcome == Outcome.ACCEPTED) {
+                log.info("Reconciled payment {} for registration {} the webhook never delivered",
+                        authorization.getProviderOrderCode(), authorization.getRegistrationId());
+            } else if (outcome == Outcome.ALREADY_SETTLED) {
+                log.info("Payment {} for registration {} was already in the ledger",
+                        authorization.getProviderOrderCode(), authorization.getRegistrationId());
+            } else {
+                // The amount the gateway paid is not the amount this platform asked for. The row has been
+                // marked AMOUNT_MISMATCH by the settlement service, so it will not be asked about again;
+                // the money still needs a person.
+                log.error("UNPOSTED MONEY: payment {} for registration {} paid {} but authorised {}",
+                        authorization.getProviderOrderCode(), authorization.getRegistrationId(),
+                        snapshot.amountPaid(), authorization.getAmount());
+            }
             return;
         }
         // The link is dead without being paid. Recording the gateway's verdict ends the scanning of this row

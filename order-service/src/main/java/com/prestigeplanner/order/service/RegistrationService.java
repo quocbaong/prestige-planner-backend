@@ -1,6 +1,7 @@
 package com.prestigeplanner.order.service;
 
 import com.prestigeplanner.order.dto.request.RegisterEventRequest;
+import com.prestigeplanner.order.dto.response.PaymentAuthorizationResponse;
 import com.prestigeplanner.order.dto.response.RegistrationDetailResponse;
 
 import java.util.List;
@@ -23,4 +24,7 @@ public interface RegistrationService {
     RegistrationDetailResponse cancel(UUID eventId, UUID registrationId, UUID attendeeId);
 
     List<RegistrationDetailResponse> mine(UUID attendeeId);
+
+    /** The live payment link (or the reason there is no longer one) for a pending registration. */
+    PaymentAuthorizationResponse paymentLink(UUID registrationId, UUID attendeeId);
 }

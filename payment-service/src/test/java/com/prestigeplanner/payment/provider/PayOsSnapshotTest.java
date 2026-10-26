@@ -8,6 +8,7 @@ import vn.payos.model.v2.paymentRequests.Transaction;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -17,6 +18,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  * local E2E in {@code docs/payment-payos-local-e2e.md} is for.
  */
 class PayOsSnapshotTest {
+
+    @Test
+    void aReplacementMovesTheOrderCodeForwardWithoutReusingTheDeadOne() {
+        UUID registrationId = UUID.randomUUID();
+        long first = PayOsPaymentStrategy.orderCodeFor(registrationId);
+        long replacement = PayOsPaymentStrategy.replacementOrderCode(registrationId, String.valueOf(first));
+
+        assertThat(replacement).isNotEqualTo(first);
+        // A retry of the retry has to move again; deriving from the abandoned code is what makes it stable
+        // for the same dead link without ever returning to a code PayOS still holds.
+        assertThat(PayOsPaymentStrategy.replacementOrderCode(registrationId, String.valueOf(replacement)))
+                .isNotEqualTo(replacement);
+    }
 
     @Test
     void aPaidLinkCarriesTheTransferReferenceAndWhatWasActuallyPaid() {

@@ -33,6 +33,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -41,7 +42,8 @@ import static org.mockito.Mockito.when;
  * <p>The order code PayOS is given is derived from the registration id, so a second {@code create} for the
  * same booking is never a new payment: it is either refused as a duplicate order code — turning a retry into
  * a 500 for an order whose link is still live — or it mints a second link for one booking. Reusing the live
- * link is the only outcome that keeps one order on one payment.
+ * link is the only outcome that keeps one order on one payment. A dead link is the exception: it cannot be
+ * paid, and PayOS keeps its code, so the retry has to ask for a replacement under a new code.
  */
 class PaymentLinkReuseTest {
     private final PaymentAuthorizationRepository authorizations = mock(PaymentAuthorizationRepository.class);
@@ -62,7 +64,8 @@ class PaymentLinkReuseTest {
     @Test
     void aRetryOfALiveLinkIsHandedTheLinkThePayerAlreadyHas() {
         UUID registrationId = UUID.randomUUID();
-        when(authorizations.findByRegistrationId(registrationId)).thenReturn(Optional.of(pendingRow(registrationId)));
+        when(authorizations.findByRegistrationIdForUpdate(registrationId))
+                .thenReturn(Optional.of(row(registrationId, "PENDING")));
         when(providers.require("PAYOS")).thenReturn(gateway(new Snapshot(
                 Snapshot.PENDING, null, null)));
 
@@ -77,36 +80,64 @@ class PaymentLinkReuseTest {
                 anyString(), anyString(), anyString());
     }
 
-    /** An expired link is not a payment the payer can use, so a retry has to ask for a new one. */
+    /**
+     * A paid link is not a link the payer can use, but it is also not one that may be replaced: the money
+     * has already left the payer's bank, and a second link would invite a second payment.
+     */
     @Test
-    void aLinkTheGatewayNoLongerHonoursIsReplaced() {
+    void aPaidLinkIsReportedAsPaidWithoutMintingAnother() {
         UUID registrationId = UUID.randomUUID();
-        when(authorizations.findByRegistrationId(registrationId)).thenReturn(Optional.of(pendingRow(registrationId)));
+        when(authorizations.findByRegistrationIdForUpdate(registrationId))
+                .thenReturn(Optional.of(row(registrationId, "PENDING")));
         when(providers.require("PAYOS")).thenReturn(gateway(new Snapshot(
-                Snapshot.EXPIRED, null, null)));
-        when(providers.authorize(eq("PAYOS"), eq(registrationId), any(), any(), any(), any(), anyString()))
-                .thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
-                        "999999", "PENDING", "https://pay.payos.vn/web/link-2", "Redirect to the PayOS checkout page"));
+                Snapshot.PAID, new BigDecimal("5000"), "FT24000000001")));
+
+        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+                new BigDecimal("5000"), "Ticket", "PAYOS");
+
+        assertThat(response.getStatus()).isEqualTo("PAID");
+        assertThat(response.getPaymentUrl()).isNull();
+        verify(providers, never()).authorize(anyString(), any(), any(), any(), any(), any(), any());
+        verify(authorizations, never()).upsert(any(), any(), any(), any(), any(), anyString(), anyString(),
+                anyString(), anyString(), anyString());
+    }
+
+    /** An expired link is not a payment the payer can use, so a retry asks the gateway for a replacement. */
+    @Test
+    void aLinkTheGatewayNoLongerHonoursIsReplacedUnderANewOrderCode() {
+        UUID registrationId = UUID.randomUUID();
+        when(authorizations.findByRegistrationIdForUpdate(registrationId))
+                .thenReturn(Optional.of(row(registrationId, "PENDING")));
+        com.prestigeplanner.payment.provider.PaymentAuthorization replacement =
+                new com.prestigeplanner.payment.provider.PaymentAuthorization(
+                        "999999", "PENDING", "https://pay.payos.vn/web/link-2",
+                        "Redirect to the PayOS checkout page");
+        when(providers.require("PAYOS")).thenReturn(gateway(
+                new Snapshot(Snapshot.EXPIRED, null, null), replacement));
 
         PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
                 new BigDecimal("5000"), "Ticket", "PAYOS");
 
         assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-2");
         assertThat(response.getPaymentId()).isEqualTo("999999");
+        // A replacement is a new gateway order, not another create against the dead code.
+        verify(providers, never()).authorize(anyString(), any(), any(), any(), any(), any(), any());
+        verify(authorizations).upsert(any(), eq(registrationId), any(), any(), any(), eq("PAYOS"),
+                eq("PENDING"), eq("https://pay.payos.vn/web/link-2"), anyString(), eq("999999"));
     }
 
     /** A row naming another gateway describes a payment this one did not mint, so its link is not ours. */
     @Test
     void aRowBelongingToAnotherGatewayIsNotReused() {
         UUID registrationId = UUID.randomUUID();
-        PaymentAuthorization otherGateway = pendingRow(registrationId);
+        PaymentAuthorization otherGateway = row(registrationId, "PENDING");
         otherGateway.setProvider("OTHERGW");
-        when(authorizations.findByRegistrationId(registrationId)).thenReturn(Optional.of(otherGateway));
-        when(providers.require("PAYOS")).thenReturn(gateway(new Snapshot(
-                Snapshot.PENDING, null, null)));
+        when(authorizations.findByRegistrationIdForUpdate(registrationId))
+                .thenReturn(Optional.of(otherGateway));
         when(providers.authorize(eq("PAYOS"), eq(registrationId), any(), any(), any(), any(), anyString()))
                 .thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
-                        "777777", "PENDING", "https://pay.payos.vn/web/link-3", "Redirect to the PayOS checkout page"));
+                        "777777", "PENDING", "https://pay.payos.vn/web/link-3",
+                        "Redirect to the PayOS checkout page"));
 
         PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
                 new BigDecimal("5000"), "Ticket", "PAYOS");
@@ -114,13 +145,63 @@ class PaymentLinkReuseTest {
         assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-3");
     }
 
-    private static PaymentAuthorization pendingRow(UUID registrationId) {
+    /**
+     * A local status can lag behind the gateway (a job closed the row a moment before the payer paid). The
+     * gateway's answer is the one that matters: hand back the same link and repair the row rather than
+     * creating a second one.
+     */
+    @Test
+    void aLocalStatusThatLagsBehindALiveGatewayLinkIsRepaired() {
+        UUID registrationId = UUID.randomUUID();
+        when(authorizations.findByRegistrationIdForUpdate(registrationId))
+                .thenReturn(Optional.of(row(registrationId, "EXPIRED")));
+        when(providers.require("PAYOS")).thenReturn(gateway(new Snapshot(
+                Snapshot.PENDING, null, null)));
+
+        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+                new BigDecimal("5000"), "Ticket", "PAYOS");
+
+        assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-1");
+        verify(authorizations).markStatus(registrationId, "PENDING");
+    }
+
+    /** A settled row is settled regardless of what the caller is retrying; no second link is minted. */
+    @Test
+    void aSettledRegistrationIsReportedAsSettledWithoutCallingTheGateway() {
+        UUID registrationId = UUID.randomUUID();
+        when(authorizations.findByRegistrationIdForUpdate(registrationId))
+                .thenReturn(Optional.of(row(registrationId, "SUCCEEDED")));
+
+        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+                new BigDecimal("5000"), "Ticket", "PAYOS");
+
+        assertThat(response.getStatus()).isEqualTo("SUCCEEDED");
+        assertThat(response.getPaymentUrl()).isNull();
+        verifyNoInteractions(providers);
+    }
+
+    /** Money arrived, but not the amount this platform asked for: never mint a second link for it. */
+    @Test
+    void aMismatchedRegistrationIsReportedAsPaidWithoutCallingTheGateway() {
+        UUID registrationId = UUID.randomUUID();
+        when(authorizations.findByRegistrationIdForUpdate(registrationId))
+                .thenReturn(Optional.of(row(registrationId, "AMOUNT_MISMATCH")));
+
+        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+                new BigDecimal("5000"), "Ticket", "PAYOS");
+
+        assertThat(response.getStatus()).isEqualTo("PAID");
+        assertThat(response.getPaymentUrl()).isNull();
+        verifyNoInteractions(providers);
+    }
+
+    private static PaymentAuthorization row(UUID registrationId, String status) {
         return PaymentAuthorization.builder()
                 .id(UUID.randomUUID())
                 .registrationId(registrationId)
                 .amount(new BigDecimal("5000"))
                 .provider("PAYOS")
-                .status("PENDING")
+                .status(status)
                 .providerOrderCode("123456")
                 .paymentUrl("https://pay.payos.vn/web/link-1")
                 .message("Redirect to the PayOS checkout page")
@@ -128,10 +209,24 @@ class PaymentLinkReuseTest {
     }
 
     private static PaymentProvider gateway(Snapshot snapshot) {
+        return gateway(snapshot, null);
+    }
+
+    private static PaymentProvider gateway(Snapshot snapshot,
+                                           com.prestigeplanner.payment.provider.PaymentAuthorization replacement) {
         return new StubGateway() {
             @Override
             public Optional<Snapshot> inspect(String providerOrderCode) {
                 return Optional.of(snapshot);
+            }
+
+            @Override
+            public com.prestigeplanner.payment.provider.PaymentAuthorization replace(
+                    UUID registrationId, UUID userId, UUID eventId, UUID organizerId, BigDecimal amount,
+                    String description, String abandonedOrderCode) {
+                if (replacement == null)
+                    throw new UnsupportedOperationException("this test did not ask for a replacement");
+                return replacement;
             }
         };
     }

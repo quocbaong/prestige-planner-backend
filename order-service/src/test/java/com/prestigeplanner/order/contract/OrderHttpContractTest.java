@@ -228,6 +228,26 @@ class OrderHttpContractTest {
     }
 
     @Test
+    void anAttendeeCanAskForThePaymentLinkOfTheirPendingRegistration() throws Exception {
+        when(service.paymentLink(registrationId, attendeeId)).thenReturn(
+                PaymentAuthorizationResponse.builder()
+                        .paymentId("ORDER-1")
+                        .status("PENDING")
+                        .paymentUrl("https://pay.payos.vn/web/link-1")
+                        .message("Redirect to the PayOS checkout page")
+                        .build());
+
+        mvc.perform(post("/api/v1/attendee/registrations/{registrationId}/payment-link", registrationId)
+                        .principal(attendee))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentId").value("ORDER-1"))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.paymentUrl").value("https://pay.payos.vn/web/link-1"));
+
+        verify(service).paymentLink(registrationId, attendeeId);
+    }
+
+    @Test
     void registerIgnoresClientIdentityHeaders() throws Exception {
         when(service.register(
                         any(UUID.class),

@@ -597,6 +597,31 @@ public class OrderApplicationService {
                 .toList();
     }
 
+    /**
+     * The payment link of a registration that is still waiting for payment, refreshed if the gateway has
+     * closed the old one.
+     *
+     * <p>This is the read/refresh path an attendee needs after a reload: the registration list does not
+     * carry a link, and re-posting the whole booking to get one is not something a client should have to do.
+     * The payment service decides whether the stored link is live, has already been paid, or has to be
+     * replaced, so this method stays a guard around it.
+     */
+    @Transactional
+    public PaymentAuthorizationResponse paymentLink(UUID registrationId, UUID attendeeId) {
+        Map<String, Object> r = store.registration(registrationId);
+        if (!attendeeId.equals(r.get("attendee_id")))
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Registration belongs to another attendee");
+        if (!"PENDING".equals(String.valueOf(r.get("status"))))
+            throw conflict("Registration is no longer awaiting payment");
+        BigDecimal amount = money(r.get("final_amount"));
+        if (amount.signum() <= 0) throw conflict("Registration has no payment due");
+        UUID eventId = (UUID) r.get("event_id");
+        EventSnapshotResponse event = snapshot(eventId);
+        return payment.authorize(registrationId, attendeeId, eventId, event.getOrganizerId(), amount,
+                "Ticket purchase: " + event.getTitle());
+    }
+
     public List<RegistrationResponse> eventRegistrations(UUID eventId) {
         return eventRegistrationsUnchecked(eventId);
     }

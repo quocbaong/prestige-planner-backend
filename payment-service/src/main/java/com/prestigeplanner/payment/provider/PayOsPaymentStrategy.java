@@ -87,7 +87,21 @@ public class PayOsPaymentStrategy implements PaymentProvider {
     @Override
     public PaymentAuthorization authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                           BigDecimal amount, String description) {
-        long orderCode = orderCodeFor(registrationId);
+        return create(registrationId, orderCodeFor(registrationId), amount);
+    }
+
+    /**
+     * A dead link keeps its order code at PayOS, so the replacement needs a new one. It is derived from the
+     * abandoned code, which makes a retry of the same dead link land on the same replacement instead of
+     * minting a second one.
+     */
+    @Override
+    public PaymentAuthorization replace(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                        BigDecimal amount, String description, String abandonedOrderCode) {
+        return create(registrationId, replacementOrderCode(registrationId, abandonedOrderCode), amount);
+    }
+
+    private PaymentAuthorization create(UUID registrationId, long orderCode, BigDecimal amount) {
         if (amount.stripTrailingZeros().scale() > 0) {
             throw new IllegalArgumentException("PayOS settles whole dong, and this amount is not whole: " + amount);
         }
@@ -262,9 +276,30 @@ public class PayOsPaymentStrategy implements PaymentProvider {
                 && (data.getTransactionDateTime() == null || data.getTransactionDateTime().isBlank());
     }
 
-    private static long orderCodeFor(UUID registrationId) {
+    static long orderCodeFor(UUID registrationId) {
         long mixed = registrationId.getMostSignificantBits() ^ registrationId.getLeastSignificantBits();
         return Math.floorMod(mixed, ORDER_CODE_SPACE);
+    }
+
+    /**
+     * The next code in this registration's sequence, derived from the code being abandoned so a retry of
+     * the same dead link asks for the same replacement. A code that is not in the sequence (a legacy or
+     * foreign value) still moves one step forward rather than wrapping back onto the abandoned code.
+     */
+    static long replacementOrderCode(UUID registrationId, String abandonedOrderCode) {
+        long base = orderCodeFor(registrationId);
+        long abandoned = parseOrderCode(abandonedOrderCode, base);
+        long offset = Math.floorMod(abandoned - base, ORDER_CODE_SPACE);
+        return Math.floorMod(base + offset + 1, ORDER_CODE_SPACE);
+    }
+
+    private static long parseOrderCode(String value, long fallback) {
+        if (value == null || value.isBlank()) return fallback;
+        try {
+            return Math.floorMod(Long.parseLong(value.trim()), ORDER_CODE_SPACE);
+        } catch (NumberFormatException notOurs) {
+            return fallback;
+        }
     }
 
     /**

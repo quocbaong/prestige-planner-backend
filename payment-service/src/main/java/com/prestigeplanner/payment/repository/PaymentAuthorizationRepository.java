@@ -28,8 +28,9 @@ public interface PaymentAuthorizationRepository extends JpaRepository<PaymentAut
     @Query(value = """
             INSERT INTO payment_authorizations(id,registration_id,user_id,event_id,amount,provider,status,payment_url,message,provider_order_code)
             VALUES (:id,:registrationId,:userId,:eventId,:amount,:provider,:status,:paymentUrl,:message,:providerOrderCode)
-            ON CONFLICT (registration_id) DO UPDATE SET status=excluded.status,payment_url=excluded.payment_url,
-            message=excluded.message,provider_order_code=excluded.provider_order_code,updated_at=now()
+            ON CONFLICT (registration_id) DO UPDATE SET provider=excluded.provider,status=excluded.status,
+            payment_url=excluded.payment_url,message=excluded.message,
+            provider_order_code=excluded.provider_order_code,updated_at=now()
             """, nativeQuery = true)
     int upsert(@Param("id") UUID id, @Param("registrationId") UUID registrationId,
                @Param("userId") UUID userId, @Param("eventId") UUID eventId,
@@ -49,11 +50,35 @@ public interface PaymentAuthorizationRepository extends JpaRepository<PaymentAut
     /** One row per registration (the upsert conflicts on it), which is how the sandbox page finds its payment. */
     Optional<PaymentAuthorization> findByRegistrationId(UUID registrationId);
 
+    /**
+     * The same row, held for the rest of the caller's transaction.
+     *
+     * <p>A retry that finds a dead link has to replace it under a new order code. Two concurrent retries
+     * must agree on one replacement; without this lock both would read the same dead code, derive the same
+     * replacement code and race the gateway, turning a retry into a duplicate-order 500.
+     */
+    @Query(value = "SELECT * FROM payment_authorizations WHERE registration_id=:registrationId FOR UPDATE",
+            nativeQuery = true)
+    Optional<PaymentAuthorization> findByRegistrationIdForUpdate(@Param("registrationId") UUID registrationId);
+
     @Modifying
     @Transactional
     @Query(value = "UPDATE payment_authorizations SET status=:status,updated_at=now() "
             + "WHERE registration_id=:registrationId", nativeQuery = true)
     int markStatus(@Param("registrationId") UUID registrationId, @Param("status") String status);
+
+    /**
+     * Writes a terminal conclusion only while the row is still waiting.
+     *
+     * <p>A mismatch is a reason to stop asking, not a verdict that may overwrite one already reached: a
+     * late, bogus delivery for a booking that has since settled must not turn SUCCEEDED back into
+     * AMOUNT_MISMATCH. The {@code status='PENDING'} predicate is what makes that impossible.
+     */
+    @Modifying
+    @Transactional
+    @Query(value = "UPDATE payment_authorizations SET status=:status,updated_at=now() "
+            + "WHERE registration_id=:registrationId AND status='PENDING'", nativeQuery = true)
+    int markStatusIfPending(@Param("registrationId") UUID registrationId, @Param("status") String status);
 
     /**
      * Authorisations the webhook never settled, oldest first, so the reconciliation job can ask the gateway

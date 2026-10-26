@@ -80,8 +80,7 @@ public class PaymentWebhookService {
     }
 
     /**
-     * The one place money is posted, whether the news came from a webhook or from
-     * {@link PaymentReconciliationJob} asking the gateway itself.
+     * The one place money is posted, whether the news came from a webhook or from a gateway snapshot.
      *
      * <p>Both callers pass the gateway's own event id for the settlement, which is what lets the two paths
      * recognise each other: the reconciliation job settles with the transfer reference, and the late webhook
@@ -118,6 +117,12 @@ public class PaymentWebhookService {
             // match is what this platform asked for, and moving that number into the ledger would record
             // money nobody here authorised. Keep the receipt, answer 2xx (a retry cannot fix it) and make
             // the mismatch loud enough to be reconciled by hand.
+            //
+            // Marking the row is what ends the infinite retry: the reconciliation job scans PENDING rows,
+            // and a mismatch recorded only on the receipt left the row PENDING, so every pass asked again,
+            // got ALREADY_SETTLED from the duplicate receipt, and wrote nothing. The conditional update
+            // keeps a settled booking from being downgraded by a late, bogus delivery.
+            authorizations.markStatusIfPending(authorization.getRegistrationId(), "AMOUNT_MISMATCH");
             webhooks.recordOutcome(rowId, "AMOUNT_MISMATCH");
             log.warn("Refusing to post: {} webhook for registration {} quoted {}, authorised {}",
                     providerName, authorization.getRegistrationId(), amount,
@@ -140,6 +145,75 @@ public class PaymentWebhookService {
         authorizations.markStatus(registrationId, SUCCEEDED);
         appendSucceeded(registrationId, providerName, providerEventId, orderCode, amount);
         webhooks.recordOutcome(rowId, "ACCEPTED");
+    }
+
+    /**
+     * Settles money the gateway itself reports as paid, on behalf of the reconciliation job.
+     *
+     * <p>It differs from {@link #settle} in one place: a receipt row written by an earlier delivery does
+     * not end the attempt. That row may say {@code AMOUNT_MISMATCH} or {@code IGNORED_FAILED}, and the
+     * gateway may since have reported the same payment as fully paid; the receipt records an earlier
+     * conclusion, not the ledger. What makes this safe to repeat is capture itself, which moves the
+     * registration out of PENDING with a conditional update, so only one caller can post the money.
+     *
+     * <p>This is also why a mismatch here writes the row status: returning {@code AMOUNT_MISMATCH} without
+     * it left the authorisation PENDING, and every pass asked the same unanswerable question again.
+     */
+    @Transactional
+    public Outcome settleFromGateway(String providerName, String providerEventId, String orderCode,
+                                     BigDecimal amount) {
+        if (isBlank(orderCode))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Gateway reported no payment reference");
+        PaymentAuthorization authorization = authorizations
+                .findByProviderOrderCode(providerName, orderCode)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "No payment authorisation for reference " + orderCode));
+
+        UUID rowId = UUID.randomUUID();
+        boolean firstReceipt = webhooks.insertIfNew(rowId, providerName, providerEventId, orderCode, amount,
+                WebhookVerification.PAID, null) == 1;
+        if (amount == null || amount.compareTo(authorization.getAmount()) != 0) {
+            authorizations.markStatusIfPending(authorization.getRegistrationId(), "AMOUNT_MISMATCH");
+            recordOutcome(rowId, firstReceipt, providerName, providerEventId, "AMOUNT_MISMATCH");
+            log.warn("Refusing to post: {} reports {} paid for registration {}, authorised {}",
+                    providerName, amount, authorization.getRegistrationId(), authorization.getAmount());
+            return Outcome.AMOUNT_MISMATCH;
+        }
+
+        UUID registrationId = authorization.getRegistrationId();
+        if (!finance.capture(registrationId)) {
+            // Capture is the idempotency barrier: false means the ledger already holds this money. If the
+            // row is still PENDING, an earlier delivery recorded a non-settling outcome; repair it so the
+            // job stops scanning a payment that has already arrived.
+            authorizations.markStatus(registrationId, SUCCEEDED);
+            if (firstReceipt) webhooks.recordOutcome(rowId, "ALREADY_SETTLED");
+            log.info("Payment for registration {} was already settled; {} adds nothing", registrationId,
+                    providerEventId);
+            return Outcome.ALREADY_SETTLED;
+        }
+        authorizations.markStatus(registrationId, SUCCEEDED);
+        appendSucceeded(registrationId, providerName, providerEventId, orderCode, amount);
+        recordOutcome(rowId, firstReceipt, providerName, providerEventId, "ACCEPTED");
+        return Outcome.ACCEPTED;
+    }
+
+    private void recordOutcome(UUID rowId, boolean firstReceipt, String providerName, String providerEventId,
+                               String outcome) {
+        if (firstReceipt) {
+            webhooks.recordOutcome(rowId, outcome);
+        } else {
+            webhooks.recordOutcome(providerName, providerEventId, outcome);
+        }
+    }
+
+    /** What a settlement attempt concluded; the reconciliation job counts each answer. */
+    public enum Outcome {
+        /** Capture ran and the ledger moved. */
+        ACCEPTED,
+        /** The ledger already held this payment; nothing moved and the row was repaired to SUCCEEDED. */
+        ALREADY_SETTLED,
+        /** The gateway paid a different amount than this platform authorised; nothing was posted. */
+        AMOUNT_MISMATCH
     }
 
     private void appendSucceeded(UUID registrationId, String provider, String providerEventId, String orderCode,

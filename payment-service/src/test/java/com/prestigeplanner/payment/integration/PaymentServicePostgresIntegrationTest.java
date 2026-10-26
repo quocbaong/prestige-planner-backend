@@ -5,6 +5,7 @@ import com.prestigeplanner.payment.client.UserDirectoryClient;
 import com.prestigeplanner.payment.dto.request.CreateWithdrawalRequest;
 import com.prestigeplanner.payment.provider.PaymentAuthorization;
 import com.prestigeplanner.payment.provider.PaymentProvider;
+import com.prestigeplanner.payment.provider.PaymentProvider.Snapshot;
 import com.prestigeplanner.payment.provider.WebhookVerification;
 import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
@@ -497,10 +498,10 @@ class PaymentServicePostgresIntegrationTest {
             return WebhookVerification.invalid("stub: no webhooks in this test");
         }
 
-        /** Nothing real is behind this stub, so there is no gateway to ask about an unsettled payment. */
+        /** The stub honours the link it minted: a retry has to reuse it, not ask for a replacement. */
         @Override
         public java.util.Optional<com.prestigeplanner.payment.provider.PaymentProvider.Snapshot> inspect(String providerOrderCode) {
-            return java.util.Optional.empty();
+            return java.util.Optional.of(new Snapshot(Snapshot.PENDING, null, null));
         }
 
         @Override

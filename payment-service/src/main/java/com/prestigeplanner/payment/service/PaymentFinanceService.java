@@ -90,31 +90,89 @@ public class PaymentFinanceService {
                     || !java.util.Objects.equals(existing.getUserId(), userId)
                     || !java.util.Objects.equals(existing.getEventId(), eventId)
                     || !java.util.Objects.equals(existing.getOrganizerId(), organizerId))
-                throw new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.CONFLICT, "Payment authorization payload mismatch");
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Payment authorization payload mismatch");
         });
-        // A retry of the same registration must reach the same payment link, and the gateway is the only
-        // one that can mint it: the order code is derived from the registration, so asking for a second link
-        // is either refused as a duplicate or silently produces two links for one order. Handing back the
-        // live one is the only answer that is both cheap and correct.
-        Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> live = liveLink(registrationId, provider);
-        if (live.isPresent()) {
-            com.prestigeplanner.payment.entity.PaymentAuthorization existing = live.get();
-            return new PaymentAuthorizationResponse(existing.getProviderOrderCode(), existing.getStatus(),
-                    existing.getPaymentUrl(), existing.getMessage());
+        // The row is locked for the rest of this transaction. A retry that finds a dead link has to replace
+        // it under a new order code, and two concurrent retries must agree on one replacement rather than
+        // each minting its own; the registration is the identity the gateway code is derived from.
+        Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> existing =
+                authorizations.findByRegistrationIdForUpdate(registrationId);
+        if (existing.isPresent()) {
+            return existingLinkOrReplacement(existing.get(), registrationId, userId, eventId, organizerId,
+                    amount, description, provider);
         }
-        PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId, organizerId, amount, description);
-        // providers.authorize threw above unless this named a real gateway, so the row records the gateway
-        // that actually handled the payment. A null here would have to be invented into a name, which would
-        // put a gateway in the reconciliation record for money that moved somewhere else.
+        return mintLink(registrationId, userId, eventId, organizerId, amount, description, provider);
+    }
+
+    /**
+     * A retry of the same registration must reach a payment link the payer can actually use.
+     *
+     * <p>The gateway is the only one that can answer whether the stored link is still payable, and the
+     * answer decides everything: a live link is handed back untouched; a paid one is reported as paid
+     * rather than replaced, because a second link for money already taken is a second payment; and a dead
+     * one is replaced under a new order code, because the gateway keeps its order codes even after a link
+     * expires and will refuse to reuse one.
+     */
+    private PaymentAuthorizationResponse existingLinkOrReplacement(
+            com.prestigeplanner.payment.entity.PaymentAuthorization row,
+            UUID registrationId, UUID userId, UUID eventId, UUID organizerId, BigDecimal amount,
+            String description, String provider) {
+        // A row that already settled the money is not given another link, whatever the caller is retrying:
+        // the payment is done, and the callback/reconciliation is what still has to catch up.
+        if ("SUCCEEDED".equals(row.getStatus())) return paid(row, "SUCCEEDED");
+        if ("AMOUNT_MISMATCH".equals(row.getStatus())) return paid(row, "PAID");
+
+        boolean sameGateway = provider != null && provider.equalsIgnoreCase(row.getProvider());
+        if (sameGateway && row.getProviderOrderCode() != null && !row.getProviderOrderCode().isBlank()) {
+            Snapshot snapshot = providers.require(provider).inspect(row.getProviderOrderCode()).orElse(null);
+            if (snapshot != null) {
+                if (Snapshot.PAID.equals(snapshot.state())) {
+                    // The gateway has the money. Minting a second link now would invite a second payment;
+                    // returning a paid response lets the webhook or the reconciliation job settle it.
+                    return paid(row, "PAID");
+                }
+                if (Snapshot.PENDING.equals(snapshot.state())) {
+                    // The gateway still honours this link, even if the local status lags behind it (a job
+                    // that closed the row a moment before the payer paid). Trust the gateway and repair
+                    // the row rather than minting a second link.
+                    if (!"PENDING".equals(row.getStatus()))
+                        authorizations.markStatus(registrationId, "PENDING");
+                    return new PaymentAuthorizationResponse(row.getProviderOrderCode(), "PENDING",
+                            row.getPaymentUrl(), row.getMessage());
+                }
+            }
+            // The gateway says the link is expired, cancelled, failed or unknown. Its order code is still
+            // taken, so the replacement has to be derived from the code being abandoned.
+            PaymentAuthorization replacement = providers.require(provider).replace(registrationId, userId,
+                    eventId, organizerId, amount, description, row.getProviderOrderCode());
+            return persist(replacement, registrationId, userId, eventId, organizerId, amount, description,
+                    provider);
+        }
+        // A row minted by another gateway is not ours to inspect or replace; the caller asked for this
+        // provider, so this registration gets a link from it.
+        return mintLink(registrationId, userId, eventId, organizerId, amount, description, provider);
+    }
+
+    private PaymentAuthorizationResponse mintLink(UUID registrationId, UUID userId, UUID eventId,
+                                                  UUID organizerId, BigDecimal amount, String description,
+                                                  String provider) {
+        PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId, organizerId,
+                amount, description);
+        return persist(result, registrationId, userId, eventId, organizerId, amount, description, provider);
+    }
+
+    private PaymentAuthorizationResponse persist(PaymentAuthorization result, UUID registrationId, UUID userId,
+                                                 UUID eventId, UUID organizerId, BigDecimal amount,
+                                                 String description, String provider) {
+        // providers.authorize/replace threw above unless this named a real gateway, so the row records the
+        // gateway that actually handled the payment.
         authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
                 provider, result.status(), result.paymentUrl(), result.message(), result.paymentId());
         if (userId != null) {
             if (organizerId != null) {
                 balances.initializeForFirstSale(organizerId);
                 if (!balances.existsById(organizerId))
-                    throw new org.springframework.web.server.ResponseStatusException(
-                            org.springframework.http.HttpStatus.CONFLICT,
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
                             "Organizer balance is missing; reconciliation is required");
             }
             transactions.savePending(UUID.randomUUID(), userId, organizerId, eventId, registrationId, amount, description);
@@ -122,25 +180,12 @@ public class PaymentFinanceService {
         return new PaymentAuthorizationResponse(result.paymentId(), result.status(), result.paymentUrl(), result.message());
     }
 
-    /**
-     * The pending authorisation of this registration, if the link it was given is still payable.
-     *
-     * <p>Only the gateway can answer that last part: an expired or already-paid link must not be handed back
-     * as if the payer could still use it, and a closed link cannot be replaced under the same order code.
-     * A row that names a different gateway is not ours to reuse either — the link belongs to whatever minted
-     * it.
-     */
-    private Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> liveLink(UUID registrationId,
-                                                                                     String provider) {
-        Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> candidate =
-                authorizations.findByRegistrationId(registrationId)
-                .filter(row -> "PENDING".equals(row.getStatus()))
-                .filter(row -> provider != null && provider.equalsIgnoreCase(row.getProvider()))
-                .filter(row -> row.getPaymentUrl() != null && !row.getPaymentUrl().isBlank())
-                .filter(row -> row.getProviderOrderCode() != null && !row.getProviderOrderCode().isBlank());
-        return candidate.filter(row -> providers.require(provider).inspect(row.getProviderOrderCode())
-                .map(snapshot -> Snapshot.PENDING.equals(snapshot.state()))
-                .orElse(false));
+    private static PaymentAuthorizationResponse paid(com.prestigeplanner.payment.entity.PaymentAuthorization row,
+                                                     String status) {
+        String message = "SUCCEEDED".equals(status)
+                ? "Payment already completed"
+                : "Payment received; the booking will be confirmed by the payment callback";
+        return new PaymentAuthorizationResponse(row.getProviderOrderCode(), status, null, message);
     }
 
     /**
