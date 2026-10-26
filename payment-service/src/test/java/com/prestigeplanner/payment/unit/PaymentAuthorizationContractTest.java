@@ -71,7 +71,7 @@ class PaymentAuthorizationContractTest {
     void onlyAdminCanProcessWithdrawal() throws Exception {
         UUID withdrawalId = UUID.randomUUID();
         UUID adminId = UUID.randomUUID();
-        when(finance.processWithdrawal(withdrawalId, adminId, "COMPLETED", "Transferred"))
+        when(finance.processWithdrawal(withdrawalId, adminId, "COMPLETED", "Transferred", null))
                 .thenReturn(com.prestigeplanner.payment.dto.response.WithdrawalResponse.builder()
                         .id(withdrawalId).status("COMPLETED").build());
 
@@ -91,6 +91,6 @@ class PaymentAuthorizationContractTest {
                                         .claim("role", "ADMIN"))))
                 .andExpect(status().isOk());
 
-        verify(finance).processWithdrawal(withdrawalId, adminId, "COMPLETED", "Transferred");
+        verify(finance).processWithdrawal(withdrawalId, adminId, "COMPLETED", "Transferred", null);
     }
 }

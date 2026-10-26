@@ -33,8 +33,12 @@ public class Withdrawal {
     private String note;
     @Column(name = "admin_note") private String adminNote;
     @Column(name = "processed_by") private UUID processedBy;
+    @Column(name = "processing_by") private UUID processingBy;
     @Column(name = "requested_at") private Instant requestedAt;
+    @Column(name = "processing_started_at") private Instant processingStartedAt;
     @Column(name = "processed_at") private Instant processedAt;
+    @Column(name = "transfer_reference") private String transferReference;
+    @Column(name = "paid_at") private Instant paidAt;
     @Column(name = "created_at") private Instant createdAt;
     @Column(name = "updated_at") private Instant updatedAt;
 

@@ -1,6 +1,7 @@
 package com.prestigeplanner.payment.integration;
 
 import com.prestigeplanner.payment.PaymentServiceApplication;
+import com.prestigeplanner.payment.client.UserDirectoryClient;
 import com.prestigeplanner.payment.dto.request.CreateWithdrawalRequest;
 import com.prestigeplanner.payment.provider.PaymentAuthorization;
 import com.prestigeplanner.payment.provider.PaymentProvider;
@@ -9,10 +10,12 @@ import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import com.prestigeplanner.payment.outbox.PaymentOutboxClaimService;
 import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
@@ -33,6 +36,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(classes = PaymentServiceApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE,
@@ -63,11 +68,21 @@ class PaymentServicePostgresIntegrationTest {
     @Autowired EscrowService escrow;
     @Autowired PaymentOutboxRepository outbox;
     @Autowired PaymentOutboxClaimService outboxClaims;
+    @MockBean UserDirectoryClient users;
+
+    /**
+     * Processing a payout emails the organizer through user-service. The ledger is what this class tests,
+     * so the peer is stubbed instead of started; the real HTTP client has its own test.
+     */
+    @BeforeEach
+    void stubUserDirectory() {
+        when(users.email(any())).thenReturn("organizer@example.test");
+    }
 
     @Test
     void flywayCreatesOnlyPaymentOwnedSchemaWithoutForeignKeys() {
         assertThat(jdbc.queryForObject("select count(*) from payment_flyway_schema_history where success=true", Integer.class))
-                .isEqualTo(7);
+                .isEqualTo(8);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.table_constraints where table_schema='public' and constraint_type='FOREIGN KEY'", Integer.class))
                 .isZero();
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name in ('transactions','withdrawal_requests','organizer_finance_balances','payment_settings')", Integer.class))
@@ -92,6 +107,10 @@ class PaymentServicePostgresIntegrationTest {
                 .isEqualTo(9);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_name='escrow_transitions' and column_name in ('hold_id','from_status','to_status','actor_id','reason','journal_entry_id','occurred_at')", Integer.class))
                 .isEqualTo(7);
+        // V8: the payout's transfer lifecycle -- who picked it up, when, and the bank reference that
+        // proves the cash actually left.
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_name='withdrawal_requests' and column_name in ('processing_by','processing_started_at','transfer_reference','paid_at')", Integer.class))
+                .isEqualTo(4);
     }
 
     @Test
@@ -136,6 +155,14 @@ class PaymentServicePostgresIntegrationTest {
                 + "and account_code='ESCROW_LIABILITY'", BigDecimal.class, hold)).isEqualByComparingTo("1250.00");
         assertThat(netCredit(organizer, "ESCROW_LIABILITY")).isEqualByComparingTo("0.00");
         assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("6062.50");
+        // The platform's cut lands in two places on purpose: a ledger credit (revenue) and one row in
+        // transactions (the table the finance screens read). Both must carry the same 15% fee, or the
+        // organizer's screen and the books would disagree about what the platform kept.
+        assertThat(jdbc.queryForObject("select count(*) from transactions where type='PLATFORM_FEE' and reference=?",
+                Integer.class, registration.toString())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select amount from transactions where type='PLATFORM_FEE' and reference=?",
+                BigDecimal.class, registration.toString())).isEqualByComparingTo("187.50");
+        assertThat(finance.overview(organizer).getPlatformFee()).isEqualByComparingTo("187.50");
 
         var withdrawal = finance.createWithdrawal(organizer, CreateWithdrawalRequest.builder()
                 .amount(new BigDecimal("1000.00")).bankName("Bank").bankAccount("123").accountOwner("Owner").build());
@@ -180,7 +207,10 @@ class PaymentServicePostgresIntegrationTest {
                 .isInstanceOfSatisfying(ResponseStatusException.class,
                         e -> assertThat(e.getStatusCode().value()).as(e.getMessage()).isEqualTo(409));
 
-        // The rejected moves changed no money: the hold was released exactly once.
+        // The rejected moves changed no money: the hold was released exactly once, and the fee row that
+        // the release wrote was not duplicated by the refused retry.
+        assertThat(jdbc.queryForObject("select count(*) from transactions where type='PLATFORM_FEE' and reference=?",
+                Integer.class, registration.toString())).isEqualTo(1);
         assertThat(jdbc.queryForObject("select coalesce(sum(debit),0) from journal_lines where entry_id=("
                 + "select journal_entry_id from escrow_transitions where hold_id=? and to_status='RELEASED') "
                 + "and account_code='ESCROW_LIABILITY'", BigDecimal.class, hold)).isEqualByComparingTo("500.00");
@@ -268,6 +298,73 @@ class PaymentServicePostgresIntegrationTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(jdbc.queryForObject("select available_balance from organizer_finance_balances where organizer_id=?", BigDecimal.class, organizer))
                 .isEqualByComparingTo("100.00");
+    }
+
+    /**
+     * V8: a payout is picked up first and settled second. The intermediate state moves no money and emits
+     * no event, and only completion takes the cash out of clearing -- with the bank's reference recorded.
+     */
+    @Test
+    void withdrawalMovesThroughProcessingBeforeTheTransferSettles() {
+        UUID organizer = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
+                organizer, new BigDecimal("5000.00"), new BigDecimal("5000.00"));
+        replayLedgerMigration();
+        var withdrawal = finance.createWithdrawal(organizer, CreateWithdrawalRequest.builder()
+                .amount(new BigDecimal("1000.00")).bankName("Bank").bankAccount("123").accountOwner("Owner").build());
+
+        var processing = finance.processWithdrawal(withdrawal.getId(), admin, "PROCESSING", "Picked up");
+        assertThat(processing.getStatus()).isEqualTo("PROCESSING");
+        assertThat(processing.getProcessingStartedAt()).isNotNull();
+        // The money is reserved, not paid: both the ledger and the screen stay where the request left them.
+        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("4000.00");
+        assertThat(netCredit(organizer, "PAYOUT_CLEARING")).isEqualByComparingTo("1000.00");
+        assertThat(netDebit(organizer, "CASH_AT_PROVIDER")).isEqualByComparingTo("5000.00");
+        assertThat(jdbc.queryForObject("select count(*) from journal_entries where reference_id=?", Integer.class, withdrawal.getId()))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("select count(*) from payment_outbox where aggregate_id=? and published_at is null",
+                Integer.class, withdrawal.getId())).isZero();
+
+        var completed = finance.processWithdrawal(withdrawal.getId(), admin, "COMPLETED", "Transferred", "FT-2026-0001");
+        assertThat(completed.getStatus()).isEqualTo("COMPLETED");
+        assertThat(completed.getTransferReference()).isEqualTo("FT-2026-0001");
+        assertThat(completed.getPaidAt()).isNotNull();
+        assertThat(jdbc.queryForObject("select processed_by from withdrawal_requests where id=?", UUID.class, withdrawal.getId()))
+                .isEqualTo(admin);
+        // Settling is the only step that moves cash: clearing empties, the provider account shrinks, and
+        // what the organizer can withdraw is untouched.
+        assertThat(netCredit(organizer, "PAYOUT_CLEARING")).isEqualByComparingTo("0.00");
+        assertThat(netDebit(organizer, "CASH_AT_PROVIDER")).isEqualByComparingTo("4000.00");
+        assertThat(finance.overview(organizer).getAvailableBalance()).isEqualByComparingTo("4000.00");
+        publishOutboxRows(withdrawal.getId());
+    }
+
+    /** A transfer can still fail after it was picked up; the rejection must put the money back. */
+    @Test
+    void rejectionAfterProcessingPutsTheMoneyBackWithoutPaying() {
+        UUID organizer = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
+                organizer, new BigDecimal("900.00"), new BigDecimal("900.00"));
+        replayLedgerMigration();
+        var withdrawal = finance.createWithdrawal(organizer, CreateWithdrawalRequest.builder()
+                .amount(new BigDecimal("400.00")).bankName("Bank").bankAccount("123").accountOwner("Owner").build());
+        finance.processWithdrawal(withdrawal.getId(), admin, "PROCESSING", "Picked up");
+
+        var rejected = finance.processWithdrawal(withdrawal.getId(), admin, "REJECTED", "Bank rejected the account");
+        assertThat(rejected.getStatus()).isEqualTo("REJECTED");
+        assertThat(rejected.getPaidAt()).isNull();
+        assertThat(netCredit(organizer, "PAYOUT_CLEARING")).isEqualByComparingTo("0.00");
+        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("900.00");
+        assertThat(netDebit(organizer, "CASH_AT_PROVIDER")).isEqualByComparingTo("900.00");
+        assertThat(finance.overview(organizer).getAvailableBalance()).isEqualByComparingTo("900.00");
+        publishOutboxRows(withdrawal.getId());
+    }
+
+    /** The outbox test claims globally; a payout event left pending here would be claimed by that test. */
+    private void publishOutboxRows(UUID aggregateId) {
+        jdbc.update("update payment_outbox set published_at=now() where aggregate_id=?", aggregateId);
     }
 
     @Test
@@ -398,6 +495,12 @@ class PaymentServicePostgresIntegrationTest {
         @Override
         public WebhookVerification verifyWebhook(String rawBody, Map<String, String> headers) {
             return WebhookVerification.invalid("stub: no webhooks in this test");
+        }
+
+        /** Nothing real is behind this stub, so there is no gateway to ask about an unsettled payment. */
+        @Override
+        public java.util.Optional<com.prestigeplanner.payment.provider.PaymentProvider.Snapshot> inspect(String providerOrderCode) {
+            return java.util.Optional.empty();
         }
 
         @Override

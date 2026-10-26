@@ -20,12 +20,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -65,13 +68,18 @@ class WithdrawalProcessedOutboxTest {
                 withdrawalId, organizerId, new BigDecimal("125000.00"),
                 "Bank", "123456", "Organizer", "PENDING");
         when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(snapshot));
-        when(withdrawals.process(withdrawalId, processorId, "COMPLETED", "Transferred"))
-                .thenReturn(true);
+        when(withdrawals.startProcessing(withdrawalId, processorId, "Transferred")).thenReturn(true);
+        when(withdrawals.complete(eq(withdrawalId), eq(processorId), eq("Transferred"), eq("FT-2026-0001"),
+                any(Instant.class))).thenReturn(true);
         when(withdrawals.findResponseById(withdrawalId)).thenReturn(Optional.of(
                 WithdrawalResponse.builder().id(withdrawalId).status("COMPLETED").build()));
         when(users.email(organizerId)).thenReturn("organizer@example.test");
 
-        service.processWithdrawal(withdrawalId, processorId, "completed", "Transferred");
+        service.processWithdrawal(withdrawalId, processorId, "completed", "Transferred", "FT-2026-0001");
+
+        verify(withdrawals).startProcessing(withdrawalId, processorId, "Transferred");
+        verify(withdrawals).complete(eq(withdrawalId), eq(processorId), eq("Transferred"),
+                eq("FT-2026-0001"), any(Instant.class));
 
         verify(outbox).append(any(UUID.class), eq("withdrawal.processed"), eq(withdrawalId),
                 argThat(payload -> payload.contains("organizer@example.test")
@@ -95,8 +103,7 @@ class WithdrawalProcessedOutboxTest {
         when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(
                 new WithdrawalRepository.WithdrawalSnapshot(
                         withdrawalId, organizerId, amount, "Bank", "123", "Owner", "PENDING")));
-        when(withdrawals.process(withdrawalId, processorId, "REJECTED", "Invalid account"))
-                .thenReturn(true);
+        when(withdrawals.reject(withdrawalId, processorId, "Invalid account")).thenReturn(true);
         when(withdrawals.findResponseById(withdrawalId)).thenReturn(Optional.of(
                 WithdrawalResponse.builder().id(withdrawalId).status("REJECTED").build()));
         when(users.email(organizerId)).thenReturn("organizer@example.test");
@@ -110,8 +117,31 @@ class WithdrawalProcessedOutboxTest {
     }
 
     @Test
-    void alreadyProcessedWithdrawalDoesNotCreateAnotherEvent() {
+    void startingTheTransferMovesNoMoneyAndEmitsNoEvent() {
         UUID withdrawalId = UUID.randomUUID();
+        UUID organizerId = UUID.randomUUID();
+        UUID processorId = UUID.randomUUID();
+        when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(
+                new WithdrawalRepository.WithdrawalSnapshot(
+                        withdrawalId, organizerId, new BigDecimal("70000.00"), "Bank", "123", "Owner", "PENDING")));
+        when(withdrawals.startProcessing(withdrawalId, processorId, "Picked up")).thenReturn(true);
+        when(withdrawals.findResponseById(withdrawalId)).thenReturn(Optional.of(
+                WithdrawalResponse.builder().id(withdrawalId).status("PROCESSING").build()));
+
+        assertThat(service.processWithdrawal(withdrawalId, processorId, "PROCESSING", "Picked up").getStatus())
+                .isEqualTo("PROCESSING");
+
+        verify(withdrawals).startProcessing(withdrawalId, processorId, "Picked up");
+        // No money has left the platform yet: the ledger must not move and no downstream service may be told
+        // the withdrawal was processed, or the organizer would be emailed a payout that has not happened.
+        verify(journal, never()).post(any(), any(), any(), any(), any(), any());
+        verify(balances, never()).restoreAvailable(any(), any());
+        verify(outbox, never()).append(any(), any(), any(), any());
+        verifyNoUserLookup();
+    }
+
+    @Test
+    void alreadyProcessedWithdrawalDoesNotCreateAnotherEvent() {        UUID withdrawalId = UUID.randomUUID();
         when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(
                 new WithdrawalRepository.WithdrawalSnapshot(
                         withdrawalId, UUID.randomUUID(), BigDecimal.ONE,
@@ -119,8 +149,10 @@ class WithdrawalProcessedOutboxTest {
 
         assertThatThrownBy(() -> service.processWithdrawal(
                 withdrawalId, UUID.randomUUID(), "COMPLETED", "again"))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("already processed");
+                .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
+                    assertThat(error.getStatusCode().value()).isEqualTo(409);
+                    assertThat(error.getReason()).contains("already processed");
+                });
         verifyNoEventWritten();
     }
 

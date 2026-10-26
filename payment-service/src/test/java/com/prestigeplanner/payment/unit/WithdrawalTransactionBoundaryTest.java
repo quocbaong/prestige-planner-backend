@@ -25,11 +25,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -100,7 +102,9 @@ class WithdrawalTransactionBoundaryTest {
         when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(
                 new WithdrawalRepository.WithdrawalSnapshot(withdrawalId, organizerId,
                         new BigDecimal("125000.00"), "Bank", "123456", "Organizer", "PENDING")));
-        when(withdrawals.process(withdrawalId, processorId, status, note)).thenReturn(true);
+        when(withdrawals.startProcessing(withdrawalId, processorId, note)).thenReturn(true);
+        when(withdrawals.complete(eq(withdrawalId), eq(processorId), eq(note), any(), any(Instant.class)))
+                .thenReturn(true);
         when(withdrawals.findResponseById(withdrawalId)).thenReturn(Optional.of(
                 WithdrawalResponse.builder().id(withdrawalId).status(status).build()));
     }

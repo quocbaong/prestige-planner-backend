@@ -20,7 +20,10 @@ public class WithdrawalResponse {
     private String accountOwner;
     private String status;
     private String note;
+    private String transferReference;
     private Instant requestedAt;
+    private Instant processingStartedAt;
     private Instant processedAt;
+    private Instant paidAt;
     private Instant createdAt;
 }

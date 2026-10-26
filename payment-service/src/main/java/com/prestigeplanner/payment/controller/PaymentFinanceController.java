@@ -86,7 +86,7 @@ public class PaymentFinanceController {
                                                 HttpServletRequest request,
                                                 @Valid @RequestBody ProcessWithdrawalRequest body) {
         return service.processWithdrawal(withdrawalId, PaymentIdentity.user(auth, request),
-                body.getStatus(), body.getAdminNote());
+                body.getStatus(), body.getAdminNote(), body.getTransferReference());
     }
 
     /**
