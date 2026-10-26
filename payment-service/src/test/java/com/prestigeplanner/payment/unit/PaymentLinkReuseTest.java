@@ -1,0 +1,162 @@
+package com.prestigeplanner.payment.unit;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prestigeplanner.payment.client.UserDirectoryClient;
+import com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse;
+import com.prestigeplanner.payment.entity.PaymentAuthorization;
+import com.prestigeplanner.payment.provider.PaymentProvider;
+import com.prestigeplanner.payment.provider.PaymentProviderService;
+import com.prestigeplanner.payment.provider.PaymentProvider.Snapshot;
+import com.prestigeplanner.payment.provider.WebhookVerification;
+import com.prestigeplanner.payment.repository.OrganizerFinanceBalanceRepository;
+import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
+import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
+import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
+import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
+import com.prestigeplanner.payment.repository.WithdrawalRepository;
+import com.prestigeplanner.payment.service.EscrowService;
+import com.prestigeplanner.payment.service.JournalService;
+import com.prestigeplanner.payment.service.PaymentFinanceService;
+import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * What a retry of the same registration must do.
+ *
+ * <p>The order code PayOS is given is derived from the registration id, so a second {@code create} for the
+ * same booking is never a new payment: it is either refused as a duplicate order code — turning a retry into
+ * a 500 for an order whose link is still live — or it mints a second link for one booking. Reusing the live
+ * link is the only outcome that keeps one order on one payment.
+ */
+class PaymentLinkReuseTest {
+    private final PaymentAuthorizationRepository authorizations = mock(PaymentAuthorizationRepository.class);
+    private final PaymentTransactionRepository transactions = mock(PaymentTransactionRepository.class);
+    private final WithdrawalRepository withdrawals = mock(WithdrawalRepository.class);
+    private final OrganizerFinanceBalanceRepository balances = mock(OrganizerFinanceBalanceRepository.class);
+    private final JournalService journal = mock(JournalService.class);
+    private final PaymentSettingsRepository settings = mock(PaymentSettingsRepository.class);
+    private final PaymentProviderService providers = mock(PaymentProviderService.class);
+    private final PaymentOutboxRepository outbox = mock(PaymentOutboxRepository.class);
+    private final UserDirectoryClient users = mock(UserDirectoryClient.class);
+    private final EscrowService escrow = mock(EscrowService.class);
+    private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+    private final PaymentFinanceService service = new PaymentFinanceService(
+            authorizations, transactions, withdrawals, balances, journal, settings, providers,
+            outbox, users, new TransactionTemplate(transactionManager), new ObjectMapper(), escrow);
+
+    @Test
+    void aRetryOfALiveLinkIsHandedTheLinkThePayerAlreadyHas() {
+        UUID registrationId = UUID.randomUUID();
+        when(authorizations.findByRegistrationId(registrationId)).thenReturn(Optional.of(pendingRow(registrationId)));
+        when(providers.require("PAYOS")).thenReturn(gateway(new Snapshot(
+                Snapshot.PENDING, null, null)));
+
+        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+                new BigDecimal("5000"), "Ticket", "PAYOS");
+
+        assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-1");
+        assertThat(response.getPaymentId()).isEqualTo("123456");
+        // The two things that made the old code wrong: a second link, and a gateway that refused to mint it.
+        verify(providers, never()).authorize(anyString(), any(), any(), any(), any(), any(), any());
+        verify(authorizations, never()).upsert(any(), any(), any(), any(), any(), anyString(), anyString(),
+                anyString(), anyString(), anyString());
+    }
+
+    /** An expired link is not a payment the payer can use, so a retry has to ask for a new one. */
+    @Test
+    void aLinkTheGatewayNoLongerHonoursIsReplaced() {
+        UUID registrationId = UUID.randomUUID();
+        when(authorizations.findByRegistrationId(registrationId)).thenReturn(Optional.of(pendingRow(registrationId)));
+        when(providers.require("PAYOS")).thenReturn(gateway(new Snapshot(
+                Snapshot.EXPIRED, null, null)));
+        when(providers.authorize(eq("PAYOS"), eq(registrationId), any(), any(), any(), any(), anyString()))
+                .thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
+                        "999999", "PENDING", "https://pay.payos.vn/web/link-2", "Redirect to the PayOS checkout page"));
+
+        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+                new BigDecimal("5000"), "Ticket", "PAYOS");
+
+        assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-2");
+        assertThat(response.getPaymentId()).isEqualTo("999999");
+    }
+
+    /** A row naming another gateway describes a payment this one did not mint, so its link is not ours. */
+    @Test
+    void aRowBelongingToAnotherGatewayIsNotReused() {
+        UUID registrationId = UUID.randomUUID();
+        PaymentAuthorization otherGateway = pendingRow(registrationId);
+        otherGateway.setProvider("OTHERGW");
+        when(authorizations.findByRegistrationId(registrationId)).thenReturn(Optional.of(otherGateway));
+        when(providers.require("PAYOS")).thenReturn(gateway(new Snapshot(
+                Snapshot.PENDING, null, null)));
+        when(providers.authorize(eq("PAYOS"), eq(registrationId), any(), any(), any(), any(), anyString()))
+                .thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
+                        "777777", "PENDING", "https://pay.payos.vn/web/link-3", "Redirect to the PayOS checkout page"));
+
+        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+                new BigDecimal("5000"), "Ticket", "PAYOS");
+
+        assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-3");
+    }
+
+    private static PaymentAuthorization pendingRow(UUID registrationId) {
+        return PaymentAuthorization.builder()
+                .id(UUID.randomUUID())
+                .registrationId(registrationId)
+                .amount(new BigDecimal("5000"))
+                .provider("PAYOS")
+                .status("PENDING")
+                .providerOrderCode("123456")
+                .paymentUrl("https://pay.payos.vn/web/link-1")
+                .message("Redirect to the PayOS checkout page")
+                .build();
+    }
+
+    private static PaymentProvider gateway(Snapshot snapshot) {
+        return new StubGateway() {
+            @Override
+            public Optional<Snapshot> inspect(String providerOrderCode) {
+                return Optional.of(snapshot);
+            }
+        };
+    }
+
+    private static class StubGateway implements PaymentProvider {
+        @Override
+        public com.prestigeplanner.payment.provider.PaymentAuthorization authorize(UUID registrationId, UUID userId,
+                                                                                   UUID eventId, UUID organizerId,
+                                                                                   BigDecimal amount, String description) {
+            throw new UnsupportedOperationException("the port itself is mocked in this test");
+        }
+
+        @Override
+        public WebhookVerification verifyWebhook(String rawBody, Map<String, String> headers) {
+            throw new UnsupportedOperationException("not used when authorising");
+        }
+
+        @Override
+        public Optional<Snapshot> inspect(String providerOrderCode) {
+            return Optional.empty();
+        }
+
+        @Override
+        public String providerName() {
+            return "PAYOS";
+        }
+    }
+}
