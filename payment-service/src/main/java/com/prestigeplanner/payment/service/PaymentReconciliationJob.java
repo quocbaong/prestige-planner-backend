@@ -100,6 +100,13 @@ public class PaymentReconciliationJob {
             } else if (outcome == Outcome.ALREADY_SETTLED) {
                 log.info("Payment {} for registration {} was already in the ledger",
                         authorization.getProviderOrderCode(), authorization.getRegistrationId());
+            } else if (outcome == Outcome.NEEDS_REVIEW) {
+                // There is money at the gateway but no transaction row here to post it against. The
+                // settlement service has already made the row terminal, so the next pass will not select
+                // it; this is a repair for a person, not a retry for the job.
+                log.error("UNPOSTED MONEY: payment {} for registration {} has no transaction row; "
+                                + "flagged NEEDS_REVIEW", authorization.getProviderOrderCode(),
+                        authorization.getRegistrationId());
             } else {
                 // The amount the gateway paid is not the amount this platform asked for. The row has been
                 // marked AMOUNT_MISMATCH by the settlement service, so it will not be asked about again;

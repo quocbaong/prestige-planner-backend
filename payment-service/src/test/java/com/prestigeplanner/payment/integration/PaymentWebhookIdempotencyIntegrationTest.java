@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.prestigeplanner.payment.PaymentServiceApplication;
 import com.prestigeplanner.payment.provider.PaymentProvider;
 import com.prestigeplanner.payment.provider.WebhookVerification;
+import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import com.prestigeplanner.payment.service.PaymentWebhookService;
 import org.junit.jupiter.api.Test;
@@ -69,6 +70,7 @@ class PaymentWebhookIdempotencyIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PaymentFinanceService finance;
     @Autowired PaymentWebhookService webhooks;
+    @Autowired PaymentAuthorizationRepository authorizations;
 
     @Test
     void concurrentDeliveriesOfTheSameEventMoveTheLedgerOnce() throws Exception {
@@ -134,6 +136,29 @@ class PaymentWebhookIdempotencyIntegrationTest {
         // a mismatch is not something a retry can fix, only a person can.
         assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
                 .isEqualTo("AMOUNT_MISMATCH");
+    }
+
+    /**
+     * An authorisation can exist without its transaction row (older rows had no user, and transactions
+     * require one). A paid webhook for it cannot post anything, so the only safe answer is 2xx plus a
+     * terminal NEEDS_REVIEW: retrying forever cannot create the missing row, and a person can.
+     */
+    @Test
+    void anAuthorizationWithoutATransactionIsFlaggedForReviewInsteadOfLooping() {
+        UUID registrationId = UUID.randomUUID();
+        String orderCode = orderCode(registrationId);
+        authorizations.upsert(UUID.randomUUID(), registrationId, null, null, new BigDecimal("2500.00"),
+                "TESTGW", "PENDING", "https://stub.test/" + registrationId, "stub gateway", orderCode);
+        String eventId = "evt-" + UUID.randomUUID();
+
+        webhooks.handle("TESTGW", body(eventId, orderCode, "2500.00", WebhookVerification.PAID), Map.of());
+
+        assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
+                .isEqualTo("NEEDS_REVIEW");
+        assertThat(column("select outcome from webhook_events where provider_event_id=?", eventId))
+                .isEqualTo("NEEDS_REVIEW");
+        assertThat(count("select count(*) from transactions where registration_id=?", registrationId)).isZero();
+        assertThat(count("select count(*) from payment_outbox where aggregate_id=?", registrationId)).isZero();
     }
 
     @Test

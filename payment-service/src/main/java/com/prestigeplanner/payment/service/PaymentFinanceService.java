@@ -85,6 +85,11 @@ public class PaymentFinanceService {
     @Transactional
     public PaymentAuthorizationResponse authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                                   BigDecimal amount, String description, String provider) {
+        // transactions.user_id is NOT NULL, so an authorisation without a user can never be settled: the
+        // webhook has a paid gateway reference but nothing to post it against. Refuse at the door instead
+        // of writing a row that is unpayable by construction.
+        if (userId == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A payment authorization requires a user");
         transactions.findByRegistrationId(registrationId).ifPresent(existing -> {
             if (existing.getAmount().compareTo(amount) != 0
                     || !java.util.Objects.equals(existing.getUserId(), userId)
@@ -121,6 +126,9 @@ public class PaymentFinanceService {
         // the payment is done, and the callback/reconciliation is what still has to catch up.
         if ("SUCCEEDED".equals(row.getStatus())) return paid(row, "SUCCEEDED");
         if ("AMOUNT_MISMATCH".equals(row.getStatus())) return paid(row, "PAID");
+        // The gateway said it took the money but there was no transaction row to post it against. Handing
+        // out another link here would invite a second payment; only a person can resolve the receipt.
+        if ("NEEDS_REVIEW".equals(row.getStatus())) return paid(row, "NEEDS_REVIEW");
 
         boolean sameGateway = provider != null && provider.equalsIgnoreCase(row.getProvider());
         if (sameGateway && row.getProviderOrderCode() != null && !row.getProviderOrderCode().isBlank()) {
@@ -153,6 +161,17 @@ public class PaymentFinanceService {
         return mintLink(registrationId, userId, eventId, organizerId, amount, description, provider);
     }
 
+    /**
+     * Whether there is anything for {@link #capture} to move. An authorisation without this is a payment
+     * the webhook cannot post, because the transaction table is where the money is recorded and it requires
+     * a user that older authorisations did not always have.
+     */
+    @Transactional(readOnly = true)
+    public boolean hasTransaction(UUID registrationId) {
+        return transactions.findPending(registrationId) != null
+                || transactions.existsByRegistrationIdAndStatusAndType(registrationId, "SUCCESS", "TICKET_SALE");
+    }
+
     private PaymentAuthorizationResponse mintLink(UUID registrationId, UUID userId, UUID eventId,
                                                   UUID organizerId, BigDecimal amount, String description,
                                                   String provider) {
@@ -168,23 +187,24 @@ public class PaymentFinanceService {
         // gateway that actually handled the payment.
         authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
                 provider, result.status(), result.paymentUrl(), result.message(), result.paymentId());
-        if (userId != null) {
-            if (organizerId != null) {
-                balances.initializeForFirstSale(organizerId);
-                if (!balances.existsById(organizerId))
-                    throw new ResponseStatusException(HttpStatus.CONFLICT,
-                            "Organizer balance is missing; reconciliation is required");
-            }
-            transactions.savePending(UUID.randomUUID(), userId, organizerId, eventId, registrationId, amount, description);
+        if (organizerId != null) {
+            balances.initializeForFirstSale(organizerId);
+            if (!balances.existsById(organizerId))
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Organizer balance is missing; reconciliation is required");
         }
+        // authorize rejects a missing user, so every link written here has the row the capture needs.
+        transactions.savePending(UUID.randomUUID(), userId, organizerId, eventId, registrationId, amount, description);
         return new PaymentAuthorizationResponse(result.paymentId(), result.status(), result.paymentUrl(), result.message());
     }
 
     private static PaymentAuthorizationResponse paid(com.prestigeplanner.payment.entity.PaymentAuthorization row,
                                                      String status) {
-        String message = "SUCCEEDED".equals(status)
-                ? "Payment already completed"
-                : "Payment received; the booking will be confirmed by the payment callback";
+        String message = switch (status) {
+            case "SUCCEEDED" -> "Payment already completed";
+            case "NEEDS_REVIEW" -> "Payment needs manual review";
+            default -> "Payment received; the booking will be confirmed by the payment callback";
+        };
         return new PaymentAuthorizationResponse(row.getProviderOrderCode(), status, null, message);
     }
 

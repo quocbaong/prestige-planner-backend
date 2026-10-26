@@ -6,6 +6,7 @@ import com.prestigeplanner.payment.PaymentServiceApplication;
 import com.prestigeplanner.payment.provider.PaymentProvider;
 import com.prestigeplanner.payment.provider.PaymentProvider.Snapshot;
 import com.prestigeplanner.payment.provider.WebhookVerification;
+import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import com.prestigeplanner.payment.service.PaymentReconciliationJob;
 import com.prestigeplanner.payment.service.PaymentWebhookService;
@@ -67,6 +68,7 @@ class PaymentReconciliationIntegrationTest {
     @Autowired PaymentFinanceService finance;
     @Autowired PaymentWebhookService webhooks;
     @Autowired PaymentReconciliationJob reconciliation;
+    @Autowired PaymentAuthorizationRepository authorizations;
 
     @AfterEach
     void forgetWhatTheGatewayWasSaying() {
@@ -187,6 +189,37 @@ class PaymentReconciliationIntegrationTest {
                 .isEqualTo("AMOUNT_MISMATCH");
         assertThat(column("select outcome from webhook_events where provider_event_id=?",
                 transfer(orderCode(registrationId)))).isEqualTo("AMOUNT_MISMATCH");
+
+        int asked = StubGateway.inspections.get();
+        ageTheAuthorization(registrationId);
+        reconciliation.reconcileUnsettledPayments();
+        assertThat(StubGateway.inspections.get()).isEqualTo(asked);
+        assertThat(captureEntries(registrationId)).isZero();
+    }
+
+    /**
+     * An authorisation with no transaction row is not something a retry can settle, because
+     * transactions.user_id is NOT NULL and the row may predate that rule. The gateway can still say it
+     * was paid, so the job has to mark the row terminal instead of asking the same question forever.
+     */
+    @Test
+    void anAuthorizationWithoutATransactionIsFlaggedAndNeverScannedAgain() {
+        UUID registrationId = UUID.randomUUID();
+        String orderCode = orderCode(registrationId);
+        authorizations.upsert(UUID.randomUUID(), registrationId, null, null, new BigDecimal("5000.00"),
+                "RECONGW", "PENDING", "https://stub.test/" + registrationId, "stub gateway", orderCode);
+        StubGateway.state = Snapshot.PAID;
+        StubGateway.paid = new BigDecimal("5000.00");
+        ageTheAuthorization(registrationId);
+
+        reconciliation.reconcileUnsettledPayments();
+
+        assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
+                .isEqualTo("NEEDS_REVIEW");
+        assertThat(column("select outcome from webhook_events where provider_event_id=?",
+                transfer(orderCode))).isEqualTo("NEEDS_REVIEW");
+        assertThat(captureEntries(registrationId)).isZero();
+        assertThat(count("select count(*) from payment_outbox where aggregate_id=?", registrationId)).isZero();
 
         int asked = StubGateway.inspections.get();
         ageTheAuthorization(registrationId);

@@ -99,6 +99,24 @@ class PaymentReconciliationJobTest {
     }
 
     /**
+     * An orphaned authorisation is terminal once the settlement service flags it. The job must accept that
+     * answer without throwing, so the row leaves the PENDING queue instead of being retried forever.
+     */
+    @Test
+    void anAuthorizationWithoutATransactionIsFlaggedAndNotRetried() {
+        PaymentAuthorization pending = pendingAuthorization();
+        when(authorizations.findUnsettledPending(any(), anyInt())).thenReturn(List.of(pending));
+        when(providers.require("PAYOS")).thenReturn(gatewayReturning(
+                new Snapshot(Snapshot.PAID, new BigDecimal("5000"), "FT24000000001")));
+        when(webhooks.settleFromGateway("PAYOS", "FT24000000001", "123456", new BigDecimal("5000")))
+                .thenReturn(Outcome.NEEDS_REVIEW);
+
+        assertThatCode(job::reconcileUnsettledPayments).doesNotThrowAnyException();
+
+        verify(webhooks).settleFromGateway("PAYOS", "FT24000000001", "123456", new BigDecimal("5000"));
+    }
+
+    /**
      * A payment that is already in the ledger is not posted twice; the settlement service repairs a row
      * that an earlier, non-settling delivery left PENDING.
      */

@@ -18,8 +18,10 @@ import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.JournalService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.Map;
@@ -27,6 +29,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -46,6 +49,7 @@ import static org.mockito.Mockito.when;
  * paid, and PayOS keeps its code, so the retry has to ask for a replacement under a new code.
  */
 class PaymentLinkReuseTest {
+    private static final UUID USER = UUID.randomUUID();
     private final PaymentAuthorizationRepository authorizations = mock(PaymentAuthorizationRepository.class);
     private final PaymentTransactionRepository transactions = mock(PaymentTransactionRepository.class);
     private final WithdrawalRepository withdrawals = mock(WithdrawalRepository.class);
@@ -69,7 +73,7 @@ class PaymentLinkReuseTest {
         when(providers.require("PAYOS")).thenReturn(gateway(new Snapshot(
                 Snapshot.PENDING, null, null)));
 
-        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+        PaymentAuthorizationResponse response = service.authorize(registrationId, USER, null, null,
                 new BigDecimal("5000"), "Ticket", "PAYOS");
 
         assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-1");
@@ -92,7 +96,7 @@ class PaymentLinkReuseTest {
         when(providers.require("PAYOS")).thenReturn(gateway(new Snapshot(
                 Snapshot.PAID, new BigDecimal("5000"), "FT24000000001")));
 
-        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+        PaymentAuthorizationResponse response = service.authorize(registrationId, USER, null, null,
                 new BigDecimal("5000"), "Ticket", "PAYOS");
 
         assertThat(response.getStatus()).isEqualTo("PAID");
@@ -115,7 +119,7 @@ class PaymentLinkReuseTest {
         when(providers.require("PAYOS")).thenReturn(gateway(
                 new Snapshot(Snapshot.EXPIRED, null, null), replacement));
 
-        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+        PaymentAuthorizationResponse response = service.authorize(registrationId, USER, null, null,
                 new BigDecimal("5000"), "Ticket", "PAYOS");
 
         assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-2");
@@ -139,7 +143,7 @@ class PaymentLinkReuseTest {
                         "777777", "PENDING", "https://pay.payos.vn/web/link-3",
                         "Redirect to the PayOS checkout page"));
 
-        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+        PaymentAuthorizationResponse response = service.authorize(registrationId, USER, null, null,
                 new BigDecimal("5000"), "Ticket", "PAYOS");
 
         assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-3");
@@ -158,7 +162,7 @@ class PaymentLinkReuseTest {
         when(providers.require("PAYOS")).thenReturn(gateway(new Snapshot(
                 Snapshot.PENDING, null, null)));
 
-        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+        PaymentAuthorizationResponse response = service.authorize(registrationId, USER, null, null,
                 new BigDecimal("5000"), "Ticket", "PAYOS");
 
         assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-1");
@@ -172,7 +176,7 @@ class PaymentLinkReuseTest {
         when(authorizations.findByRegistrationIdForUpdate(registrationId))
                 .thenReturn(Optional.of(row(registrationId, "SUCCEEDED")));
 
-        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+        PaymentAuthorizationResponse response = service.authorize(registrationId, USER, null, null,
                 new BigDecimal("5000"), "Ticket", "PAYOS");
 
         assertThat(response.getStatus()).isEqualTo("SUCCEEDED");
@@ -187,10 +191,43 @@ class PaymentLinkReuseTest {
         when(authorizations.findByRegistrationIdForUpdate(registrationId))
                 .thenReturn(Optional.of(row(registrationId, "AMOUNT_MISMATCH")));
 
-        PaymentAuthorizationResponse response = service.authorize(registrationId, null, null, null,
+        PaymentAuthorizationResponse response = service.authorize(registrationId, USER, null, null,
                 new BigDecimal("5000"), "Ticket", "PAYOS");
 
         assertThat(response.getStatus()).isEqualTo("PAID");
+        assertThat(response.getPaymentUrl()).isNull();
+        verifyNoInteractions(providers);
+    }
+
+    /**
+     * A user-less authorisation can never be settled: transactions.user_id is NOT NULL. Refusing it at the
+     * door is what keeps the next row from becoming an orphan, before any gateway or table is touched.
+     */
+    @Test
+    void aRequestWithoutAUserIsRejectedBeforeAnythingIsWritten() {
+        UUID registrationId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.authorize(registrationId, null, null, null,
+                new BigDecimal("5000"), "Ticket", "PAYOS"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+        verifyNoInteractions(authorizations, transactions, providers);
+    }
+
+    /**
+     * A row the webhook already flagged is terminal: the money may have arrived, so a fresh link would be
+     * a second payment. The caller gets the review status and no URL; only a person can clear it.
+     */
+    @Test
+    void aRowWaitingForReviewIsNotGivenAnotherLink() {
+        UUID registrationId = UUID.randomUUID();
+        when(authorizations.findByRegistrationIdForUpdate(registrationId))
+                .thenReturn(Optional.of(row(registrationId, "NEEDS_REVIEW")));
+
+        PaymentAuthorizationResponse response = service.authorize(registrationId, USER, null, null,
+                new BigDecimal("5000"), "Ticket", "PAYOS");
+
+        assertThat(response.getStatus()).isEqualTo("NEEDS_REVIEW");
         assertThat(response.getPaymentUrl()).isNull();
         verifyNoInteractions(providers);
     }
@@ -199,6 +236,7 @@ class PaymentLinkReuseTest {
         return PaymentAuthorization.builder()
                 .id(UUID.randomUUID())
                 .registrationId(registrationId)
+                .userId(USER)
                 .amount(new BigDecimal("5000"))
                 .provider("PAYOS")
                 .status(status)

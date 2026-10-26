@@ -131,6 +131,17 @@ public class PaymentWebhookService {
         }
 
         UUID registrationId = authorization.getRegistrationId();
+        if (!finance.hasTransaction(registrationId)) {
+            // The authorisation exists but there is no transaction row to post the money against: older
+            // rows were written without a user, and transactions.user_id is NOT NULL. No retry can fix
+            // this, so answer 2xx to stop the gateway and leave the row where a person will find it. The
+            // conditional update never downgrades a row that has already settled.
+            authorizations.markStatusIfPending(registrationId, "NEEDS_REVIEW");
+            webhooks.recordOutcome(rowId, "NEEDS_REVIEW");
+            log.error("UNPOSTED MONEY: {} payment {} for registration {} has no transaction row; "
+                    + "flagged NEEDS_REVIEW", providerName, providerEventId, registrationId);
+            return;
+        }
         // The same rule the client-triggered capture used to run, so there is one definition of what a
         // paid registration looks like in the ledger; the difference is only who is allowed to trigger it.
         if (!finance.capture(registrationId)) {
@@ -181,6 +192,16 @@ public class PaymentWebhookService {
         }
 
         UUID registrationId = authorization.getRegistrationId();
+        if (!finance.hasTransaction(registrationId)) {
+            // The gateway says the money arrived, but there is no transaction row to post it against.
+            // Marking the row terminal is what stops the next pass from asking the same unanswerable
+            // question; the receipt says why, and a person has to repair the ledger side.
+            authorizations.markStatusIfPending(registrationId, "NEEDS_REVIEW");
+            recordOutcome(rowId, firstReceipt, providerName, providerEventId, "NEEDS_REVIEW");
+            log.error("UNPOSTED MONEY: {} payment {} for registration {} has no transaction row; "
+                    + "flagged NEEDS_REVIEW", providerName, providerEventId, registrationId);
+            return Outcome.NEEDS_REVIEW;
+        }
         if (!finance.capture(registrationId)) {
             // Capture is the idempotency barrier: false means the ledger already holds this money. If the
             // row is still PENDING, an earlier delivery recorded a non-settling outcome; repair it so the
@@ -213,7 +234,9 @@ public class PaymentWebhookService {
         /** The ledger already held this payment; nothing moved and the row was repaired to SUCCEEDED. */
         ALREADY_SETTLED,
         /** The gateway paid a different amount than this platform authorised; nothing was posted. */
-        AMOUNT_MISMATCH
+        AMOUNT_MISMATCH,
+        /** The authorisation has no transaction row to post against; the row is flagged for a person. */
+        NEEDS_REVIEW
     }
 
     private void appendSucceeded(UUID registrationId, String provider, String providerEventId, String orderCode,

@@ -14,7 +14,7 @@ import java.util.UUID;
 @AllArgsConstructor
 public class PaymentAuthorizationRequest {
     @NotNull private UUID registrationId;
-    private UUID userId;
+    @NotNull private UUID userId;
     private UUID eventId;
     private UUID organizerId;
     @NotNull private BigDecimal amount;
