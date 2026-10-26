@@ -2,9 +2,12 @@ package com.prestigeplanner.payment.service;
 
 import com.prestigeplanner.payment.entity.EscrowHold;
 import com.prestigeplanner.payment.entity.LedgerAccount;
+import com.prestigeplanner.payment.entity.PaymentAuthorization;
 import com.prestigeplanner.payment.repository.EscrowHoldRepository;
 import com.prestigeplanner.payment.repository.OrganizerFinanceBalanceRepository;
+import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
 import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
+import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
 import com.prestigeplanner.payment.service.JournalService.Posting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -48,13 +52,19 @@ public class EscrowService {
     private final JournalService journal;
     private final OrganizerFinanceBalanceRepository balances;
     private final PaymentSettingsRepository settings;
+    private final PaymentTransactionRepository transactions;
+    private final PaymentAuthorizationRepository authorizations;
 
     public EscrowService(EscrowHoldRepository holds, JournalService journal,
-                         OrganizerFinanceBalanceRepository balances, PaymentSettingsRepository settings) {
+                         OrganizerFinanceBalanceRepository balances, PaymentSettingsRepository settings,
+                         PaymentTransactionRepository transactions,
+                         PaymentAuthorizationRepository authorizations) {
         this.holds = holds;
         this.journal = journal;
         this.balances = balances;
         this.settings = settings;
+        this.transactions = transactions;
+        this.authorizations = authorizations;
     }
 
     /** What a release did, so the admin screen can show the split instead of having to re-read the ledger. */
@@ -124,8 +134,21 @@ public class EscrowService {
             throw new IllegalStateException("Escrow hold " + holdId + " changed while it was being released");
         }
         balances.restoreAvailable(hold.getOrganizerId(), net);
+        recordPlatformFee(hold, fee);
         holds.insertTransition(UUID.randomUUID(), holdId, hold.getStatus(), to, actorId, reason, entry);
         return new EscrowRelease(holdId, hold.getRegistrationId(), to, amount, fee, net);
+    }
+
+    private void recordPlatformFee(EscrowHold hold, BigDecimal fee) {
+        if (fee.signum() <= 0) return;
+        PaymentAuthorization authorization = authorizations.findByRegistrationId(hold.getRegistrationId()).orElse(null);
+        UUID userId = authorization != null && authorization.getUserId() != null
+                ? authorization.getUserId() : hold.getOrganizerId();
+        UUID eventId = authorization == null ? null : authorization.getEventId();
+        UUID id = UUID.nameUUIDFromBytes(("platform-fee:" + hold.getId()).getBytes(StandardCharsets.UTF_8));
+        transactions.insertPlatformFee(id, userId, hold.getOrganizerId(), eventId, fee,
+                "Platform commission for registration " + hold.getRegistrationId(),
+                hold.getRegistrationId().toString());
     }
 
     /**

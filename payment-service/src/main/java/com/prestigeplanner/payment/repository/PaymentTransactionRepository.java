@@ -32,6 +32,18 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
                     @Param("eventId") UUID eventId, @Param("registrationId") UUID registrationId,
                     @Param("amount") BigDecimal amount, @Param("description") String description);
 
+    @Modifying
+    @Transactional
+    @Query(value = """
+            INSERT INTO transactions(id,user_id,organizer_id,event_id,type,status,amount,description,reference)
+            VALUES (:id,:userId,:organizerId,:eventId,'PLATFORM_FEE','SUCCESS',:amount,:description,:reference)
+            ON CONFLICT (id) DO NOTHING
+            """, nativeQuery = true)
+    int insertPlatformFee(@Param("id") UUID id, @Param("userId") UUID userId,
+                          @Param("organizerId") UUID organizerId, @Param("eventId") UUID eventId,
+                          @Param("amount") BigDecimal amount, @Param("description") String description,
+                          @Param("reference") String reference);
+
     @Query("select new com.prestigeplanner.payment.entity.PendingTransaction(t.organizerId, t.amount) "
             + "from PaymentTransaction t where t.registrationId = :registrationId "
             + "and t.type = 'TICKET_SALE' and t.status = 'PENDING'")
