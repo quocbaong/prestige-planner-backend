@@ -35,6 +35,13 @@ public class PaymentAuthorization {
     /** The gateway's own id for this payment; it is the only thing its webhook can quote back. */
     @Column(name = "provider_order_code") private String providerOrderCode;
     private String message;
+    /** Transfer instructions shown by the platform's checkout page instead of the hosted PayOS page. */
+    @Column(name = "qr_code") private String qrCode;
+    @Column(name = "account_number") private String accountNumber;
+    @Column(name = "account_name") private String accountName;
+    @Column(name = "bank_bin") private String bankBin;
+    @Column(name = "payment_description") private String paymentDescription;
+    @Column(name = "payment_expires_at") private Instant paymentExpiresAt;
     @Column(name = "created_at") private Instant createdAt;
     @Column(name = "updated_at") private Instant updatedAt;
     /**

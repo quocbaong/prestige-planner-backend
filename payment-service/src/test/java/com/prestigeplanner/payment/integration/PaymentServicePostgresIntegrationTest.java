@@ -83,7 +83,7 @@ class PaymentServicePostgresIntegrationTest {
     @Test
     void flywayCreatesOnlyPaymentOwnedSchemaWithoutForeignKeys() {
         assertThat(jdbc.queryForObject("select count(*) from payment_flyway_schema_history where success=true", Integer.class))
-                .isEqualTo(10);
+                .isEqualTo(11);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.table_constraints where table_schema='public' and constraint_type='FOREIGN KEY'", Integer.class))
                 .isZero();
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name in ('transactions','withdrawal_requests','organizer_finance_balances','payment_settings')", Integer.class))
@@ -107,6 +107,9 @@ class PaymentServicePostgresIntegrationTest {
         // V10: one gateway order code cannot belong to two registrations.
         assertThat(jdbc.queryForObject("select count(*) from pg_indexes where tablename='payment_authorizations' and indexname='uq_payment_authorizations_provider_order'", Integer.class))
                 .isEqualTo(1);
+        // V11: the transfer instructions the platform checkout page renders.
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_name='payment_authorizations' and column_name in ('qr_code','account_number','account_name','bank_bin','payment_description','payment_expires_at')", Integer.class))
+                .isEqualTo(6);
         // V7: the escrow hold and the audit trail of every move it made.
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name in ('escrow_holds','escrow_transitions')", Integer.class))
                 .isEqualTo(2);
@@ -183,6 +186,45 @@ class PaymentServicePostgresIntegrationTest {
         assertThat(netCredit(organizer, "PAYOUT_CLEARING")).isEqualByComparingTo("1000.00");
         assertThat(netDebit(organizer, "CASH_AT_PROVIDER")).isEqualByComparingTo("6250.00");
         assertThat(finance.overview(organizer).getAvailableBalance()).isEqualByComparingTo("5062.50");
+    }
+
+    /**
+     * The platform checkout page shows the bank/QR instructions without opening PayOS. They are written
+     * together with the link and must survive a reload: the second authorize call reuses the live row and
+     * has to return the same instructions, not nulls.
+     */
+    @Test
+    void paymentLinkInstructionsArePersistedAndReturnedWhenTheLinkIsReused() {
+        UUID registration = UUID.randomUUID();
+        UUID user = UUID.randomUUID();
+        UUID event = UUID.randomUUID();
+
+        var first = finance.authorize(registration, user, event, null,
+                new BigDecimal("1250.00"), "Ticket purchase", "TESTGW");
+        assertThat(first.getQrCode()).isEqualTo("QR-" + registration);
+        assertThat(first.getAccountNumber()).isEqualTo("0123456789");
+        assertThat(first.getAccountName()).isEqualTo("STUB RECEIVER");
+        assertThat(first.getBin()).isEqualTo("970422");
+        assertThat(first.getDescription()).isEqualTo("TICKET " + registration);
+        assertThat(first.getExpiredAt()).isPositive();
+        assertThat(first.getAmount()).isEqualTo(1250L);
+
+        assertThat(jdbc.queryForObject("select qr_code from payment_authorizations where registration_id=?",
+                String.class, registration)).isEqualTo("QR-" + registration);
+        assertThat(jdbc.queryForObject("select account_number from payment_authorizations where registration_id=?",
+                String.class, registration)).isEqualTo("0123456789");
+        assertThat(jdbc.queryForObject("select bank_bin from payment_authorizations where registration_id=?",
+                String.class, registration)).isEqualTo("970422");
+        assertThat(jdbc.queryForObject("select payment_description from payment_authorizations where registration_id=?",
+                String.class, registration)).isEqualTo("TICKET " + registration);
+        assertThat(jdbc.queryForObject("select payment_expires_at from payment_authorizations where registration_id=?",
+                java.sql.Timestamp.class, registration)).isNotNull();
+
+        var reused = finance.authorize(registration, user, event, null,
+                new BigDecimal("1250.00"), "Ticket purchase", "TESTGW");
+        assertThat(reused.getQrCode()).isEqualTo("QR-" + registration);
+        assertThat(reused.getAccountNumber()).isEqualTo("0123456789");
+        assertThat(reused.getExpiredAt()).isPositive();
     }
 
     /**
@@ -509,7 +551,10 @@ class PaymentServicePostgresIntegrationTest {
             if (committed == null || committed == 0)
                 throw new IllegalStateException("payment intent was not committed before the gateway call");
             return new PaymentAuthorization("ORDER-" + registrationId, "PENDING",
-                    "https://stub.test/" + registrationId, "stub gateway");
+                    "https://stub.test/" + registrationId, "stub gateway",
+                    "QR-" + registrationId, "0123456789", "STUB RECEIVER", "970422",
+                    amount.longValueExact(), "TICKET " + registrationId, 123456L,
+                    java.time.Instant.now().plusSeconds(1800).getEpochSecond());
         }
 
         @Override

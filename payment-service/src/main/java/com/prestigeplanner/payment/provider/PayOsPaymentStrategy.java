@@ -162,8 +162,19 @@ public class PayOsPaymentStrategy implements PaymentProvider {
                 .build();
         try {
             CreatePaymentLinkResponse response = payOS.paymentRequests().create(request);
-            return new PaymentAuthorization(String.valueOf(orderCode), "PENDING", response.getCheckoutUrl(),
-                    "Redirect to the PayOS checkout page");
+            return new PaymentAuthorization(
+                    String.valueOf(orderCode),
+                    "PENDING",
+                    response.getCheckoutUrl(),
+                    "Redirect to the PayOS checkout page",
+                    response.getQrCode(),
+                    response.getAccountNumber(),
+                    response.getAccountName(),
+                    response.getBin(),
+                    response.getAmount(),
+                    response.getDescription(),
+                    response.getOrderCode(),
+                    response.getExpiredAt());
         } catch (Exception e) {
             throw new IllegalStateException("PayOS would not create a payment link for registration "
                     + registrationId, e);

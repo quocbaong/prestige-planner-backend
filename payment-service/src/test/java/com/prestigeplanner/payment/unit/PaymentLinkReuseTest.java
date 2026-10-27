@@ -264,6 +264,7 @@ class PaymentLinkReuseTest {
                 new BigDecimal("5000"), "Ticket", "PAYOS");
 
         assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-1");
+        assertThat(response.getStatus()).isEqualTo("PENDING");
         verify(authorizations).markStatus(registrationId, "PENDING");
     }
 

@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -90,8 +91,14 @@ public class PaymentLinkTransactions {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int complete(UUID registrationId, UUID userId, UUID eventId, BigDecimal amount, String provider,
                         com.prestigeplanner.payment.provider.PaymentAuthorization result) {
-        return authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
+        int changed = authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
                 provider, result.status(), result.paymentUrl(), result.message(), result.paymentId());
+        if (changed == 1) {
+            authorizations.updateLinkInstructions(registrationId, result.qrCode(), result.accountNumber(),
+                    result.accountName(), result.bin(), result.description(),
+                    result.expiredAt() == null ? null : Instant.ofEpochSecond(result.expiredAt()));
+        }
+        return changed;
     }
 
     private boolean orderCodeIsFree(String provider, String orderCode, UUID registrationId) {

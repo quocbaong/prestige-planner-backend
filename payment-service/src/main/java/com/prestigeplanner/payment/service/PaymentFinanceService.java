@@ -305,10 +305,11 @@ public class PaymentFinanceService {
                     // The gateway still honours this link, even if the local status lags behind it (a job
                     // that closed the row a moment before the payer paid). Trust the gateway and repair
                     // the row rather than minting a second link.
-                    if (!"PENDING".equals(row.getStatus()))
+                    if (!"PENDING".equals(row.getStatus())) {
                         authorizations.markStatus(registrationId, "PENDING");
-                    return new PaymentAuthorizationResponse(row.getProviderOrderCode(), "PENDING",
-                            row.getPaymentUrl(), row.getMessage());
+                        row.setStatus("PENDING");
+                    }
+                    return response(row);
                 }
                 if (Snapshot.PENDING.equals(snapshot.state())) {
                     // The URL was lost with the crashed request. Close the old link before minting a
@@ -453,14 +454,38 @@ public class PaymentFinanceService {
     }
 
     private static PaymentAuthorizationResponse response(PaymentAuthorization result) {
-        return new PaymentAuthorizationResponse(result.paymentId(), result.status(), result.paymentUrl(),
-                result.message());
+        return new PaymentAuthorizationResponse(
+                result.paymentId(),
+                result.status(),
+                result.paymentUrl(),
+                result.message(),
+                result.qrCode(),
+                result.accountNumber(),
+                result.accountName(),
+                result.bin(),
+                result.amount(),
+                result.description(),
+                result.orderCode(),
+                result.expiredAt());
     }
 
     private static PaymentAuthorizationResponse response(
             com.prestigeplanner.payment.entity.PaymentAuthorization row) {
+        Long amount = row.getAmount() == null ? null : row.getAmount().longValueExact();
+        Long expiredAt = row.getPaymentExpiresAt() == null ? null : row.getPaymentExpiresAt().getEpochSecond();
         return new PaymentAuthorizationResponse(row.getProviderOrderCode(), row.getStatus(),
-                row.getPaymentUrl(), row.getMessage());
+                row.getPaymentUrl(), row.getMessage(), row.getQrCode(), row.getAccountNumber(),
+                row.getAccountName(), row.getBankBin(), amount, row.getPaymentDescription(),
+                parseOrderCode(row.getProviderOrderCode()), expiredAt);
+    }
+
+    private static Long parseOrderCode(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private static PaymentAuthorizationResponse paid(com.prestigeplanner.payment.entity.PaymentAuthorization row,

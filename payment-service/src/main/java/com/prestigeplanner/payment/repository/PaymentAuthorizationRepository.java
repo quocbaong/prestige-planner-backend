@@ -30,7 +30,9 @@ public interface PaymentAuthorizationRepository extends JpaRepository<PaymentAut
             VALUES (:id,:registrationId,:userId,:eventId,:amount,:provider,:status,:paymentUrl,:message,:providerOrderCode)
             ON CONFLICT (registration_id) DO UPDATE SET provider=excluded.provider,status=excluded.status,
             payment_url=excluded.payment_url,message=excluded.message,
-            provider_order_code=excluded.provider_order_code,updated_at=now(),
+            provider_order_code=excluded.provider_order_code,
+            qr_code=NULL,account_number=NULL,account_name=NULL,bank_bin=NULL,
+            payment_description=NULL,payment_expires_at=NULL,updated_at=now(),
             reconciliation_attempts=0,next_reconciliation_at=NULL,reconciled_at=NULL
             WHERE payment_authorizations.status IN ('PENDING','CANCELLED','EXPIRED','FAILED')
             """, nativeQuery = true)
@@ -39,6 +41,28 @@ public interface PaymentAuthorizationRepository extends JpaRepository<PaymentAut
                @Param("amount") BigDecimal amount, @Param("provider") String provider,
                @Param("status") String status, @Param("paymentUrl") String paymentUrl,
                @Param("message") String message, @Param("providerOrderCode") String providerOrderCode);
+
+    /**
+     * Stores the transfer instructions returned by the gateway after the link is created. Kept separate
+     * from {@link #upsert} so callers that only know the link identity cannot accidentally overwrite the
+     * bank/QR block, and so a webhook that settles first keeps its verdict.
+     */
+    @Modifying
+    @Transactional
+    @Query(value = """
+            UPDATE payment_authorizations
+               SET qr_code=:qrCode,account_number=:accountNumber,account_name=:accountName,
+                   bank_bin=:bankBin,payment_description=:paymentDescription,
+                   payment_expires_at=:paymentExpiresAt,updated_at=now()
+             WHERE registration_id=:registrationId AND status='PENDING'
+            """, nativeQuery = true)
+    int updateLinkInstructions(@Param("registrationId") UUID registrationId,
+                               @Param("qrCode") String qrCode,
+                               @Param("accountNumber") String accountNumber,
+                               @Param("accountName") String accountName,
+                               @Param("bankBin") String bankBin,
+                               @Param("paymentDescription") String paymentDescription,
+                               @Param("paymentExpiresAt") Instant paymentExpiresAt);
 
     /**
      * The one mapping a webhook needs. Scoped by provider as well as order code: two gateways are free to
