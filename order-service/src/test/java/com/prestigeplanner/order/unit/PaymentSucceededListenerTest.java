@@ -30,6 +30,21 @@ class PaymentSucceededListenerTest {
     }
 
     @Test
+    void aFailedPaymentEventClosesThePendingRegistration() throws Exception {
+        OrderApplicationService orders = mock(OrderApplicationService.class);
+        PaymentSucceededListener listener = new PaymentSucceededListener(orders, new ObjectMapper());
+        UUID registrationId = UUID.randomUUID();
+        String event = """
+                {"eventType":"payment.failed","payload":{"registrationId":"%s",
+                 "providerOrderCode":"123456","gatewayStatus":"FAILED"}}
+                """.formatted(registrationId);
+
+        listener.consume(event);
+
+        verify(orders).cancelAfterPaymentFailure(registrationId);
+    }
+
+    @Test
     void anUnrelatedEventIsIgnoredWithoutLookingForAPayload() throws Exception {
         OrderApplicationService orders = mock(OrderApplicationService.class);
         PaymentSucceededListener listener = new PaymentSucceededListener(orders, new ObjectMapper());

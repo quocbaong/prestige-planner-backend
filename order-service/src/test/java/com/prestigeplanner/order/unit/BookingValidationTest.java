@@ -108,6 +108,31 @@ class BookingValidationTest {
     }
 
     @Test
+    void aFailedPaymentCancelsTheStillPendingRegistration() throws Exception {
+        var store = mock(RegistrationRepository.class);
+        var payment = mock(PaymentProvider.class);
+        UUID event = UUID.randomUUID(), id = UUID.randomUUID(), attendee = UUID.randomUUID();
+        Map<String, Object> registration = new HashMap<>(Map.of("id", id, "event_id", event, "attendee_id", attendee,
+                "status", "PENDING", "final_amount", BigDecimal.TEN));
+        when(store.registration(id)).thenAnswer(inv -> new HashMap<>(registration));
+        when(store.cancel(id)).thenAnswer(inv -> { registration.put("status", "CANCELLED"); return 1; });
+        when(payment.cancel(id, "Registration expired"))
+                .thenReturn(new PaymentCancellationResponse("CANCELLED", "Payment link cancelled"));
+        HttpServer server = fulfillmentServer(Collections.synchronizedList(new ArrayList<>()),
+                new java.util.concurrent.atomic.AtomicBoolean(), new java.util.concurrent.atomic.AtomicBoolean(),
+                UUID.randomUUID());
+        try {
+            var service = new OrderApplicationService(store, payment, environment(server));
+
+            service.cancelAfterPaymentFailure(id);
+
+            assertThat(registration.get("status")).isEqualTo("CANCELLED");
+            verify(store).cancel(id);
+            verify(payment).cancel(id, "Registration expired");
+        } finally { server.stop(0); }
+    }
+
+    @Test
     void aPaymentThatArrivesAfterCancellationBecomesARefundWorkItem() {
         var store = mock(RegistrationRepository.class);
         var payment = mock(PaymentProvider.class);

@@ -110,6 +110,23 @@ class PaymentWebhookIdempotencyIntegrationTest {
     }
 
     @Test
+    void aFailedWebhookClosesTheAuthorizationAndEmitsPaymentFailed() {
+        UUID registrationId = authorize(new BigDecimal("2500.00"));
+        String eventId = "evt-" + UUID.randomUUID();
+
+        webhooks.handle("TESTGW", body(eventId, orderCode(registrationId), "2500.00",
+                WebhookVerification.FAILED), Map.of());
+
+        assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
+                .isEqualTo("FAILED");
+        assertThat(column("select outcome from webhook_events where provider_event_id=?", eventId))
+                .isEqualTo("FAILED");
+        assertThat(count("select count(*) from payment_outbox where event_type='payment.failed' "
+                + "and aggregate_id=?", registrationId)).isEqualTo(1);
+        assertThat(captureEntries(registrationId)).isZero();
+    }
+
+    @Test
     void replayingTheSamePayloadTenTimesIsANoOp() {
         UUID registrationId = authorize(new BigDecimal("2500.00"));
         String eventId = "evt-" + UUID.randomUUID();

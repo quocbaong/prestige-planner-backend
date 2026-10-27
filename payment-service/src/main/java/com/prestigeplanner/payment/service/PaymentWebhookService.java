@@ -113,7 +113,7 @@ public class PaymentWebhookService {
         }
 
         if (!WebhookVerification.PAID.equals(status)) {
-            webhooks.recordOutcome(rowId, "IGNORED_" + status);
+            closeFailedPayment(rowId, providerName, providerEventId, orderCode, status);
             return;
         }
         if (isBlank(orderCode))
@@ -168,6 +168,54 @@ public class PaymentWebhookService {
         authorizations.markStatus(registrationId, SUCCEEDED);
         appendSucceeded(registrationId, providerName, providerEventId, orderCode, amount);
         webhooks.recordOutcome(rowId, "ACCEPTED");
+    }
+
+    /**
+     * A signed non-PAID delivery ends the payment attempt. It must not leave the authorisation PENDING:
+     * order-service would keep the seats until its cleanup timer, and the attendee would have no signal
+     * that the attempt failed. A row that already settled is never downgraded.
+     */
+    private void closeFailedPayment(UUID rowId, String providerName, String providerEventId,
+                                    String orderCode, String status) {
+        if (isBlank(orderCode)) {
+            webhooks.recordOutcome(rowId, "IGNORED_" + status);
+            return;
+        }
+        var authorization = authorizations.findByProviderOrderCode(providerName, orderCode).orElse(null);
+        if (authorization == null) {
+            webhooks.recordOutcome(rowId, "IGNORED_" + status);
+            log.warn("Failed {} webhook {} names unknown order {}; receipt kept for reconciliation",
+                    providerName, providerEventId, orderCode);
+            return;
+        }
+        if (authorizations.markStatusIfPending(authorization.getRegistrationId(), "FAILED") == 0) {
+            // A late/settled row is not a failed payment. Keep the receipt and ignore the downgrade.
+            webhooks.recordOutcome(rowId, "IGNORED_" + status);
+            log.info("Ignoring {} webhook {} for registration {} because the authorization is already terminal",
+                    providerName, providerEventId, authorization.getRegistrationId());
+            return;
+        }
+        appendFailed(authorization.getRegistrationId(), providerName, providerEventId, orderCode, status);
+        webhooks.recordOutcome(rowId, "FAILED");
+        log.warn("{} payment {} failed for registration {}; authorization closed",
+                providerName, orderCode, authorization.getRegistrationId());
+    }
+
+    private void appendFailed(UUID registrationId, String provider, String providerEventId, String orderCode,
+                              String status) {
+        UUID eventId = UUID.nameUUIDFromBytes(
+                ("payment-failed:" + provider + ":" + providerEventId).getBytes(StandardCharsets.UTF_8));
+        String occurredAt = Instant.now().toString();
+        var envelope = new KafkaEventEnvelope<>(
+                eventId,
+                "payment.failed",
+                "v1",
+                occurredAt,
+                "payment-service",
+                registrationId.toString(),
+                registrationId,
+                new PaymentFailedEvent(registrationId, orderCode, provider, status, occurredAt));
+        outbox.append(eventId, "payment.failed", registrationId, toJson(envelope));
     }
 
     /**
@@ -317,4 +365,8 @@ public class PaymentWebhookService {
     /** Money exists for a cancelled registration; order-service turns this into a refund work item. */
     public record PaymentRefundRequiredEvent(UUID registrationId, String providerOrderCode, BigDecimal amount,
                                              String provider, String reason, String detectedAt) { }
+
+    /** A signed failed attempt; order-service releases the hold and closes the pending registration. */
+    public record PaymentFailedEvent(UUID registrationId, String providerOrderCode, String provider,
+                                     String gatewayStatus, String failedAt) { }
 }

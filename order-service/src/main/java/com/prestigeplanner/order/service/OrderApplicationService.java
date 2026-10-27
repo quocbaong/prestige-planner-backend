@@ -282,6 +282,22 @@ public class OrderApplicationService {
     }
 
     /**
+     * A signed failed-payment callback ends a registration that is still waiting for money. Reusing the
+     * normal cancel path keeps the release, the payment-link close, and the status transition in one
+     * place; a registration that already confirmed or was already cancelled is left alone.
+     */
+    @Transactional
+    public void cancelAfterPaymentFailure(UUID registrationId) {
+        Map<String, Object> r = store.registration(registrationId);
+        String status = String.valueOf(r.get("status"));
+        if (!"PENDING".equals(status)) {
+            log.info("payment.failed for registration {} left in state {}", registrationId, status);
+            return;
+        }
+        cancel((UUID) r.get("event_id"), registrationId, null);
+    }
+
+    /**
      * Compensates the two remote side effects of a registration whose payment link could not be
      * created. The local transaction is about to roll back, so order-service's cleanup job will never
      * see this registration; the ticket hold has to be released here.

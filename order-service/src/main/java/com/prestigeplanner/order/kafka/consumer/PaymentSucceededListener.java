@@ -21,6 +21,9 @@ import java.util.UUID;
  * could not be posted as a ticket sale (wrong amount or no transaction row). It must create a refund
  * work item and must never confirm the booking.
  *
+ * <p>{@code payment.failed} closes the other half of the lifecycle: a signed failed attempt releases
+ * the pending registration and its ticket hold instead of leaving both to the 30-minute cleanup timer.
+ *
  * <p>Gated on persistence because a registration must exist before an event can complete it; the tests
  * that exclude Kafka never build a listener container.
  */
@@ -41,11 +44,16 @@ public class PaymentSucceededListener {
     public void consume(String raw) throws Exception {
         JsonNode envelope = json.readTree(raw);
         String eventType = envelope.path("eventType").asText();
-        if (!"payment.succeeded".equals(eventType) && !"payment.refund-required".equals(eventType)) return;
+        if (!"payment.succeeded".equals(eventType) && !"payment.refund-required".equals(eventType)
+                && !"payment.failed".equals(eventType)) return;
         JsonNode payload = envelope.path("payload");
         UUID registrationId = UUID.fromString(payload.path("registrationId").asText());
         if ("payment.succeeded".equals(eventType)) {
             orders.completeAfterPayment(registrationId);
+            return;
+        }
+        if ("payment.failed".equals(eventType)) {
+            orders.cancelAfterPaymentFailure(registrationId);
             return;
         }
         BigDecimal amount = payload.hasNonNull("amount")
