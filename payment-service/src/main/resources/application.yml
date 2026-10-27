@@ -17,6 +17,12 @@ spring:
         jwt:
           jwk-set-uri: ${AUTH_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
           issuer-uri: ${AUTH_ISSUER:http://localhost:8081}
+  task:
+    scheduling:
+      # The daily audit and the per-minute reconciliation are independent. A single scheduler thread
+      # would let a slow audit delay the fast safety net for minutes.
+      pool:
+        size: ${PAYMENT_SCHEDULING_POOL_SIZE:3}
 server:
   port: 8086
 management:
@@ -62,6 +68,16 @@ prestigeplanner:
     reconciliation-delay-ms: ${PAYMENT_RECONCILIATION_DELAY_MS:60000}
     reconciliation-grace-minutes: ${PAYMENT_RECONCILIATION_GRACE_MINUTES:5}
     reconciliation-batch-size: ${PAYMENT_RECONCILIATION_BATCH_SIZE:50}
+    # A cancelled/expired link is still asked about until the gateway gives a definitive answer.
+    # These are retry cadences, not an expiry date for the refund obligation.
+    reconciliation-first-retry-minutes: ${PAYMENT_RECONCILIATION_FIRST_RETRY_MINUTES:5}
+    reconciliation-second-retry-minutes: ${PAYMENT_RECONCILIATION_SECOND_RETRY_MINUTES:60}
+    reconciliation-daily-retry-minutes: ${PAYMENT_RECONCILIATION_DAILY_RETRY_MINUTES:1440}
+    # The daily independent audit is the "did we miss anything?" pass. PayOS currently exposes per-link
+    # truth rather than a bulk report; this is the seam where a real settlement report would plug in.
+    settlement-audit-cron: "${PAYMENT_SETTLEMENT_AUDIT_CRON:0 15 2 * * *}"
+    settlement-audit-lookback-days: ${PAYMENT_SETTLEMENT_AUDIT_LOOKBACK_DAYS:30}
+    settlement-audit-batch-size: ${PAYMENT_SETTLEMENT_AUDIT_BATCH_SIZE:200}
     # PayOS is the only gateway, so the three credentials have no defaults: a deployment that cannot
     # take payments must fail at boot instead of starting with no provider at all.
     payos:
@@ -76,3 +92,7 @@ prestigeplanner:
       webhook-url: ${PAYOS_WEBHOOK_URL:}
       # How old a signed webhook may be before it is refused as a replay.
       webhook-max-age-seconds: ${PAYOS_WEBHOOK_MAX_AGE_SECONDS:300}
+      # The order service releases a PENDING registration after its own TTL (30 minutes by default).
+      # The payment link must die on the same clock, otherwise a payer can still transfer money for an
+      # order that no longer exists.
+      expiry-minutes: ${PAYOS_PAYMENT_LINK_EXPIRY_MINUTES:30}

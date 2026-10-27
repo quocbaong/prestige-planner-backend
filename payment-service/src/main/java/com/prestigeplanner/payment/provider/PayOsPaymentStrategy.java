@@ -54,6 +54,7 @@ public class PayOsPaymentStrategy implements PaymentProvider {
     private final String returnUrl;
     private final String cancelUrl;
     private final Duration webhookMaxAge;
+    private final Duration linkExpiry;
 
     public PayOsPaymentStrategy(
             @Value("${prestigeplanner.payment.payos.client-id}") String clientId,
@@ -62,6 +63,7 @@ public class PayOsPaymentStrategy implements PaymentProvider {
             @Value("${prestigeplanner.payment.payos.return-url}") String returnUrl,
             @Value("${prestigeplanner.payment.payos.cancel-url}") String cancelUrl,
             @Value("${prestigeplanner.payment.payos.webhook-max-age-seconds}") long webhookMaxAgeSeconds,
+            @Value("${prestigeplanner.payment.payos.expiry-minutes:30}") long expiryMinutes,
             ObjectMapper json) {
         requireCredential(clientId, "PAYOS_CLIENT_ID");
         requireCredential(apiKey, "PAYOS_API_KEY");
@@ -75,6 +77,7 @@ public class PayOsPaymentStrategy implements PaymentProvider {
         this.returnUrl = returnUrl;
         this.cancelUrl = cancelUrl;
         this.webhookMaxAge = Duration.ofSeconds(webhookMaxAgeSeconds);
+        this.linkExpiry = Duration.ofMinutes(Math.max(1, expiryMinutes));
     }
 
     /** PayOS is the only provider, so an empty credential is a deployment error, not a runtime 400. */
@@ -113,6 +116,10 @@ public class PayOsPaymentStrategy implements PaymentProvider {
                 .item(PaymentLinkItem.builder().name("Ticket").quantity(1).price(dong).build())
                 .returnUrl(returnUrl)
                 .cancelUrl(cancelUrl)
+                // The registration is released on a timer, so the link must stop accepting money on the
+                // same timer. Without this a payer could still pay an abandoned order long after it was
+                // cancelled, leaving captured money with no ticket.
+                .expiredAt(Instant.now().plus(linkExpiry).getEpochSecond())
                 .build();
         try {
             CreatePaymentLinkResponse response = payOS.paymentRequests().create(request);
@@ -121,6 +128,34 @@ public class PayOsPaymentStrategy implements PaymentProvider {
         } catch (Exception e) {
             throw new IllegalStateException("PayOS would not create a payment link for registration "
                     + registrationId, e);
+        }
+    }
+
+    @Override
+    public void cancel(String providerOrderCode, String reason) {
+        long orderCode;
+        try {
+            orderCode = Long.parseLong(providerOrderCode.trim());
+        } catch (RuntimeException notOurs) {
+            throw new IllegalArgumentException("Not a PayOS order code: " + providerOrderCode, notOurs);
+        }
+        String cancellationReason = reason == null || reason.isBlank()
+                ? "Registration cancelled"
+                : reason;
+        try {
+            PaymentLink link = payOS.paymentRequests().cancel(orderCode, cancellationReason);
+            if (link != null && PaymentLinkStatus.PAID == link.getStatus()) {
+                // PayOS accepted the request but reports the payment already moved. The caller must not
+                // write CANCELLED over a successful payment; it has to settle and refund it instead.
+                throw new IllegalStateException("PayOS reports payment " + providerOrderCode + " as already paid");
+            }
+        } catch (NotFoundException absent) {
+            // The link is gone, so there is nothing left that can take money.
+            log.info("PayOS has no payment link {} to cancel", providerOrderCode);
+        } catch (IllegalStateException alreadyPaid) {
+            throw alreadyPaid;
+        } catch (Exception e) {
+            throw new IllegalStateException("PayOS would not cancel payment " + providerOrderCode, e);
         }
     }
 

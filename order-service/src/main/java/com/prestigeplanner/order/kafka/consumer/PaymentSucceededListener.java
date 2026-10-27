@@ -8,12 +8,18 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 /**
- * The only path that may make a paid registration usable. payment-service publishes this event after
- * its webhook has posted the capture, so the button the attendee presses never moves money and never
- * issues a ticket on its own.
+ * The only path that may make a paid registration usable, and the path that turns money found after
+ * cancellation into a refund work item. payment-service publishes {@code payment.succeeded} after its
+ * webhook has posted the capture, so the button the attendee presses never moves money and never issues
+ * a ticket on its own.
+ *
+ * <p>{@code payment.refund-required} is the narrower terminal-row case: money exists, but the payment
+ * could not be posted as a ticket sale (wrong amount or no transaction row). It must create a refund
+ * work item and must never confirm the booking.
  *
  * <p>Gated on persistence because a registration must exist before an event can complete it; the tests
  * that exclude Kafka never build a listener container.
@@ -34,8 +40,17 @@ public class PaymentSucceededListener {
             groupId = "${prestigeplanner.order.payment-events-group:order-service-payments}")
     public void consume(String raw) throws Exception {
         JsonNode envelope = json.readTree(raw);
-        if (!"payment.succeeded".equals(envelope.path("eventType").asText())) return;
-        UUID registrationId = UUID.fromString(envelope.path("payload").path("registrationId").asText());
-        orders.completeAfterPayment(registrationId);
+        String eventType = envelope.path("eventType").asText();
+        if (!"payment.succeeded".equals(eventType) && !"payment.refund-required".equals(eventType)) return;
+        JsonNode payload = envelope.path("payload");
+        UUID registrationId = UUID.fromString(payload.path("registrationId").asText());
+        if ("payment.succeeded".equals(eventType)) {
+            orders.completeAfterPayment(registrationId);
+            return;
+        }
+        BigDecimal amount = payload.hasNonNull("amount")
+                ? new BigDecimal(payload.path("amount").asText()) : null;
+        String reason = payload.path("reason").asText("Payment received after the registration was cancelled");
+        orders.refundAfterPayment(registrationId, amount, reason);
     }
 }

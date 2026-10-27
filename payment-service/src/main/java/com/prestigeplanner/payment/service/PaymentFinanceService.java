@@ -6,11 +6,13 @@ import com.prestigeplanner.payment.client.UserDirectoryClient;
 import com.prestigeplanner.payment.dto.request.CreateWithdrawalRequest;
 import com.prestigeplanner.payment.dto.response.FinanceOverviewResponse;
 import com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse;
+import com.prestigeplanner.payment.dto.response.PaymentCancellationResponse;
 import com.prestigeplanner.payment.dto.response.TransactionResponse;
 import com.prestigeplanner.payment.dto.response.WithdrawalResponse;
 import com.prestigeplanner.payment.kafka.event.KafkaEventEnvelope;
 import com.prestigeplanner.payment.kafka.event.WithdrawalProcessedEvent;
 import com.prestigeplanner.payment.provider.PaymentAuthorization;
+import com.prestigeplanner.payment.provider.PaymentProvider;
 import com.prestigeplanner.payment.provider.PaymentProviderService;
 import com.prestigeplanner.payment.provider.PaymentProvider.Snapshot;
 import com.prestigeplanner.payment.entity.LedgerAccount;
@@ -29,6 +31,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.server.ResponseStatusException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +47,8 @@ import java.util.UUID;
 @Service
 @ConditionalOnProperty(name = "prestigeplanner.payment.persistence-enabled", havingValue = "true")
 public class PaymentFinanceService {
+    private static final Logger log = LoggerFactory.getLogger(PaymentFinanceService.class);
+
     private final PaymentAuthorizationRepository authorizations;
     private final PaymentTransactionRepository transactions;
     private final WithdrawalRepository withdrawals;
@@ -107,6 +113,109 @@ public class PaymentFinanceService {
                     amount, description, provider);
         }
         return mintLink(registrationId, userId, eventId, organizerId, amount, description, provider);
+    }
+
+    /**
+     * Closes the payment link for a registration that is no longer payable.
+     *
+     * <p>Cancellation has to happen at the gateway, not only in this database: PayOS keeps accepting a
+     * link until it expires, so an order cancelled here but still live there is a way to pay for a
+     * booking that no longer exists. The link is inspected first so a payment that already arrived is
+     * reported instead of being overwritten with {@code CANCELLED}; the caller can then refund it.
+     *
+     * <p>The operation is idempotent. A missing authorisation, an already-cancelled link and a link the
+     * gateway no longer knows all mean the same thing to the caller: there is nothing left to pay.
+     */
+    @Transactional
+    public PaymentCancellationResponse cancel(UUID registrationId, String reason) {
+        Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> found =
+                authorizations.findByRegistrationIdForUpdate(registrationId);
+        if (found.isEmpty()) return cancellation("NO_PAYMENT", "There is no payment to cancel");
+
+        com.prestigeplanner.payment.entity.PaymentAuthorization row = found.get();
+        if ("SUCCEEDED".equals(row.getStatus()))
+            return cancellation("PAID", "Payment already completed");
+        if ("AMOUNT_MISMATCH".equals(row.getStatus()))
+            return cancellation("AMOUNT_MISMATCH", "Payment amount needs manual review");
+        if ("NEEDS_REVIEW".equals(row.getStatus()))
+            return cancellation("NEEDS_REVIEW", "Payment needs manual review");
+        if ("CANCELLED".equals(row.getStatus()))
+            return cancellation("CANCELLED", "Payment link already cancelled");
+
+        String orderCode = row.getProviderOrderCode();
+        if (orderCode == null || orderCode.isBlank()) {
+            authorizations.markStatusIfPending(registrationId, "CANCELLED");
+            return cancellation("CANCELLED", "Payment link cancelled");
+        }
+
+        PaymentProvider provider;
+        try {
+            provider = providers.require(row.getProvider());
+        } catch (RuntimeException failure) {
+            log.warn("Cannot cancel payment {}: provider {} is not available", orderCode, row.getProvider(), failure);
+            return cancellation("CANCEL_FAILED", "Payment provider is not available");
+        }
+
+        Snapshot snapshot;
+        try {
+            snapshot = provider.inspect(orderCode).orElse(null);
+        } catch (RuntimeException failure) {
+            log.warn("Cannot cancel payment {}: the provider could not be asked", orderCode, failure);
+            return cancellation("CANCEL_FAILED", "Payment provider could not be asked");
+        }
+
+        if (snapshot == null) {
+            // The gateway no longer knows the link, so it cannot take money any more.
+            authorizations.markStatusIfPending(registrationId, "CANCELLED");
+            return cancellation("CANCELLED", "Payment link no longer exists");
+        }
+        if (Snapshot.PAID.equals(snapshot.state())) return paidForCancellation(registrationId);
+        if (Snapshot.CANCELLED.equals(snapshot.state())
+                || Snapshot.EXPIRED.equals(snapshot.state())
+                || Snapshot.FAILED.equals(snapshot.state())) {
+            authorizations.markStatusIfPending(registrationId, "CANCELLED");
+            return cancellation("CANCELLED", "Payment link is no longer payable");
+        }
+
+        try {
+            provider.cancel(orderCode, reason);
+        } catch (RuntimeException failure) {
+            // The payment may have arrived between inspect and cancel. Asking once more is cheap and
+            // lets the caller record a refund instead of believing a live link was closed.
+            try {
+                Snapshot after = provider.inspect(orderCode).orElse(null);
+                if (after != null && Snapshot.PAID.equals(after.state()))
+                    return paidForCancellation(registrationId);
+            } catch (RuntimeException ignored) {
+                // Keep the cancellation failure; the link's own expiry is the fallback.
+            }
+            log.warn("Could not cancel payment {} for registration {}", orderCode, registrationId, failure);
+            return cancellation("CANCEL_FAILED", "Payment link could not be cancelled");
+        }
+
+        int changed = authorizations.markStatusIfPending(registrationId, "CANCELLED");
+        if (changed == 0) {
+            // A webhook may have settled the row while the gateway call was in flight.
+            Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> after =
+                    authorizations.findByRegistrationId(registrationId);
+            if (after.isPresent() && "SUCCEEDED".equals(after.get().getStatus()))
+                return cancellation("PAID", "Payment already completed");
+        }
+        return cancellation("CANCELLED", "Payment link cancelled");
+    }
+
+    private PaymentCancellationResponse paidForCancellation(UUID registrationId) {
+        if (!hasTransaction(registrationId)) {
+            // The gateway has the money but there is no row to post it against. This is the orphan case
+            // the webhook also flags: make it terminal here so the reconciliation job stops asking.
+            authorizations.markStatusIfPending(registrationId, "NEEDS_REVIEW");
+            return cancellation("NEEDS_REVIEW", "Payment needs manual review");
+        }
+        return cancellation("PAID", "Payment already completed");
+    }
+
+    private static PaymentCancellationResponse cancellation(String status, String message) {
+        return new PaymentCancellationResponse(status, message);
     }
 
     /**

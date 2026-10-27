@@ -49,6 +49,12 @@ public interface RegistrationRepositoryCustom {
 
     int cancel(UUID id);
 
+    /**
+     * Records that money has to go back to the attendee for a registration that is no longer payable.
+     * Idempotent: a redelivered payment event must not create a second work item.
+     */
+    void refundRequired(UUID registrationId, BigDecimal amount, String reason);
+
     void outbox(
             UUID eventId,
             UUID aggregateId,

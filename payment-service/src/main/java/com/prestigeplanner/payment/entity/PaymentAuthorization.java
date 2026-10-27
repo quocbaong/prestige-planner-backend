@@ -37,6 +37,22 @@ public class PaymentAuthorization {
     private String message;
     @Column(name = "created_at") private Instant createdAt;
     @Column(name = "updated_at") private Instant updatedAt;
+    /**
+     * The number of post-terminal reconciliation attempts. It drives the retry cadence; it is not a
+     * business limit until the gateway has given a definitive answer.
+     */
+    @Column(name = "reconciliation_attempts", nullable = false)
+    private int reconciliationAttempts;
+    /** The next time the gateway should be asked again; null means "ask on the next pass". */
+    @Column(name = "next_reconciliation_at")
+    private Instant nextReconciliationAt;
+    /**
+     * Set only when reconciliation reached a definitive conclusion: no money was taken, or the money
+     * was settled and any refund obligation was handed to order-service. A terminal status alone does
+     * not set this.
+     */
+    @Column(name = "reconciled_at")
+    private Instant reconciledAt;
 
     @PrePersist
     void onCreate() {
@@ -50,6 +66,7 @@ public class PaymentAuthorization {
         if (status == null) status = "PENDING";
         if (createdAt == null) createdAt = now;
         if (updatedAt == null) updatedAt = now;
+        if (reconciliationAttempts < 0) reconciliationAttempts = 0;
     }
 
     @PreUpdate

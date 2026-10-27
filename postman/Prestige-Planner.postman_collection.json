@@ -4364,6 +4364,90 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "adminRefundQueue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/admin/refunds?status=REQUIRED",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "refunds"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "REQUIRED"
+                }
+              ]
+            },
+            "description": "Lists refund work items. status accepts REQUIRED, RESOLVED or ALL; blank defaults to REQUIRED.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "adminResolveRefund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"note\":\"bank reference 123\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/admin/refunds/{{refundId}}/resolve",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "refunds",
+                "{{refundId}}",
+                "resolve"
+              ]
+            },
+            "description": "Closes a refund work item and records the resolving admin and optional note.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },

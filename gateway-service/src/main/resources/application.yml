@@ -158,6 +158,16 @@ prestigeplanner:
         target: ${ORDER_SERVICE_URL:http://localhost:8085}
         enabled: ${ROUTE_ORDER_REPORT_ENABLED:true}
         order: 8
+      - id: order-service-admin-refunds-root
+        path: /api/v1/admin/refunds
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_ADMIN_REFUNDS_ENABLED:true}
+        order: 8
+      - id: order-service-admin-refunds
+        path: /api/v1/admin/refunds/**
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_ADMIN_REFUNDS_ENABLED:true}
+        order: 8
       - id: ticket-service-public-checkin
         path: /api/v1/tickets/**
         target: ${TICKET_SERVICE_URL:http://localhost:8084}

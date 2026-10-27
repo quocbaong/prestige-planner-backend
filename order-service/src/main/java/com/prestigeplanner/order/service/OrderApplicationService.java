@@ -254,7 +254,33 @@ public class OrderApplicationService {
                 throw conflict("Registration is no longer cancellable");
         }
         List<OrderTicketItemResponse> released = releaseTickets(id);
+        // The local row is terminal first: a payment-service outage must not keep an attendee trapped
+        // in a pending order. The gateway call is best-effort, and the link's own expiry is the fallback.
+        cancelPaymentLink(id, money(r.get("final_amount")),
+                attendeeId == null ? "Registration expired" : "Registration cancelled");
         return detail(store.registration(id), eventSnapshot, released, null);
+    }
+
+    private void cancelPaymentLink(UUID registrationId, BigDecimal amount, String reason) {
+        if (amount.signum() <= 0) return;
+        try {
+            PaymentCancellationResponse cancellation = payment.cancel(registrationId, reason);
+            if (cancellation == null) return;
+            if (Set.of("PAID", "NEEDS_REVIEW", "AMOUNT_MISMATCH").contains(cancellation.getStatus())) {
+                // Cancellation raced a payment that had already reached the gateway. The order stays
+                // cancelled, but the money now has a durable work item instead of only a log line.
+                store.refundRequired(registrationId, amount,
+                        "Payment received while the registration was being cancelled");
+                log.error("REFUND REQUIRED: registration {} amount {} payment status {}",
+                        registrationId, amount, cancellation.getStatus());
+            } else if ("CANCEL_FAILED".equals(cancellation.getStatus())) {
+                log.error("Payment link for registration {} could not be cancelled; it will expire at "
+                        + "the gateway", registrationId);
+            }
+        } catch (RuntimeException failure) {
+            log.error("Could not cancel the payment link for registration {}; it will expire at the gateway",
+                    registrationId, failure);
+        }
     }
 
     private RegistrationDetailResponse confirmUnchecked(UUID eventId, UUID id, UUID attendeeId) {
@@ -314,8 +340,18 @@ public class OrderApplicationService {
         Map<String, Object> r = store.registration(registrationId);
         if ("CONFIRMED".equals(r.get("status"))) return;
         if (!"PENDING".equals(r.get("status"))) {
-            // Cancelled or refunded while the money was arriving: the capture stands, so this needs a
-            // human. Retrying the message cannot make the booking completable, so it is not thrown.
+            // Cancelled or refunded while the money was arriving: the capture stands. A cancelled
+            // registration now has a durable refund work item instead of only a log line. Retrying
+            // the message cannot make the booking completable, so it is not thrown.
+            if ("CANCELLED".equals(r.get("status"))) {
+                BigDecimal amount = money(r.get("final_amount"));
+                if (amount.signum() > 0) {
+                    store.refundRequired(registrationId, amount,
+                            "Payment received after the registration was cancelled");
+                    log.error("REFUND REQUIRED: registration {} amount {} was paid after cancellation",
+                            registrationId, amount);
+                }
+            }
             log.warn("payment.succeeded for registration {} left in state {}",
                     registrationId, r.get("status"));
             return;
@@ -331,6 +367,30 @@ public class OrderApplicationService {
         FulfillmentStateResponse done = fulfillmentState(registrationId, eventId, lines);
         if (!converged(done, String.valueOf(after.get("status")))) throw review(registrationId, null);
         if (affected == 1) appendConfirmed(registrationId, eventId, after, done);
+    }
+
+    /**
+     * The gateway found money for a registration that was already cancelled, but the payment could not
+     * be posted as a normal ticket sale (wrong amount, or no transaction row to post against). The
+     * order must stay cancelled; the only durable outcome is a refund work item.
+     *
+     * <p>This is separate from {@link #completeAfterPayment(UUID)} on purpose. That method may confirm a
+     * PENDING booking; this one must never make a cancelled booking usable.
+     */
+    @Transactional
+    public void refundAfterPayment(UUID registrationId, BigDecimal amount, String reason) {
+        Map<String, Object> r = store.registration(registrationId);
+        String status = String.valueOf(r.get("status"));
+        if (!"CANCELLED".equals(status)) {
+            log.warn("payment.refund-required for registration {} left in state {}", registrationId, status);
+            return;
+        }
+        BigDecimal refund = amount != null && amount.signum() > 0 ? amount : money(r.get("final_amount"));
+        if (refund.signum() <= 0) return;
+        String why = reason == null || reason.isBlank()
+                ? "Payment received after the registration was cancelled" : reason;
+        store.refundRequired(registrationId, refund, why);
+        log.error("REFUND REQUIRED: registration {} amount {} reason {}", registrationId, refund, why);
     }
 
     /** Re-creates missing tickets so the caller can tell whether the registration is fulfilled. */

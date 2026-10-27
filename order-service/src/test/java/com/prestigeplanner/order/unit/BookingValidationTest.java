@@ -1,6 +1,7 @@
 package com.prestigeplanner.order.unit;
 
 import com.prestigeplanner.order.dto.request.*;
+import com.prestigeplanner.order.dto.response.PaymentCancellationResponse;
 import com.prestigeplanner.order.dto.response.RegistrationDetailResponse;
 import com.prestigeplanner.order.repository.RegistrationRepository;
 import com.prestigeplanner.order.service.*;
@@ -82,6 +83,64 @@ class BookingValidationTest {
     }
 
     @Test
+    void cancellingAPendingRegistrationClosesItsPaymentLink() throws Exception {
+        var store = mock(RegistrationRepository.class);
+        var payment = mock(PaymentProvider.class);
+        UUID event = UUID.randomUUID(), id = UUID.randomUUID(), attendee = UUID.randomUUID();
+        Map<String, Object> registration = new HashMap<>(Map.of("id", id, "event_id", event, "attendee_id", attendee,
+                "status", "PENDING", "final_amount", BigDecimal.TEN));
+        when(store.registration(id)).thenAnswer(inv -> new HashMap<>(registration));
+        when(store.cancel(id)).thenAnswer(inv -> { registration.put("status", "CANCELLED"); return 1; });
+        when(payment.cancel(id, "Registration cancelled"))
+                .thenReturn(new PaymentCancellationResponse("CANCELLED", "Payment link cancelled"));
+        HttpServer server = fulfillmentServer(Collections.synchronizedList(new ArrayList<>()),
+                new java.util.concurrent.atomic.AtomicBoolean(), new java.util.concurrent.atomic.AtomicBoolean(), UUID.randomUUID());
+        try {
+            var service = new OrderApplicationService(store, payment, environment(server));
+
+            RegistrationDetailResponse response = service.cancel(event, id, attendee);
+
+            assertThat(response.getStatus()).isEqualTo("CANCELLED");
+            verify(store).cancel(id);
+            verify(payment).cancel(id, "Registration cancelled");
+            verify(store, never()).refundRequired(any(), any(), any());
+        } finally { server.stop(0); }
+    }
+
+    @Test
+    void aPaymentThatArrivesAfterCancellationBecomesARefundWorkItem() {
+        var store = mock(RegistrationRepository.class);
+        var payment = mock(PaymentProvider.class);
+        UUID id = UUID.randomUUID();
+        when(store.registration(id)).thenReturn(new HashMap<>(Map.of(
+                "id", id, "status", "CANCELLED", "final_amount", BigDecimal.TEN)));
+        var service = new OrderApplicationService(store, payment, new MockEnvironment());
+
+        service.completeAfterPayment(id);
+
+        verify(store).refundRequired(eq(id), eq(BigDecimal.TEN),
+                eq("Payment received after the registration was cancelled"));
+        verify(store, never()).confirm(id);
+    }
+
+    @Test
+    void aRefundSignalUsesTheActualPaidAmountAndNeverConfirmsTheBooking() {
+        var store = mock(RegistrationRepository.class);
+        var payment = mock(PaymentProvider.class);
+        UUID id = UUID.randomUUID();
+        when(store.registration(id)).thenReturn(new HashMap<>(Map.of(
+                "id", id, "status", "CANCELLED", "final_amount", BigDecimal.TEN)));
+        var service = new OrderApplicationService(store, payment, new MockEnvironment());
+
+        service.refundAfterPayment(id, new BigDecimal("12.34"),
+                "Payment received after cancellation with an amount mismatch");
+
+        verify(store).refundRequired(eq(id), eq(new BigDecimal("12.34")),
+                eq("Payment received after cancellation with an amount mismatch"));
+        verify(store, never()).confirm(id);
+    }
+
+    @Test
     void unsupportedCouponIsRejectedBeforeCreatingOrder() {
         var store = mock(RegistrationRepository.class);
         var service = new OrderApplicationService(store, mock(PaymentProvider.class), new MockEnvironment());
@@ -129,6 +188,8 @@ class BookingValidationTest {
                 prepared.set(true); json = "[]";
             } else if (path.endsWith("/activate")) {
                 actions.add("activate"); active.set(true); json = "[]";
+            } else if (path.endsWith("/release")) {
+                json = "[]";
             } else {
                 json = "{\"itemsMatch\":true,\"qrComplete\":" + prepared.get()
                         + ",\"tickets\":[{\"id\":\"" + ticketId + "\",\"ticketCode\":\"TKT-1\",\"status\":\""

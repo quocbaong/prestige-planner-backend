@@ -36,6 +36,21 @@ public interface PaymentProvider {
     }
 
     /**
+     * Closes a live link so the payer can no longer send money for an order that is gone.
+     *
+     * <p>A gateway that cannot cancel says so rather than pretending the link is dead: the caller then
+     * keeps the authorisation pending, and the link's own expiry remains the fallback. A missing link is
+     * not an error; there is nothing left to cancel.
+     *
+     * @param providerOrderCode the gateway's id for the payment link
+     * @param reason a short reason recorded by the gateway, if it keeps one
+     * @throws IllegalStateException when the gateway could not be asked or refused to cancel a live link
+     */
+    default void cancel(String providerOrderCode, String reason) {
+        throw new UnsupportedOperationException(providerName() + " cannot cancel a payment link");
+    }
+
+    /**
      * @param rawBody the request body exactly as it arrived, before anything on our side has parsed it
      * @param headers the request headers; a gateway that signs in a header reads them here, a gateway
      *                that signs inside the body (PayOS) ignores them

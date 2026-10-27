@@ -1,6 +1,7 @@
 package com.prestigeplanner.order.service;
 
 import com.prestigeplanner.order.dto.response.PaymentAuthorizationResponse;
+import com.prestigeplanner.order.dto.response.PaymentCancellationResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
@@ -39,5 +40,17 @@ public class PaymentServiceProviderAdapter implements PaymentProvider {
         if (eventId != null) body.put("eventId", eventId);
         if (organizerId != null) body.put("organizerId", organizerId);
         return payment.post().uri("/api/v1/internal/payments/authorize").header("X-Service-Token", token).body(body).retrieve().body(PaymentAuthorizationResponse.class);
+    }
+
+    @Override
+    public PaymentCancellationResponse cancel(UUID registrationId, String reason) {
+        Map<String, Object> body = Map.of("reason",
+                reason == null || reason.isBlank() ? "Registration cancelled" : reason);
+        return payment.post()
+                .uri("/api/v1/internal/payments/{registrationId}/cancel", registrationId)
+                .header("X-Service-Token", token)
+                .body(body)
+                .retrieve()
+                .body(PaymentCancellationResponse.class);
     }
 }

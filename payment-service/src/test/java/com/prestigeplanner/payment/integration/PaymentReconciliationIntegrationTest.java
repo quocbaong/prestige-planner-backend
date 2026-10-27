@@ -9,6 +9,7 @@ import com.prestigeplanner.payment.provider.WebhookVerification;
 import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import com.prestigeplanner.payment.service.PaymentReconciliationJob;
+import com.prestigeplanner.payment.service.PaymentSettlementAuditJob;
 import com.prestigeplanner.payment.service.PaymentWebhookService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,7 @@ class PaymentReconciliationIntegrationTest {
     @Autowired PaymentFinanceService finance;
     @Autowired PaymentWebhookService webhooks;
     @Autowired PaymentReconciliationJob reconciliation;
+    @Autowired PaymentSettlementAuditJob settlementAudit;
     @Autowired PaymentAuthorizationRepository authorizations;
 
     @AfterEach
@@ -272,6 +274,100 @@ class PaymentReconciliationIntegrationTest {
                 .isEqualTo("SUCCEEDED");
         assertThat(count("select count(*) from payment_outbox where event_type='payment.succeeded' and aggregate_id=?",
                 registrationId)).isEqualTo(1);
+    }
+
+    /**
+     * The exact race 3.5 could not close: the local row is already CANCELLED, but PayOS has the money
+     * and the webhook never arrived. The terminal recheck must settle it; order-service will turn the
+     * resulting payment.succeeded into a refund work item.
+     */
+    @Test
+    void settlesATerminalRowWhenTheGatewaySaysTheMoneyArrived() {
+        UUID registrationId = authorize(new BigDecimal("5000.00"));
+        makeTerminalDue(registrationId, "CANCELLED");
+        StubGateway.state = Snapshot.PAID;
+        StubGateway.paid = new BigDecimal("5000.00");
+
+        reconciliation.reconcileUnsettledPayments();
+
+        assertThat(captureEntries(registrationId)).isEqualTo(1);
+        assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
+                .isEqualTo("SUCCEEDED");
+        assertThat(count("select count(*) from payment_outbox where event_type='payment.succeeded' and aggregate_id=?",
+                registrationId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select reconciled_at is not null from payment_authorizations where registration_id=?",
+                Boolean.class, registrationId)).isTrue();
+    }
+
+    /**
+     * A terminal row the gateway still calls unpaid gets one definitive check and then leaves the
+     * queue. It must not be re-asked on every scheduler tick.
+     */
+    @Test
+    void aTerminalRowWithNoMoneyIsCheckedOnceAndThenLeftAlone() {
+        UUID registrationId = authorize(new BigDecimal("5000.00"));
+        makeTerminalDue(registrationId, "CANCELLED");
+        StubGateway.state = Snapshot.CANCELLED;
+
+        reconciliation.reconcileUnsettledPayments();
+
+        assertThat(captureEntries(registrationId)).isZero();
+        assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
+                .isEqualTo("CANCELLED");
+        assertThat(jdbc.queryForObject(
+                "select reconciled_at is not null from payment_authorizations where registration_id=?",
+                Boolean.class, registrationId)).isTrue();
+
+        int asked = StubGateway.inspections.get();
+        reconciliation.reconcileUnsettledPayments();
+        assertThat(StubGateway.inspections.get()).isEqualTo(asked);
+    }
+
+    /**
+     * Money arrived after cancellation, but not in the authorised amount. No ledger entry may be
+     * posted; the refund signal is the durable outcome.
+     */
+    @Test
+    void aTerminalMismatchEmitsARefundRequiredEvent() {
+        UUID registrationId = authorize(new BigDecimal("5000.00"));
+        makeTerminalDue(registrationId, "CANCELLED");
+        StubGateway.state = Snapshot.PAID;
+        StubGateway.paid = new BigDecimal("1.00");
+
+        reconciliation.reconcileUnsettledPayments();
+
+        assertThat(captureEntries(registrationId)).isZero();
+        assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
+                .isEqualTo("AMOUNT_MISMATCH");
+        assertThat(count("select count(*) from payment_outbox where event_type='payment.refund-required' "
+                + "and aggregate_id=?", registrationId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "select reconciled_at is not null from payment_authorizations where registration_id=?",
+                Boolean.class, registrationId)).isTrue();
+    }
+
+    /** The daily audit is independent of the normal retry marker and can still catch a late payment. */
+    @Test
+    void theDailyAuditFindsMoneyOnAnAlreadyCheckedTerminalRow() {
+        UUID registrationId = authorize(new BigDecimal("5000.00"));
+        makeTerminalDue(registrationId, "CANCELLED");
+        jdbc.update("update payment_authorizations set reconciled_at=now() where registration_id=?", registrationId);
+        StubGateway.state = Snapshot.PAID;
+        StubGateway.paid = new BigDecimal("5000.00");
+
+        settlementAudit.auditRecentSettlements();
+
+        assertThat(captureEntries(registrationId)).isEqualTo(1);
+        assertThat(column("select status from payment_authorizations where registration_id=?", registrationId))
+                .isEqualTo("SUCCEEDED");
+    }
+
+    private void makeTerminalDue(UUID registrationId, String status) {
+        jdbc.update("update payment_authorizations set status=?, updated_at=now() - interval '10 minutes', "
+                        + "next_reconciliation_at=now() - interval '1 minute', reconciled_at=null "
+                        + "where registration_id=?",
+                status, registrationId);
     }
 
     private UUID authorize(BigDecimal amount) {

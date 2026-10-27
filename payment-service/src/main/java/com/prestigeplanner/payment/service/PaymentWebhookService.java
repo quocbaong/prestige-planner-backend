@@ -239,6 +239,34 @@ public class PaymentWebhookService {
         NEEDS_REVIEW
     }
 
+    /**
+     * Tells order-service that money exists for a registration that is no longer payable, but could not
+     * be posted as a normal ticket sale. This is the terminal-row counterpart of {@code payment.succeeded}:
+     * the ledger cannot move (wrong amount, or no transaction row), but the refund obligation is real and
+     * must not stay only in a log line.
+     *
+     * <p>The event id is derived from the gateway reference, so a retry of the same reconciliation pass
+     * cannot create a second refund work item.
+     */
+    public void publishRefundRequired(UUID registrationId, String provider, String providerEventId,
+                                      String orderCode, BigDecimal amount, String reason) {
+        UUID eventId = UUID.nameUUIDFromBytes(
+                ("payment-refund-required:" + provider + ":" + providerEventId)
+                        .getBytes(StandardCharsets.UTF_8));
+        String occurredAt = Instant.now().toString();
+        var envelope = new KafkaEventEnvelope<>(
+                eventId,
+                "payment.refund-required",
+                "v1",
+                occurredAt,
+                "payment-service",
+                registrationId.toString(),
+                registrationId,
+                new PaymentRefundRequiredEvent(registrationId, orderCode, amount, provider,
+                        reason, occurredAt));
+        outbox.append(eventId, "payment.refund-required", registrationId, toJson(envelope));
+    }
+
     private void appendSucceeded(UUID registrationId, String provider, String providerEventId, String orderCode,
                                  BigDecimal amount) {
         // Derived from the gateway's event id so that a re-delivery would append the same event rather than
@@ -273,4 +301,8 @@ public class PaymentWebhookService {
     /** What order-service needs to act: it keys ticket activation on the registration id. */
     public record PaymentSucceededEvent(UUID registrationId, String providerOrderCode, BigDecimal amount,
                                         String provider, String paidAt) { }
+
+    /** Money exists for a cancelled registration; order-service turns this into a refund work item. */
+    public record PaymentRefundRequiredEvent(UUID registrationId, String providerOrderCode, BigDecimal amount,
+                                             String provider, String reason, String detectedAt) { }
 }

@@ -37,6 +37,8 @@ class GatewayCommerceContractTest {
                 "order-service-organizer-registrations",
                 "order-service-organizer-order-metrics",
                 "order-service-organizer-order-report",
+                "order-service-admin-refunds-root",
+                "order-service-admin-refunds",
                 "ticket-service-public-checkin");
         assertThat(routes.get("ticket-service-event-ticket-types").getPath())
                 .isEqualTo("/api/v1/organizer/events/*/ticket-types/**");
@@ -54,6 +56,10 @@ class GatewayCommerceContractTest {
                 .isEqualTo("/api/v1/organizer/events/*/order-metrics");
         assertThat(routes.get("order-service-organizer-order-report").getPath())
                 .isEqualTo("/api/v1/organizer/events/*/order-report");
+        assertThat(routes.get("order-service-admin-refunds-root").getPath())
+                .isEqualTo("/api/v1/admin/refunds");
+        assertThat(routes.get("order-service-admin-refunds").getPath())
+                .isEqualTo("/api/v1/admin/refunds/**");
         assertThat(routes.get("ticket-service-public-checkin").getPath())
                 .isEqualTo("/api/v1/tickets/**");
         assertThat(routes.get("ticket-service-event-ticket-types").getTarget())
@@ -72,6 +78,10 @@ class GatewayCommerceContractTest {
                 .isEqualTo("http://localhost:8085");
         assertThat(routes.get("order-service-organizer-order-report").getTarget())
                 .isEqualTo("http://localhost:8085");
+        assertThat(routes.get("order-service-admin-refunds-root").getTarget())
+                .isEqualTo("http://localhost:8085");
+        assertThat(routes.get("order-service-admin-refunds").getTarget())
+                .isEqualTo("http://localhost:8085");
         assertThat(routes.get("ticket-service-public-checkin").getTarget())
                 .isEqualTo("http://localhost:8084");
         assertThat(routes.values().stream()
@@ -83,6 +93,8 @@ class GatewayCommerceContractTest {
                         "order-service-organizer-registrations",
                         "order-service-organizer-order-metrics",
                         "order-service-organizer-order-report",
+                        "order-service-admin-refunds-root",
+                        "order-service-admin-refunds",
                         "ticket-service-public-checkin").contains(r.getId()))
                 .allMatch(GatewayRouteProperties.RouteFlag::isEnabled)).isTrue();
         assertThat(routes.values().stream()

@@ -24,7 +24,7 @@ class PayOsContractTest extends PaymentProviderContractTest {
             "test-client-id", "test-api-key", "test-checksum-key",
             "http://localhost/payment-result?status=success",
             "http://localhost/payment-result?status=cancel",
-            300, new ObjectMapper());
+            300, 30, new ObjectMapper());
 
     @Override protected PaymentProvider provider() { return payos; }
 

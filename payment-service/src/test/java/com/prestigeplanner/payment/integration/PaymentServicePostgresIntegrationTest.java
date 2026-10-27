@@ -83,7 +83,7 @@ class PaymentServicePostgresIntegrationTest {
     @Test
     void flywayCreatesOnlyPaymentOwnedSchemaWithoutForeignKeys() {
         assertThat(jdbc.queryForObject("select count(*) from payment_flyway_schema_history where success=true", Integer.class))
-                .isEqualTo(8);
+                .isEqualTo(9);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.table_constraints where table_schema='public' and constraint_type='FOREIGN KEY'", Integer.class))
                 .isZero();
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name in ('transactions','withdrawal_requests','organizer_finance_balances','payment_settings')", Integer.class))
@@ -101,6 +101,9 @@ class PaymentServicePostgresIntegrationTest {
                 .isEqualTo(1);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_name='payment_authorizations' and column_name='provider_order_code'", Integer.class))
                 .isEqualTo(1);
+        // V9: the durable post-terminal reconciliation state.
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_name='payment_authorizations' and column_name in ('reconciliation_attempts','next_reconciliation_at','reconciled_at')", Integer.class))
+                .isEqualTo(3);
         // V7: the escrow hold and the audit trail of every move it made.
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name in ('escrow_holds','escrow_transitions')", Integer.class))
                 .isEqualTo(2);

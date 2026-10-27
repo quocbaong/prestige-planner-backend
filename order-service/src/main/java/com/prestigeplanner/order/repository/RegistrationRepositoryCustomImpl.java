@@ -14,6 +14,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -26,10 +28,13 @@ import java.util.stream.Collectors;
 @ConditionalOnProperty(name = "prestigeplanner.order.persistence-enabled", havingValue = "true")
 @Transactional
 public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryCustom {
+    private static final Logger log = LoggerFactory.getLogger(RegistrationRepositoryCustomImpl.class);
+
     private final RegistrationRepository registrations;
     private final RegistrationItemRepository itemsRepository;
     private final OrderIdempotencyRepository idempotencies;
     private final OutboxEventRepository outboxEvents;
+    private final RefundRequestRepository refundRequests;
     private final ObjectMapper objectMapper;
 
     public RegistrationRepositoryCustomImpl(
@@ -37,11 +42,13 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
             RegistrationItemRepository itemsRepository,
             OrderIdempotencyRepository idempotencies,
             OutboxEventRepository outboxEvents,
+            RefundRequestRepository refundRequests,
             ObjectMapper objectMapper) {
         this.registrations = registrations;
         this.itemsRepository = itemsRepository;
         this.idempotencies = idempotencies;
         this.outboxEvents = outboxEvents;
+        this.refundRequests = refundRequests;
         this.objectMapper = objectMapper;
     }
 
@@ -184,6 +191,17 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
     @Override
     public int cancel(UUID id) {
         return registrations.cancel(id, Instant.now());
+    }
+
+    @Override
+    public void refundRequired(UUID registrationId, BigDecimal amount, String reason) {
+        int inserted = refundRequests.insertIfAbsent(
+                UUID.randomUUID(), registrationId, amount,
+                reason == null || reason.isBlank() ? "Payment received after cancellation" : reason);
+        if (inserted == 1) {
+            log.error("REFUND REQUIRED: registration {} amount {} reason {}",
+                    registrationId, amount, reason);
+        }
     }
 
     @Override

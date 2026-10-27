@@ -6,6 +6,7 @@ import com.prestigeplanner.payment.dto.request.PaymentAuthorizationRequest;
 import com.prestigeplanner.payment.dto.request.ProcessWithdrawalRequest;
 import com.prestigeplanner.payment.dto.response.FinanceOverviewResponse;
 import com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse;
+import com.prestigeplanner.payment.dto.response.PaymentCancellationResponse;
 import com.prestigeplanner.payment.dto.response.TransactionResponse;
 import com.prestigeplanner.payment.dto.response.WithdrawalResponse;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
@@ -46,6 +47,16 @@ public class PaymentFinanceController {
     @PostMapping("/internal/payments/authorize")
     public PaymentAuthorizationResponse authorize(@Valid @RequestBody PaymentAuthorizationRequest request) {
         return service.authorize(request.getRegistrationId(), request.getUserId(), request.getEventId(), request.getOrganizerId(), request.getAmount(), request.getDescription(), request.getProvider());
+    }
+
+    /**
+     * Closes the gateway link for a registration that order-service has cancelled or released. The
+     * endpoint is idempotent because both the attendee and the cleanup job can reach it.
+     */
+    @PostMapping("/internal/payments/{registrationId}/cancel")
+    public PaymentCancellationResponse cancel(@PathVariable UUID registrationId,
+                                              @RequestBody(required = false) Map<String, String> body) {
+        return service.cancel(registrationId, body == null ? null : body.get("reason"));
     }
 
     @GetMapping("/organizer/finance/overview")
