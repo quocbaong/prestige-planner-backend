@@ -2,6 +2,7 @@ package com.prestigeplanner.order.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prestigeplanner.order.config.OrderRestClientFactory;
 import com.prestigeplanner.order.dto.request.*;
 import com.prestigeplanner.order.dto.response.*;
 import com.prestigeplanner.order.exception.IdempotencyClaimLostException;
@@ -47,20 +48,10 @@ public class OrderApplicationService {
             RegistrationRepository store, PaymentProvider payment, Environment env) {
         this.store = store;
         this.payment = payment;
-        this.ticket =
-                RestClient.builder()
-                        .baseUrl(
-                                env.getProperty(
-                                        "prestigeplanner.order.ticket-service-url",
-                                        "http://localhost:8084"))
-                        .build();
-        this.event =
-                RestClient.builder()
-                        .baseUrl(
-                                env.getProperty(
-                                        "prestigeplanner.order.event-service-url",
-                                        "http://localhost:8083"))
-                        .build();
+        this.ticket = OrderRestClientFactory.create(env,
+                env.getProperty("prestigeplanner.order.ticket-service-url", "http://localhost:8084"));
+        this.event = OrderRestClientFactory.create(env,
+                env.getProperty("prestigeplanner.order.event-service-url", "http://localhost:8083"));
         this.token =
                 env.getProperty(
                         "prestigeplanner.order.ticket-compatibility-token",
@@ -153,17 +144,24 @@ public class OrderApplicationService {
         List<OrderTicketItemResponse> items = fulfill(id, eventId, target, idempotencyKey);
         if (idempotencyKey != null && !idempotencyKey.isBlank())
             store.markIdempotency(attendeeId, idempotencyKey, "COMPLETED");
-        String paymentUrl =
-                target == Target.ISSUED
-                        ? payment.authorize(
-                                        id,
-                                        attendeeId,
-                                        eventId,
-                                        e.getOrganizerId(),
-                                        quote.getTotalAmount(),
-                                        "Ticket purchase: " + e.getTitle())
-                                .getPaymentUrl()
-                        : null;
+        String paymentUrl = null;
+        if (target == Target.ISSUED) {
+            try {
+                paymentUrl = payment.authorize(
+                                id,
+                                attendeeId,
+                                eventId,
+                                e.getOrganizerId(),
+                                quote.getTotalAmount(),
+                                "Ticket purchase: " + e.getTitle())
+                        .getPaymentUrl();
+            } catch (RuntimeException paymentFailure) {
+                // The order row will roll back with this transaction, but ticket-service already holds
+                // the seats. Release them now rather than leaking inventory that no cleanup job can see.
+                compensateFailedPaymentAuthorization(id, paymentFailure);
+                throw paymentFailure;
+            }
+        }
         return detail(store.registration(id), snapshot(eventId), items, paymentUrl);
     }
 
@@ -280,6 +278,34 @@ public class OrderApplicationService {
         } catch (RuntimeException failure) {
             log.error("Could not cancel the payment link for registration {}; it will expire at the gateway",
                     registrationId, failure);
+        }
+    }
+
+    /**
+     * Compensates the two remote side effects of a registration whose payment link could not be
+     * created. The local transaction is about to roll back, so order-service's cleanup job will never
+     * see this registration; the ticket hold has to be released here.
+     *
+     * <p>The payment cancellation is best-effort: a provider that timed out may still have created a
+     * link, and closing it now is cheaper than waiting for its expiry. A failure of either compensation
+     * is attached to the original error, never allowed to hide it.
+     */
+    private void compensateFailedPaymentAuthorization(UUID registrationId, RuntimeException paymentFailure) {
+        try {
+            releaseTickets(registrationId);
+            log.warn("Released ticket inventory for registration {} after payment authorization failed",
+                    registrationId);
+        } catch (RuntimeException releaseFailure) {
+            paymentFailure.addSuppressed(releaseFailure);
+            log.error("Could not release ticket inventory for registration {} after payment authorization failed; "
+                    + "manual cleanup is required", registrationId, releaseFailure);
+        }
+        try {
+            payment.cancel(registrationId, "Payment authorization failed during registration");
+        } catch (RuntimeException cancelFailure) {
+            paymentFailure.addSuppressed(cancelFailure);
+            log.error("Could not close a possible payment link for registration {} after authorization failed; "
+                    + "it will expire at the gateway", registrationId, cancelFailure);
         }
     }
 

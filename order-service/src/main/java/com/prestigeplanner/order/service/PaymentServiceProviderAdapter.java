@@ -1,5 +1,6 @@
 package com.prestigeplanner.order.service;
 
+import com.prestigeplanner.order.config.OrderRestClientFactory;
 import com.prestigeplanner.order.dto.response.PaymentAuthorizationResponse;
 import com.prestigeplanner.order.dto.response.PaymentCancellationResponse;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -19,7 +20,8 @@ public class PaymentServiceProviderAdapter implements PaymentProvider {
     private final String provider;
 
     public PaymentServiceProviderAdapter(Environment env) {
-        this.payment = RestClient.builder().baseUrl(env.getProperty("prestigeplanner.order.payment-service-url", "http://localhost:8086")).build();
+        this.payment = OrderRestClientFactory.create(env,
+                env.getProperty("prestigeplanner.order.payment-service-url", "http://localhost:8086"));
         this.token = env.getProperty("prestigeplanner.order.payment-service-token", "local-payment-token");
         // PayOS is the only gateway now; the property remains so a future provider can be named without
         // another code change, but it must never fall back to a sandbox that cannot settle real money.
