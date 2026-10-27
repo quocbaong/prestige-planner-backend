@@ -17,6 +17,7 @@ import com.prestigeplanner.payment.repository.WithdrawalRepository;
 import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.JournalService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -24,6 +25,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -67,6 +70,12 @@ class PaymentLinkReuseTest {
     private final PaymentFinanceService service = new PaymentFinanceService(
             authorizations, transactions, withdrawals, balances, journal, settings, providers,
             outbox, users, new TransactionTemplate(transactionManager), new ObjectMapper(), escrow);
+
+    @BeforeEach
+    void reserveWritesSucceed() {
+        when(authorizations.upsert(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(1);
+    }
 
     /**
      * The local identity must exist before the gateway is called. If the URL update fails later, the
@@ -184,6 +193,35 @@ class PaymentLinkReuseTest {
         assertThat(response.getPaymentId()).isEqualTo("999999");
         // A replacement is a new gateway order, not another create against the dead code.
         verify(providers, never()).authorize(anyString(), any(), any(), any(), any(), any(), any());
+        verify(authorizations, times(2)).upsert(any(), eq(registrationId), any(), any(), any(), eq("PAYOS"),
+                eq("PENDING"), any(), anyString(), eq("999999"));
+    }
+
+    /**
+     * A committed intent with no URL is normally a create that is still in flight. After the grace period
+     * it is a create that crashed: the old link may exist but its URL was never delivered, so the retry
+     * must close it and replace it instead of handing back a link nobody can open.
+     */
+    @Test
+    void aStaleCreatingIntentIsClosedAndReplaced() {
+        UUID registrationId = UUID.randomUUID();
+        PaymentAuthorization stale = row(registrationId, "PENDING");
+        stale.setPaymentUrl(null);
+        stale.setUpdatedAt(Instant.now().minus(10, ChronoUnit.MINUTES));
+        when(authorizations.findByRegistrationIdForUpdate(registrationId))
+                .thenReturn(Optional.of(stale));
+        com.prestigeplanner.payment.provider.PaymentAuthorization replacement =
+                new com.prestigeplanner.payment.provider.PaymentAuthorization(
+                        "999999", "PENDING", "https://pay.payos.vn/web/link-2",
+                        "Redirect to the PayOS checkout page");
+        when(providers.require("PAYOS")).thenReturn(gateway(
+                new Snapshot(Snapshot.EXPIRED, null, null), replacement));
+
+        PaymentAuthorizationResponse response = service.authorize(registrationId, USER, null, null,
+                new BigDecimal("5000"), "Ticket", "PAYOS");
+
+        assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-2");
+        verify(authorizations).markStatus(registrationId, "FAILED");
         verify(authorizations, times(2)).upsert(any(), eq(registrationId), any(), any(), any(), eq("PAYOS"),
                 eq("PENDING"), any(), anyString(), eq("999999"));
     }

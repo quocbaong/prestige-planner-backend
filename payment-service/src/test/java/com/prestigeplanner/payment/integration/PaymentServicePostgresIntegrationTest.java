@@ -486,15 +486,28 @@ class PaymentServicePostgresIntegrationTest {
     @TestConfiguration
     static class StubGatewayConfiguration {
         @Bean
-        PaymentProvider stubGateway() {
-            return new StubGateway();
+        PaymentProvider stubGateway(JdbcTemplate jdbc) {
+            return new StubGateway(jdbc);
         }
     }
 
     static final class StubGateway implements PaymentProvider {
+        private final JdbcTemplate jdbc;
+
+        StubGateway(JdbcTemplate jdbc) {
+            this.jdbc = jdbc;
+        }
+
         @Override
         public PaymentAuthorization authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                               BigDecimal amount, String description) {
+            // The 4.2 boundary: the intent is already visible to another connection before the gateway
+            // is asked to create a payable link.
+            Integer committed = jdbc.queryForObject(
+                    "select count(*) from payment_authorizations where registration_id=?", Integer.class,
+                    registrationId);
+            if (committed == null || committed == 0)
+                throw new IllegalStateException("payment intent was not committed before the gateway call");
             return new PaymentAuthorization("ORDER-" + registrationId, "PENDING",
                     "https://stub.test/" + registrationId, "stub gateway");
         }

@@ -70,6 +70,20 @@ class PaymentReconciliationJobTest {
     }
 
     @Test
+    void closesACommittedIntentTheGatewayNeverCreated() {
+        PaymentAuthorization pending = pendingAuthorization();
+        when(authorizations.findUnsettledPending(any(), anyInt())).thenReturn(List.of(pending));
+        when(providers.require("PAYOS")).thenReturn(new StubGateway());
+
+        job.reconcileUnsettledPayments();
+
+        // The intent was committed before the create call. A definitive "no such link" after the grace
+        // period is a failed create, not a payment that should be scanned forever.
+        verify(authorizations).markStatusIfPending(pending.getRegistrationId(), "FAILED");
+        verifyNoInteractions(webhooks);
+    }
+
+    @Test
     void closesADeadLinkWithoutTouchingTheLedger() {
         PaymentAuthorization pending = pendingAuthorization();
         when(authorizations.findUnsettledPending(any(), anyInt())).thenReturn(List.of(pending));

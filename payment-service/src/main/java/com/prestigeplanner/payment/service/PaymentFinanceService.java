@@ -25,6 +25,7 @@ import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
 import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
 import com.prestigeplanner.payment.service.JournalService.Posting;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -36,6 +37,7 @@ import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -49,6 +51,11 @@ import java.util.UUID;
 public class PaymentFinanceService {
     private static final Logger log = LoggerFactory.getLogger(PaymentFinanceService.class);
     private static final int MAX_ORDER_CODE_ATTEMPTS = 5;
+    /** A concurrent retry waits this long for the first request to publish the link URL. */
+    private static final Duration LINK_CREATION_WAIT = Duration.ofSeconds(3);
+    private static final long LINK_CREATION_POLL_MILLIS = 100;
+    /** After this long, a row with no URL is treated as a crashed creation, not an in-flight one. */
+    private static final Duration LINK_CREATION_GRACE = Duration.ofMinutes(2);
 
     private final PaymentAuthorizationRepository authorizations;
     private final PaymentTransactionRepository transactions;
@@ -62,7 +69,9 @@ public class PaymentFinanceService {
     private final TransactionOperations tx;
     private final ObjectMapper json;
     private final EscrowService escrow;
+    private final PaymentLinkTransactions linkTx;
 
+    /** The test seam keeps its old signature and builds the same transaction helper around the mocks. */
     public PaymentFinanceService(PaymentAuthorizationRepository authorizations,
                                  PaymentTransactionRepository transactions,
                                  WithdrawalRepository withdrawals,
@@ -75,6 +84,24 @@ public class PaymentFinanceService {
                                   TransactionOperations tx,
                                   ObjectMapper json,
                                   EscrowService escrow) {
+        this(authorizations, transactions, withdrawals, balances, journal, settings, providers, outbox, users,
+                tx, json, escrow, new PaymentLinkTransactions(authorizations, transactions, balances));
+    }
+
+    @Autowired
+    public PaymentFinanceService(PaymentAuthorizationRepository authorizations,
+                                 PaymentTransactionRepository transactions,
+                                 WithdrawalRepository withdrawals,
+                                 OrganizerFinanceBalanceRepository balances,
+                                 JournalService journal,
+                                 PaymentSettingsRepository settings,
+                                 PaymentProviderService providers,
+                                 PaymentOutboxRepository outbox,
+                                 UserDirectoryClient users,
+                                 TransactionOperations tx,
+                                 ObjectMapper json,
+                                 EscrowService escrow,
+                                 PaymentLinkTransactions linkTx) {
         this.authorizations = authorizations;
         this.transactions = transactions;
         this.withdrawals = withdrawals;
@@ -87,9 +114,14 @@ public class PaymentFinanceService {
         this.tx = tx;
         this.json = json;
         this.escrow = escrow;
+        this.linkTx = linkTx;
     }
 
-    @Transactional
+    /**
+     * The orchestration is deliberately not one transaction: the local intent is committed before the
+     * gateway call, and the gateway answer is committed afterwards. The gateway is never asked to create a
+     * payable link that has no committed row a webhook can map back to.
+     */
     public PaymentAuthorizationResponse authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                                   BigDecimal amount, String description, String provider) {
         // transactions.user_id is NOT NULL, so an authorisation without a user can never be settled: the
@@ -104,11 +136,8 @@ public class PaymentFinanceService {
                     || !java.util.Objects.equals(existing.getOrganizerId(), organizerId))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Payment authorization payload mismatch");
         });
-        // The row is locked for the rest of this transaction. A retry that finds a dead link has to replace
-        // it under a new order code, and two concurrent retries must agree on one replacement rather than
-        // each minting its own; the registration is the identity the gateway code is derived from.
         Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> existing =
-                authorizations.findByRegistrationIdForUpdate(registrationId);
+                linkTx.findExisting(registrationId);
         if (existing.isPresent()) {
             return existingLinkOrReplacement(existing.get(), registrationId, userId, eventId, organizerId,
                     amount, description, provider);
@@ -240,16 +269,39 @@ public class PaymentFinanceService {
         // out another link here would invite a second payment; only a person can resolve the receipt.
         if ("NEEDS_REVIEW".equals(row.getStatus())) return paid(row, "NEEDS_REVIEW");
 
+        boolean creating = "PENDING".equals(row.getStatus()) && isBlank(row.getPaymentUrl());
+        boolean staleCreating = creating && isStaleCreation(row);
+        if (creating && !staleCreating) {
+            // A concurrent retry may have found the committed intent while the first request is still
+            // waiting for PayOS. Wait briefly for that request to publish the URL; never create a second
+            // link just because the URL update has not committed yet.
+            com.prestigeplanner.payment.entity.PaymentAuthorization latest =
+                    awaitCompletedLink(registrationId, row);
+            if (!isBlank(latest.getPaymentUrl())) return response(latest);
+            if (!"PENDING".equals(latest.getStatus()))
+                return existingLinkOrReplacement(latest, registrationId, userId, eventId, organizerId,
+                        amount, description, provider);
+            return new PaymentAuthorizationResponse(latest.getProviderOrderCode(), "PENDING", null,
+                    "Payment link is being created; retry shortly");
+        }
+        if (staleCreating) {
+            // The process died between committing the intent and recording the URL. The link may exist
+            // but its URL was never delivered, so a retry has to close it and ask for a replacement.
+            authorizations.markStatus(registrationId, "FAILED");
+            row.setStatus("FAILED");
+        }
+
         boolean sameGateway = provider != null && provider.equalsIgnoreCase(row.getProvider());
         if (sameGateway && row.getProviderOrderCode() != null && !row.getProviderOrderCode().isBlank()) {
-            Snapshot snapshot = providers.require(provider).inspect(row.getProviderOrderCode()).orElse(null);
+            PaymentProvider gateway = providers.require(provider);
+            Snapshot snapshot = gateway.inspect(row.getProviderOrderCode()).orElse(null);
             if (snapshot != null) {
                 if (Snapshot.PAID.equals(snapshot.state())) {
                     // The gateway has the money. Minting a second link now would invite a second payment;
                     // returning a paid response lets the webhook or the reconciliation job settle it.
                     return paid(row, "PAID");
                 }
-                if (Snapshot.PENDING.equals(snapshot.state())) {
+                if (Snapshot.PENDING.equals(snapshot.state()) && !staleCreating) {
                     // The gateway still honours this link, even if the local status lags behind it (a job
                     // that closed the row a moment before the payer paid). Trust the gateway and repair
                     // the row rather than minting a second link.
@@ -258,26 +310,28 @@ public class PaymentFinanceService {
                     return new PaymentAuthorizationResponse(row.getProviderOrderCode(), "PENDING",
                             row.getPaymentUrl(), row.getMessage());
                 }
+                if (Snapshot.PENDING.equals(snapshot.state())) {
+                    // The URL was lost with the crashed request. Close the old link before minting a
+                    // replacement; otherwise both links could be paid for one registration.
+                    try {
+                        gateway.cancel(row.getProviderOrderCode(), "Payment link URL was not delivered");
+                    } catch (RuntimeException failure) {
+                        log.warn("Could not close stale payment link {} for registration {}",
+                                row.getProviderOrderCode(), registrationId, failure);
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                                "Could not close the previous payment link; retry shortly");
+                    }
+                }
             }
             // The gateway says the link is expired, cancelled, failed or unknown. Its order code is still
             // taken, so the replacement has to be derived from the code being abandoned.
-            PaymentProvider gateway = providers.require(provider);
-            for (int attempt = 0; attempt < MAX_ORDER_CODE_ATTEMPTS; attempt++) {
-                String replacementCode = gateway.prepareOrderCode(registrationId,
-                        row.getProviderOrderCode(), attempt);
-                if (!reserveIfCodeIsFree(registrationId, userId, eventId, organizerId, amount, description,
-                        provider, replacementCode)) continue;
-                PaymentAuthorization replacement = gateway.replace(registrationId, userId,
-                        eventId, organizerId, amount, description, row.getProviderOrderCode(), replacementCode);
-                return complete(replacement, registrationId, userId, eventId, organizerId, amount, description,
-                        provider);
-            }
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Could not allocate a unique payment order code");
+            return replaceLink(gateway, provider, row.getProviderOrderCode(), true, registrationId,
+                    userId, eventId, organizerId, amount, description);
         }
         // A row minted by another gateway is not ours to inspect or replace; the caller asked for this
         // provider, so this registration gets a link from it.
-        return mintLink(registrationId, userId, eventId, organizerId, amount, description, provider);
+        return replaceLink(providers.require(provider), provider, null, false, registrationId,
+                userId, eventId, organizerId, amount, description);
     }
 
     /**
@@ -296,59 +350,117 @@ public class PaymentFinanceService {
                                                   String provider) {
         PaymentProvider gateway = providers.require(provider);
         for (int attempt = 0; attempt < MAX_ORDER_CODE_ATTEMPTS; attempt++) {
-            // Reserve the local identity before the gateway call. The code is deterministic, so a webhook
+            // Commit the local identity before the gateway call. The code is deterministic, so a webhook
             // carrying it can always find this row even if the later URL update is the thing that fails.
             String orderCode = gateway.prepareOrderCode(registrationId, null, attempt);
-            if (!reserveIfCodeIsFree(registrationId, userId, eventId, organizerId, amount, description,
-                    provider, orderCode)) continue;
-            PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId,
-                    organizerId, amount, description, orderCode);
-            return complete(result, registrationId, userId, eventId, organizerId, amount, description, provider);
+            PaymentLinkTransactions.ReserveResult reservation = linkTx.createIntent(
+                    registrationId, userId, eventId, organizerId, amount, description, provider, orderCode);
+            if (reservation == PaymentLinkTransactions.ReserveResult.CODE_TAKEN) continue;
+            if (reservation == PaymentLinkTransactions.ReserveResult.EXISTS) {
+                com.prestigeplanner.payment.entity.PaymentAuthorization existing =
+                        authorizations.findByRegistrationId(registrationId).orElseThrow(() ->
+                                new ResponseStatusException(HttpStatus.CONFLICT,
+                                        "Payment intent changed while it was being created"));
+                return existingLinkOrReplacement(existing, registrationId, userId, eventId, organizerId,
+                        amount, description, provider);
+            }
+            try {
+                PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId,
+                        organizerId, amount, description, orderCode);
+                return complete(result, registrationId, userId, eventId, amount, provider);
+            } catch (RuntimeException failure) {
+                // The intent is already committed. Leave it PENDING so the webhook can still map a link
+                // that PayOS created before the response failed; reconciliation/retry will close it.
+                log.warn("Gateway did not create payment link {} for registration {}; intent kept for recovery",
+                        orderCode, registrationId, failure);
+                throw failure;
+            }
         }
         throw new ResponseStatusException(HttpStatus.CONFLICT,
                 "Could not allocate a unique payment order code");
     }
 
-    /**
-     * Serialises allocation of one gateway order code, then checks whether another registration already
-     * owns it. The advisory lock makes concurrent callers see each other's committed rows instead of
-     * racing the unique index.
-     */
-    private boolean reserveIfCodeIsFree(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
-                                        BigDecimal amount, String description, String provider, String orderCode) {
-        authorizations.lockOrderCode(provider + ":" + orderCode);
-        if (authorizations.existsByProviderAndProviderOrderCodeAndRegistrationIdNot(
-                provider, orderCode, registrationId)) return false;
-        reserve(registrationId, userId, eventId, organizerId, amount, description, provider, orderCode);
-        return true;
-    }
-
-    /**
-     * Writes the local intent before any gateway call. A failure between here and the response leaves a
-     * row that a webhook can map by {@code provider_order_code}, instead of a payable link with no owner.
-     */
-    private void reserve(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
-                         BigDecimal amount, String description, String provider, String orderCode) {
-        authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
-                provider, "PENDING", null, "Creating payment link", orderCode);
-        if (organizerId != null) {
-            balances.initializeForFirstSale(organizerId);
-            if (!balances.existsById(organizerId))
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "Organizer balance is missing; reconciliation is required");
+    private PaymentAuthorizationResponse replaceLink(PaymentProvider gateway, String provider,
+                                                     String abandonedOrderCode, boolean sameGateway,
+                                                     UUID registrationId, UUID userId, UUID eventId,
+                                                     UUID organizerId, BigDecimal amount, String description) {
+        for (int attempt = 0; attempt < MAX_ORDER_CODE_ATTEMPTS; attempt++) {
+            String replacementCode = gateway.prepareOrderCode(registrationId,
+                    sameGateway ? abandonedOrderCode : null, attempt);
+            PaymentLinkTransactions.ReserveResult reservation = linkTx.replaceIntent(
+                    registrationId, userId, eventId, organizerId, amount, description, provider, replacementCode);
+            if (reservation == PaymentLinkTransactions.ReserveResult.CODE_TAKEN) continue;
+            if (reservation == PaymentLinkTransactions.ReserveResult.EXISTS) {
+                com.prestigeplanner.payment.entity.PaymentAuthorization existing =
+                        authorizations.findByRegistrationId(registrationId).orElseThrow(() ->
+                                new ResponseStatusException(HttpStatus.CONFLICT,
+                                        "Payment settled while its link was being replaced"));
+                return existingLinkOrReplacement(existing, registrationId, userId, eventId, organizerId,
+                        amount, description, provider);
+            }
+            PaymentAuthorization replacement = sameGateway
+                    ? gateway.replace(registrationId, userId, eventId, organizerId, amount, description,
+                            abandonedOrderCode, replacementCode)
+                    : providers.authorize(provider, registrationId, userId, eventId, organizerId, amount,
+                            description, replacementCode);
+            return complete(replacement, registrationId, userId, eventId, amount, provider);
         }
-        // authorize rejects a missing user, so every link written here has the row the capture needs.
-        transactions.savePending(UUID.randomUUID(), userId, organizerId, eventId, registrationId, amount, description);
+        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Could not allocate a unique payment order code");
     }
 
     private PaymentAuthorizationResponse complete(PaymentAuthorization result, UUID registrationId, UUID userId,
-                                                  UUID eventId, UUID organizerId, BigDecimal amount,
-                                                  String description, String provider) {
-        // The row already exists; this fills in the URL and the gateway's final status. The order code is
-        // repeated so the update stays correct even if the provider returns a normalized id.
-        authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
-                provider, result.status(), result.paymentUrl(), result.message(), result.paymentId());
-        return new PaymentAuthorizationResponse(result.paymentId(), result.status(), result.paymentUrl(), result.message());
+                                                  UUID eventId, BigDecimal amount, String provider) {
+        // The row already exists; this fills in the URL and the gateway's final status. A webhook may have
+        // settled it while the gateway call was in flight, so the update refuses to overwrite that verdict.
+        int changed = linkTx.complete(registrationId, userId, eventId, amount, provider, result);
+        if (changed == 0) {
+            Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> current =
+                    authorizations.findByRegistrationId(registrationId);
+            if (current.isPresent()) return response(current.get());
+        }
+        return response(result);
+    }
+
+    private com.prestigeplanner.payment.entity.PaymentAuthorization awaitCompletedLink(
+            UUID registrationId, com.prestigeplanner.payment.entity.PaymentAuthorization fallback) {
+        Instant deadline = Instant.now().plus(LINK_CREATION_WAIT);
+        com.prestigeplanner.payment.entity.PaymentAuthorization latest = fallback;
+        do {
+            Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> current =
+                    authorizations.findByRegistrationId(registrationId);
+            if (current.isPresent()) {
+                latest = current.get();
+                if (!isBlank(latest.getPaymentUrl()) || !"PENDING".equals(latest.getStatus())) return latest;
+            }
+            try {
+                Thread.sleep(LINK_CREATION_POLL_MILLIS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        } while (Instant.now().isBefore(deadline));
+        return latest;
+    }
+
+    private static boolean isStaleCreation(com.prestigeplanner.payment.entity.PaymentAuthorization row) {
+        return row.getUpdatedAt() != null
+                && row.getUpdatedAt().isBefore(Instant.now().minus(LINK_CREATION_GRACE));
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private static PaymentAuthorizationResponse response(PaymentAuthorization result) {
+        return new PaymentAuthorizationResponse(result.paymentId(), result.status(), result.paymentUrl(),
+                result.message());
+    }
+
+    private static PaymentAuthorizationResponse response(
+            com.prestigeplanner.payment.entity.PaymentAuthorization row) {
+        return new PaymentAuthorizationResponse(row.getProviderOrderCode(), row.getStatus(),
+                row.getPaymentUrl(), row.getMessage());
     }
 
     private static PaymentAuthorizationResponse paid(com.prestigeplanner.payment.entity.PaymentAuthorization row,

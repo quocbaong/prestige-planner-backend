@@ -32,6 +32,7 @@ public interface PaymentAuthorizationRepository extends JpaRepository<PaymentAut
             payment_url=excluded.payment_url,message=excluded.message,
             provider_order_code=excluded.provider_order_code,updated_at=now(),
             reconciliation_attempts=0,next_reconciliation_at=NULL,reconciled_at=NULL
+            WHERE payment_authorizations.status IN ('PENDING','CANCELLED','EXPIRED','FAILED')
             """, nativeQuery = true)
     int upsert(@Param("id") UUID id, @Param("registrationId") UUID registrationId,
                @Param("userId") UUID userId, @Param("eventId") UUID eventId,

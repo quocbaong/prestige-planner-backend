@@ -145,13 +145,18 @@ public class PaymentReconciliationJob {
         }
 
         if (snapshot == null) {
-            // The gateway has no record. On a terminal row that is a definitive "nothing to refund";
-            // on a PENDING row it is not an answer, so leave it for the next pass.
+            // The gateway has no record. On a terminal row that is a definitive "nothing to refund".
+            // On a PENDING row the intent was committed before the create call, so after the grace
+            // period a missing link means the create never happened; close it instead of scanning it
+            // every minute forever. A link PayOS creates late is still covered by the terminal recheck.
             if (terminal) {
                 markTerminalReconciled(authorization, "gateway has no record");
                 return Result.NO_PAYMENT;
             }
-            return Result.UNKNOWN;
+            authorizations.markStatusIfPending(authorization.getRegistrationId(), "FAILED");
+            log.warn("Payment intent {} for registration {} has no gateway record; marked FAILED",
+                    orderCode, authorization.getRegistrationId());
+            return Result.NO_PAYMENT;
         }
 
         if (Snapshot.PAID.equals(snapshot.state())) {
