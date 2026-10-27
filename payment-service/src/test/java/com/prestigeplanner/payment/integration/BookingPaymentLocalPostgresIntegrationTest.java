@@ -82,6 +82,11 @@ class BookingPaymentLocalPostgresIntegrationTest {
         }
 
         @Override
+        public String prepareOrderCode(UUID registrationId, String abandonedOrderCode) {
+            return "ORDER-" + registrationId;
+        }
+
+        @Override
         public WebhookVerification verifyWebhook(String rawBody, Map<String, String> headers) {
             return WebhookVerification.invalid("stub: no webhooks in this test");
         }

@@ -33,6 +33,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -64,6 +66,32 @@ class PaymentLinkReuseTest {
     private final PaymentFinanceService service = new PaymentFinanceService(
             authorizations, transactions, withdrawals, balances, journal, settings, providers,
             outbox, users, new TransactionTemplate(transactionManager), new ObjectMapper(), escrow);
+
+    /**
+     * The local identity must exist before the gateway is called. If the URL update fails later, the
+     * webhook still has an order code to map back to instead of meeting an empty table.
+     */
+    @Test
+    void reservesTheAuthorizationBeforeCreatingTheGatewayLink() {
+        UUID registrationId = UUID.randomUUID();
+        BigDecimal amount = new BigDecimal("5000");
+        when(authorizations.findByRegistrationIdForUpdate(registrationId)).thenReturn(Optional.empty());
+        when(providers.require("PAYOS")).thenReturn(new StubGateway());
+        when(providers.authorize(eq("PAYOS"), eq(registrationId), eq(USER), isNull(), isNull(),
+                eq(amount), eq("Ticket"))).thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
+                "123456", "PENDING", "https://pay.payos.vn/web/link-1", "Redirect to the PayOS checkout page"));
+
+        service.authorize(registrationId, USER, null, null, amount, "Ticket", "PAYOS");
+
+        var order = inOrder(authorizations, providers);
+        order.verify(authorizations).upsert(any(), eq(registrationId), eq(USER), isNull(), eq(amount),
+                eq("PAYOS"), eq("PENDING"), isNull(), eq("Creating payment link"), eq("123456"));
+        order.verify(providers).authorize(eq("PAYOS"), eq(registrationId), eq(USER), isNull(), isNull(),
+                eq(amount), eq("Ticket"));
+        order.verify(authorizations).upsert(any(), eq(registrationId), eq(USER), isNull(), eq(amount),
+                eq("PAYOS"), eq("PENDING"), eq("https://pay.payos.vn/web/link-1"),
+                eq("Redirect to the PayOS checkout page"), eq("123456"));
+    }
 
     @Test
     void aRetryOfALiveLinkIsHandedTheLinkThePayerAlreadyHas() {
@@ -138,6 +166,7 @@ class PaymentLinkReuseTest {
         otherGateway.setProvider("OTHERGW");
         when(authorizations.findByRegistrationIdForUpdate(registrationId))
                 .thenReturn(Optional.of(otherGateway));
+        when(providers.require("PAYOS")).thenReturn(new StubGateway());
         when(providers.authorize(eq("PAYOS"), eq(registrationId), any(), any(), any(), any(), anyString()))
                 .thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
                         "777777", "PENDING", "https://pay.payos.vn/web/link-3",
@@ -275,6 +304,11 @@ class PaymentLinkReuseTest {
                                                                                    UUID eventId, UUID organizerId,
                                                                                    BigDecimal amount, String description) {
             throw new UnsupportedOperationException("the port itself is mocked in this test");
+        }
+
+        @Override
+        public String prepareOrderCode(UUID registrationId, String abandonedOrderCode) {
+            return abandonedOrderCode == null || abandonedOrderCode.isBlank() ? "123456" : "999999";
         }
 
         @Override

@@ -36,6 +36,20 @@ public interface PaymentProvider {
     }
 
     /**
+     * The gateway's id for the link this registration is about to create.
+     *
+     * <p>It exists so the authorisation row can be committed before the gateway call. Without it, a
+     * database failure after {@code create} would leave a payable link with no local row for the
+     * callback to map back to. A provider whose code is only known after creation cannot support the
+     * intent-first flow and says so.
+     *
+     * @param abandonedOrderCode the dead link being replaced, or null/blank for a first link
+     */
+    default String prepareOrderCode(UUID registrationId, String abandonedOrderCode) {
+        throw new UnsupportedOperationException(providerName() + " cannot prepare an order code");
+    }
+
+    /**
      * Closes a live link so the payer can no longer send money for an order that is gone.
      *
      * <p>A gateway that cannot cancel says so rather than pretending the link is dead: the caller then

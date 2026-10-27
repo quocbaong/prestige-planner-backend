@@ -260,6 +260,11 @@ class PaymentWebhookIdempotencyIntegrationTest {
         }
 
         @Override
+        public String prepareOrderCode(UUID registrationId, String abandonedOrderCode) {
+            return orderCode(registrationId);
+        }
+
+        @Override
         public WebhookVerification verifyWebhook(String rawBody, Map<String, String> headers) {
             try {
                 Map<String, Object> body = JSON.readValue(rawBody, new TypeReference<Map<String, Object>>() { });

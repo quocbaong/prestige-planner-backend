@@ -260,9 +260,13 @@ public class PaymentFinanceService {
             }
             // The gateway says the link is expired, cancelled, failed or unknown. Its order code is still
             // taken, so the replacement has to be derived from the code being abandoned.
-            PaymentAuthorization replacement = providers.require(provider).replace(registrationId, userId,
+            PaymentProvider gateway = providers.require(provider);
+            String replacementCode = gateway.prepareOrderCode(registrationId, row.getProviderOrderCode());
+            reserve(registrationId, userId, eventId, organizerId, amount, description, provider,
+                    replacementCode);
+            PaymentAuthorization replacement = gateway.replace(registrationId, userId,
                     eventId, organizerId, amount, description, row.getProviderOrderCode());
-            return persist(replacement, registrationId, userId, eventId, organizerId, amount, description,
+            return complete(replacement, registrationId, userId, eventId, organizerId, amount, description,
                     provider);
         }
         // A row minted by another gateway is not ours to inspect or replace; the caller asked for this
@@ -284,18 +288,24 @@ public class PaymentFinanceService {
     private PaymentAuthorizationResponse mintLink(UUID registrationId, UUID userId, UUID eventId,
                                                   UUID organizerId, BigDecimal amount, String description,
                                                   String provider) {
+        PaymentProvider gateway = providers.require(provider);
+        // Reserve the local identity before the gateway call. The code is deterministic, so a webhook
+        // carrying it can always find this row even if the later URL update is the thing that fails.
+        String orderCode = gateway.prepareOrderCode(registrationId, null);
+        reserve(registrationId, userId, eventId, organizerId, amount, description, provider, orderCode);
         PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId, organizerId,
                 amount, description);
-        return persist(result, registrationId, userId, eventId, organizerId, amount, description, provider);
+        return complete(result, registrationId, userId, eventId, organizerId, amount, description, provider);
     }
 
-    private PaymentAuthorizationResponse persist(PaymentAuthorization result, UUID registrationId, UUID userId,
-                                                 UUID eventId, UUID organizerId, BigDecimal amount,
-                                                 String description, String provider) {
-        // providers.authorize/replace threw above unless this named a real gateway, so the row records the
-        // gateway that actually handled the payment.
+    /**
+     * Writes the local intent before any gateway call. A failure between here and the response leaves a
+     * row that a webhook can map by {@code provider_order_code}, instead of a payable link with no owner.
+     */
+    private void reserve(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                         BigDecimal amount, String description, String provider, String orderCode) {
         authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
-                provider, result.status(), result.paymentUrl(), result.message(), result.paymentId());
+                provider, "PENDING", null, "Creating payment link", orderCode);
         if (organizerId != null) {
             balances.initializeForFirstSale(organizerId);
             if (!balances.existsById(organizerId))
@@ -304,6 +314,15 @@ public class PaymentFinanceService {
         }
         // authorize rejects a missing user, so every link written here has the row the capture needs.
         transactions.savePending(UUID.randomUUID(), userId, organizerId, eventId, registrationId, amount, description);
+    }
+
+    private PaymentAuthorizationResponse complete(PaymentAuthorization result, UUID registrationId, UUID userId,
+                                                  UUID eventId, UUID organizerId, BigDecimal amount,
+                                                  String description, String provider) {
+        // The row already exists; this fills in the URL and the gateway's final status. The order code is
+        // repeated so the update stays correct even if the provider returns a normalized id.
+        authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
+                provider, result.status(), result.paymentUrl(), result.message(), result.paymentId());
         return new PaymentAuthorizationResponse(result.paymentId(), result.status(), result.paymentUrl(), result.message());
     }
 

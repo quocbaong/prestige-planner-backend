@@ -94,6 +94,17 @@ public class PayOsPaymentStrategy implements PaymentProvider {
     }
 
     /**
+     * PayOS order codes are deterministic from the registration (and from the abandoned code for a
+     * replacement), so payment-service can reserve the local row before making the network call.
+     */
+    @Override
+    public String prepareOrderCode(UUID registrationId, String abandonedOrderCode) {
+        if (abandonedOrderCode == null || abandonedOrderCode.isBlank())
+            return String.valueOf(orderCodeFor(registrationId));
+        return String.valueOf(replacementOrderCode(registrationId, abandonedOrderCode));
+    }
+
+    /**
      * A dead link keeps its order code at PayOS, so the replacement needs a new one. It is derived from the
      * abandoned code, which makes a retry of the same dead link land on the same replacement instead of
      * minting a second one.
