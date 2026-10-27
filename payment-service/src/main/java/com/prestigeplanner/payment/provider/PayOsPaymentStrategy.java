@@ -185,9 +185,12 @@ public class PayOsPaymentStrategy implements PaymentProvider {
             return WebhookVerification.invalid("the signed webhook carries no readable transaction time");
         }
         if (stale(occurredAt, Instant.now(), webhookMaxAge)) {
-            // PayOS proves the URL with a fixed 2023 sample, which lands here. A real delivery that is
-            // this old is equally unpostable, and either way a 2xx stops the retries.
-            return WebhookVerification.acknowledged(WebhookVerification.STALE);
+            // The fixed 2023 sample PayOS uses to prove the URL lands here. The window is deliberately
+            // wide: a real delivery can be old because the gateway retried after our own 5xx. Return
+            // its fields so the caller can record it; a 2xx still stops the retry.
+            return WebhookVerification.acknowledged(WebhookVerification.STALE, data.getReference(),
+                    String.valueOf(data.getOrderCode()),
+                    data.getAmount() == null ? null : BigDecimal.valueOf(data.getAmount()));
         }
         return WebhookVerification.valid(data.getReference(), String.valueOf(data.getOrderCode()),
                 BigDecimal.valueOf(data.getAmount()),
@@ -269,9 +272,10 @@ public class PayOsPaymentStrategy implements PaymentProvider {
     }
 
     /**
-     * Whether a webhook is too old to act on — the replay window, as a pure function so it can be tested
-     * without forging a signature. A test that had to produce a signature PayOS would accept in order to
-     * reach this line would be testing the SDK, not this rule.
+     * Whether a signed delivery is old enough to be the gateway's fixed registration sample. This is not
+     * replay protection: the signature, the unique gateway event id and the conditional capture already
+     * make a replayed payment harmless. The age check only keeps the 2023 sample from being treated as a
+     * real sale; the window is wide enough that PayOS retries after our own 5xx still post normally.
      */
     public static boolean stale(Instant occurredAt, Instant now, Duration maxAge) {
         return Duration.between(occurredAt, now).compareTo(maxAge) > 0;

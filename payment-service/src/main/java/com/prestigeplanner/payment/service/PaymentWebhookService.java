@@ -67,9 +67,21 @@ public class PaymentWebhookService {
             log.warn("Refused {} webhook: {}", provider.providerName(), verdict.failureReason());
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Webhook verification failed");
         }
-        if (WebhookVerification.PING.equals(verdict.status())
-                || WebhookVerification.STALE.equals(verdict.status())) {
-            log.info("Acknowledged {} webhook without posting ({})", provider.providerName(), verdict.status());
+        if (WebhookVerification.PING.equals(verdict.status())) {
+            log.info("Acknowledged {} webhook URL probe without posting", provider.providerName());
+            return;
+        }
+        if (WebhookVerification.STALE.equals(verdict.status())) {
+            // A late delivery is still evidence. Record it before acknowledging, so a real payment that
+            // arrived after a long retry or a gateway sample is visible to reconciliation instead of
+            // existing only in a log line. The age check itself is only a guard for PayOS's 2023 sample.
+            String eventId = isBlank(verdict.providerEventId())
+                    ? "stale:" + (isBlank(verdict.orderCode()) ? "unknown" : verdict.orderCode())
+                    : verdict.providerEventId();
+            int recorded = webhooks.insertIfNew(UUID.randomUUID(), provider.providerName(), eventId,
+                    verdict.orderCode(), verdict.amount(), WebhookVerification.STALE, "STALE");
+            log.warn("Acknowledged stale {} webhook {} for order {} without posting; recorded={}",
+                    provider.providerName(), eventId, verdict.orderCode(), recorded == 1);
             return;
         }
         if (isBlank(verdict.providerEventId()))

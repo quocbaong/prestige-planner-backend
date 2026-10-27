@@ -99,12 +99,14 @@ class PaymentWebhookIdempotencyIntegrationTest {
     }
 
     @Test
-    void acknowledgesAStaleDeliveryWithoutRecordingIt() {
+    void acknowledgesAStaleDeliveryButLeavesAnAuditRow() {
         long before = count("select count(*) from webhook_events");
 
         webhooks.handle("TESTGW", "{\"signature\":\"stale\"}", Map.of());
 
-        assertThat(count("select count(*) from webhook_events")).isEqualTo(before);
+        assertThat(count("select count(*) from webhook_events")).isEqualTo(before + 1);
+        assertThat(column("select outcome from webhook_events where provider_event_id=?", "stale-event"))
+                .isEqualTo("STALE");
     }
 
     @Test
@@ -264,7 +266,8 @@ class PaymentWebhookIdempotencyIntegrationTest {
                 if ("ping".equals(body.get("signature")))
                     return WebhookVerification.acknowledged();
                 if ("stale".equals(body.get("signature")))
-                    return WebhookVerification.acknowledged(WebhookVerification.STALE);
+                    return WebhookVerification.acknowledged(WebhookVerification.STALE, "stale-event",
+                            "ORDER-stale", new BigDecimal("5000"));
                 if (!"good".equals(body.get("signature")))
                     return WebhookVerification.invalid("stub: signature missing");
                 Object amount = body.get("amount");

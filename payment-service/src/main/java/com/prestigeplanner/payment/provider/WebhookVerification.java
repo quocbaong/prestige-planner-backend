@@ -30,7 +30,10 @@ public record WebhookVerification(boolean valid, String providerEventId, String 
      */
     public static final String PING = "PING";
 
-    /** A correctly signed delivery that is too old to act on; acknowledged so it is not retried. */
+    /**
+     * A correctly signed delivery old enough to be PayOS's fixed registration sample. It is acknowledged
+     * without posting, but the caller records it for audit so a real late payment is not invisible.
+     */
     public static final String STALE = "STALE";
 
     /** The gateway refused this webhook. {@code reason} is for the log, never for the HTTP response. */
@@ -50,5 +53,11 @@ public record WebhookVerification(boolean valid, String providerEventId, String 
 
     public static WebhookVerification acknowledged(String status) {
         return new WebhookVerification(true, null, null, null, status, null);
+    }
+
+    /** A signed delivery that is acknowledged without posting but still has fields worth auditing. */
+    public static WebhookVerification acknowledged(String status, String providerEventId, String orderCode,
+                                                   BigDecimal amount) {
+        return new WebhookVerification(true, providerEventId, orderCode, amount, status, null);
     }
 }

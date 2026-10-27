@@ -24,7 +24,7 @@ class PayOsContractTest extends PaymentProviderContractTest {
             "test-client-id", "test-api-key", "test-checksum-key",
             "http://localhost/payment-result?status=success",
             "http://localhost/payment-result?status=cancel",
-            300, 30, new ObjectMapper());
+            604800, 30, new ObjectMapper());
 
     @Override protected PaymentProvider provider() { return payos; }
 
@@ -41,11 +41,11 @@ class PayOsContractTest extends PaymentProviderContractTest {
     }
 
     @Test
-    void refusesAWebhookOlderThanTheWindowAndAcceptsOneInsideIt() {
+    void onlyTreatsTheGatewaysOldSampleAsStaleNotARecentRetry() {
         Instant now = Instant.now();
-        Duration window = Duration.ofMinutes(5);
+        Duration window = Duration.ofDays(7);
 
-        assertThat(PayOsPaymentStrategy.stale(now.minus(Duration.ofMinutes(6)), now, window)).isTrue();
-        assertThat(PayOsPaymentStrategy.stale(now.minus(Duration.ofMinutes(4)), now, window)).isFalse();
+        assertThat(PayOsPaymentStrategy.stale(now.minus(Duration.ofDays(8)), now, window)).isTrue();
+        assertThat(PayOsPaymentStrategy.stale(now.minus(Duration.ofDays(6)), now, window)).isFalse();
     }
 }

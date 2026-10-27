@@ -90,8 +90,10 @@ prestigeplanner:
       # Where PayOS should POST a paid order. Registered with PayOS at boot when set (local ngrok or the
       # public gateway); left blank it must be configured in the PayOS dashboard instead.
       webhook-url: ${PAYOS_WEBHOOK_URL:}
-      # How old a signed webhook may be before it is refused as a replay.
-      webhook-max-age-seconds: ${PAYOS_WEBHOOK_MAX_AGE_SECONDS:300}
+      # This is only a guard for PayOS's fixed registration sample, not replay protection. A real
+      # webhook may arrive late because PayOS retried after our 5xx; seven days keeps those retries
+      # postable. Replay safety comes from the signature, the unique event id, and conditional capture.
+      webhook-max-age-seconds: ${PAYOS_WEBHOOK_MAX_AGE_SECONDS:604800}
       # The order service releases a PENDING registration after its own TTL (30 minutes by default).
       # The payment link must die on the same clock, otherwise a payer can still transfer money for an
       # order that no longer exists.
