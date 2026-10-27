@@ -48,6 +48,17 @@ public interface PaymentAuthorizationRepository extends JpaRepository<PaymentAut
     Optional<PaymentAuthorization> findByProviderOrderCode(@Param("provider") String provider,
                                                            @Param("providerOrderCode") String providerOrderCode);
 
+    boolean existsByProviderAndProviderOrderCodeAndRegistrationIdNot(String provider, String providerOrderCode,
+                                                                     UUID registrationId);
+
+    /**
+     * Serialises two registrations that happen to derive the same gateway order code. The lock is held
+     * until the current transaction ends, so the second caller can see the first caller's row and move
+     * to the next deterministic code instead of racing the unique index.
+     */
+    @Query(value = "SELECT pg_advisory_xact_lock(hashtext(:key))", nativeQuery = true)
+    void lockOrderCode(@Param("key") String key);
+
     /** One row per registration (the upsert conflicts on it), which is how the sandbox page finds its payment. */
     Optional<PaymentAuthorization> findByRegistrationId(UUID registrationId);
 

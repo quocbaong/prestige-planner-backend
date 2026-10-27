@@ -37,6 +37,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -78,8 +79,10 @@ class PaymentLinkReuseTest {
         when(authorizations.findByRegistrationIdForUpdate(registrationId)).thenReturn(Optional.empty());
         when(providers.require("PAYOS")).thenReturn(new StubGateway());
         when(providers.authorize(eq("PAYOS"), eq(registrationId), eq(USER), isNull(), isNull(),
-                eq(amount), eq("Ticket"))).thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
-                "123456", "PENDING", "https://pay.payos.vn/web/link-1", "Redirect to the PayOS checkout page"));
+                eq(amount), eq("Ticket"), eq("123456")))
+                .thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
+                        "123456", "PENDING", "https://pay.payos.vn/web/link-1",
+                        "Redirect to the PayOS checkout page"));
 
         service.authorize(registrationId, USER, null, null, amount, "Ticket", "PAYOS");
 
@@ -87,10 +90,37 @@ class PaymentLinkReuseTest {
         order.verify(authorizations).upsert(any(), eq(registrationId), eq(USER), isNull(), eq(amount),
                 eq("PAYOS"), eq("PENDING"), isNull(), eq("Creating payment link"), eq("123456"));
         order.verify(providers).authorize(eq("PAYOS"), eq(registrationId), eq(USER), isNull(), isNull(),
-                eq(amount), eq("Ticket"));
+                eq(amount), eq("Ticket"), eq("123456"));
         order.verify(authorizations).upsert(any(), eq(registrationId), eq(USER), isNull(), eq(amount),
                 eq("PAYOS"), eq("PENDING"), eq("https://pay.payos.vn/web/link-1"),
                 eq("Redirect to the PayOS checkout page"), eq("123456"));
+    }
+
+    @Test
+    void movesToTheNextOrderCodeWhenTheFirstOneBelongsToAnotherRegistration() {
+        UUID registrationId = UUID.randomUUID();
+        BigDecimal amount = new BigDecimal("5000");
+        PaymentProvider gateway = mock(PaymentProvider.class);
+        when(authorizations.findByRegistrationIdForUpdate(registrationId)).thenReturn(Optional.empty());
+        when(providers.require("PAYOS")).thenReturn(gateway);
+        when(gateway.prepareOrderCode(registrationId, null, 0)).thenReturn("123456");
+        when(gateway.prepareOrderCode(registrationId, null, 1)).thenReturn("123457");
+        when(authorizations.existsByProviderAndProviderOrderCodeAndRegistrationIdNot(
+                "PAYOS", "123456", registrationId)).thenReturn(true);
+        when(authorizations.existsByProviderAndProviderOrderCodeAndRegistrationIdNot(
+                "PAYOS", "123457", registrationId)).thenReturn(false);
+        when(providers.authorize(eq("PAYOS"), eq(registrationId), eq(USER), isNull(), isNull(),
+                eq(amount), eq("Ticket"), eq("123457")))
+                .thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
+                        "123457", "PENDING", "https://pay.payos.vn/web/link-2",
+                        "Redirect to the PayOS checkout page"));
+
+        service.authorize(registrationId, USER, null, null, amount, "Ticket", "PAYOS");
+
+        verify(providers).authorize(eq("PAYOS"), eq(registrationId), eq(USER), isNull(), isNull(),
+                eq(amount), eq("Ticket"), eq("123457"));
+        verify(authorizations, times(2)).upsert(any(), eq(registrationId), eq(USER), isNull(), eq(amount),
+                eq("PAYOS"), eq("PENDING"), any(), anyString(), eq("123457"));
     }
 
     @Test
@@ -154,8 +184,8 @@ class PaymentLinkReuseTest {
         assertThat(response.getPaymentId()).isEqualTo("999999");
         // A replacement is a new gateway order, not another create against the dead code.
         verify(providers, never()).authorize(anyString(), any(), any(), any(), any(), any(), any());
-        verify(authorizations).upsert(any(), eq(registrationId), any(), any(), any(), eq("PAYOS"),
-                eq("PENDING"), eq("https://pay.payos.vn/web/link-2"), anyString(), eq("999999"));
+        verify(authorizations, times(2)).upsert(any(), eq(registrationId), any(), any(), any(), eq("PAYOS"),
+                eq("PENDING"), any(), anyString(), eq("999999"));
     }
 
     /** A row naming another gateway describes a payment this one did not mint, so its link is not ours. */
@@ -167,7 +197,8 @@ class PaymentLinkReuseTest {
         when(authorizations.findByRegistrationIdForUpdate(registrationId))
                 .thenReturn(Optional.of(otherGateway));
         when(providers.require("PAYOS")).thenReturn(new StubGateway());
-        when(providers.authorize(eq("PAYOS"), eq(registrationId), any(), any(), any(), any(), anyString()))
+        when(providers.authorize(eq("PAYOS"), eq(registrationId), any(), any(), any(), any(), anyString(),
+                eq("123456")))
                 .thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
                         "777777", "PENDING", "https://pay.payos.vn/web/link-3",
                         "Redirect to the PayOS checkout page"));

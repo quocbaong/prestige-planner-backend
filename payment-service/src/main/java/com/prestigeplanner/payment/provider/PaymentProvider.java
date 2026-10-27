@@ -19,6 +19,15 @@ public interface PaymentProvider {
                                    BigDecimal amount, String description);
 
     /**
+     * Creates the link under a code the caller has already reserved locally. Providers that can only
+     * derive the code themselves fall back to the ordinary overload.
+     */
+    default PaymentAuthorization authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                           BigDecimal amount, String description, String providerOrderCode) {
+        return authorize(registrationId, userId, eventId, organizerId, amount, description);
+    }
+
+    /**
      * Creates a replacement link under a new order code when the previous one can no longer be paid.
      *
      * <p>A gateway keys a payment by its order code and keeps that code after the link closes, so a dead
@@ -35,6 +44,13 @@ public interface PaymentProvider {
         throw new UnsupportedOperationException(providerName() + " cannot replace a payment link");
     }
 
+    /** Replacement under a code the caller has already reserved locally. */
+    default PaymentAuthorization replace(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                         BigDecimal amount, String description, String abandonedOrderCode,
+                                         String providerOrderCode) {
+        return replace(registrationId, userId, eventId, organizerId, amount, description, abandonedOrderCode);
+    }
+
     /**
      * The gateway's id for the link this registration is about to create.
      *
@@ -47,6 +63,14 @@ public interface PaymentProvider {
      */
     default String prepareOrderCode(UUID registrationId, String abandonedOrderCode) {
         throw new UnsupportedOperationException(providerName() + " cannot prepare an order code");
+    }
+
+    /**
+     * A retry for the case where the first code is already used by another registration. Attempt zero is
+     * the normal code; later attempts must produce a different deterministic code.
+     */
+    default String prepareOrderCode(UUID registrationId, String abandonedOrderCode, int attempt) {
+        return prepareOrderCode(registrationId, abandonedOrderCode);
     }
 
     /**

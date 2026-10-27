@@ -48,6 +48,7 @@ import java.util.UUID;
 @ConditionalOnProperty(name = "prestigeplanner.payment.persistence-enabled", havingValue = "true")
 public class PaymentFinanceService {
     private static final Logger log = LoggerFactory.getLogger(PaymentFinanceService.class);
+    private static final int MAX_ORDER_CODE_ATTEMPTS = 5;
 
     private final PaymentAuthorizationRepository authorizations;
     private final PaymentTransactionRepository transactions;
@@ -261,13 +262,18 @@ public class PaymentFinanceService {
             // The gateway says the link is expired, cancelled, failed or unknown. Its order code is still
             // taken, so the replacement has to be derived from the code being abandoned.
             PaymentProvider gateway = providers.require(provider);
-            String replacementCode = gateway.prepareOrderCode(registrationId, row.getProviderOrderCode());
-            reserve(registrationId, userId, eventId, organizerId, amount, description, provider,
-                    replacementCode);
-            PaymentAuthorization replacement = gateway.replace(registrationId, userId,
-                    eventId, organizerId, amount, description, row.getProviderOrderCode());
-            return complete(replacement, registrationId, userId, eventId, organizerId, amount, description,
-                    provider);
+            for (int attempt = 0; attempt < MAX_ORDER_CODE_ATTEMPTS; attempt++) {
+                String replacementCode = gateway.prepareOrderCode(registrationId,
+                        row.getProviderOrderCode(), attempt);
+                if (!reserveIfCodeIsFree(registrationId, userId, eventId, organizerId, amount, description,
+                        provider, replacementCode)) continue;
+                PaymentAuthorization replacement = gateway.replace(registrationId, userId,
+                        eventId, organizerId, amount, description, row.getProviderOrderCode(), replacementCode);
+                return complete(replacement, registrationId, userId, eventId, organizerId, amount, description,
+                        provider);
+            }
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Could not allocate a unique payment order code");
         }
         // A row minted by another gateway is not ours to inspect or replace; the caller asked for this
         // provider, so this registration gets a link from it.
@@ -289,13 +295,32 @@ public class PaymentFinanceService {
                                                   UUID organizerId, BigDecimal amount, String description,
                                                   String provider) {
         PaymentProvider gateway = providers.require(provider);
-        // Reserve the local identity before the gateway call. The code is deterministic, so a webhook
-        // carrying it can always find this row even if the later URL update is the thing that fails.
-        String orderCode = gateway.prepareOrderCode(registrationId, null);
+        for (int attempt = 0; attempt < MAX_ORDER_CODE_ATTEMPTS; attempt++) {
+            // Reserve the local identity before the gateway call. The code is deterministic, so a webhook
+            // carrying it can always find this row even if the later URL update is the thing that fails.
+            String orderCode = gateway.prepareOrderCode(registrationId, null, attempt);
+            if (!reserveIfCodeIsFree(registrationId, userId, eventId, organizerId, amount, description,
+                    provider, orderCode)) continue;
+            PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId,
+                    organizerId, amount, description, orderCode);
+            return complete(result, registrationId, userId, eventId, organizerId, amount, description, provider);
+        }
+        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Could not allocate a unique payment order code");
+    }
+
+    /**
+     * Serialises allocation of one gateway order code, then checks whether another registration already
+     * owns it. The advisory lock makes concurrent callers see each other's committed rows instead of
+     * racing the unique index.
+     */
+    private boolean reserveIfCodeIsFree(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                        BigDecimal amount, String description, String provider, String orderCode) {
+        authorizations.lockOrderCode(provider + ":" + orderCode);
+        if (authorizations.existsByProviderAndProviderOrderCodeAndRegistrationIdNot(
+                provider, orderCode, registrationId)) return false;
         reserve(registrationId, userId, eventId, organizerId, amount, description, provider, orderCode);
-        PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId, organizerId,
-                amount, description);
-        return complete(result, registrationId, userId, eventId, organizerId, amount, description, provider);
+        return true;
     }
 
     /**

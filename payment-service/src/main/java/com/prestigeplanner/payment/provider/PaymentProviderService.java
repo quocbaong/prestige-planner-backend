@@ -28,4 +28,10 @@ public class PaymentProviderService {
                                           BigDecimal amount, String description) {
         return require(provider).authorize(registrationId, userId, eventId, organizerId, amount, description);
     }
+
+    public PaymentAuthorization authorize(String provider, UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                          BigDecimal amount, String description, String providerOrderCode) {
+        return require(provider).authorize(registrationId, userId, eventId, organizerId, amount, description,
+                providerOrderCode);
+    }
 }

@@ -93,15 +93,36 @@ public class PayOsPaymentStrategy implements PaymentProvider {
         return create(registrationId, orderCodeFor(registrationId), amount);
     }
 
+    @Override
+    public PaymentAuthorization authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                          BigDecimal amount, String description, String providerOrderCode) {
+        return create(registrationId, parsePreparedCode(providerOrderCode), amount);
+    }
+
     /**
      * PayOS order codes are deterministic from the registration (and from the abandoned code for a
-     * replacement), so payment-service can reserve the local row before making the network call.
+     * replacement), so payment-service can reserve the local row before making the network call. Later
+     * attempts step forward deterministically when the first code is already taken.
      */
     @Override
+    public String prepareOrderCode(UUID registrationId, String abandonedOrderCode, int attempt) {
+        long base = abandonedOrderCode == null || abandonedOrderCode.isBlank()
+                ? orderCodeFor(registrationId)
+                : replacementOrderCode(registrationId, abandonedOrderCode);
+        return String.valueOf(Math.floorMod(base + Math.max(0, attempt), ORDER_CODE_SPACE));
+    }
+
+    @Override
     public String prepareOrderCode(UUID registrationId, String abandonedOrderCode) {
-        if (abandonedOrderCode == null || abandonedOrderCode.isBlank())
-            return String.valueOf(orderCodeFor(registrationId));
-        return String.valueOf(replacementOrderCode(registrationId, abandonedOrderCode));
+        return prepareOrderCode(registrationId, abandonedOrderCode, 0);
+    }
+
+    private static long parsePreparedCode(String providerOrderCode) {
+        try {
+            return Math.floorMod(Long.parseLong(providerOrderCode.trim()), ORDER_CODE_SPACE);
+        } catch (RuntimeException invalid) {
+            throw new IllegalArgumentException("Not a usable PayOS order code: " + providerOrderCode, invalid);
+        }
     }
 
     /**
@@ -113,6 +134,13 @@ public class PayOsPaymentStrategy implements PaymentProvider {
     public PaymentAuthorization replace(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                         BigDecimal amount, String description, String abandonedOrderCode) {
         return create(registrationId, replacementOrderCode(registrationId, abandonedOrderCode), amount);
+    }
+
+    @Override
+    public PaymentAuthorization replace(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                        BigDecimal amount, String description, String abandonedOrderCode,
+                                        String providerOrderCode) {
+        return create(registrationId, parsePreparedCode(providerOrderCode), amount);
     }
 
     private PaymentAuthorization create(UUID registrationId, long orderCode, BigDecimal amount) {
