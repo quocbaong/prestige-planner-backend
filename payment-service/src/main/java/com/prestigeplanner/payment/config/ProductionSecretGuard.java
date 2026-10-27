@@ -26,5 +26,6 @@ public class ProductionSecretGuard {
         // deployment that keeps it lets any caller settle an authorisation.
         if ("local-payment-token".equals(System.getenv("PAYMENT_SERVICE_TOKEN")))
             throw new IllegalStateException("PAYMENT_SERVICE_TOKEN must not be the local default in production");
+        WebhookUrlPolicy.validateProductionUrl(System.getenv("PAYOS_WEBHOOK_URL"));
     }
 }

@@ -261,7 +261,9 @@ prestigeplanner:
       - id: payment-service-webhooks
         path: /api/v1/payments/webhooks/**
         target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
-        enabled: ${ROUTE_PAYMENT_WEBHOOK_ENABLED:false}
+        # This route is the one callback PayOS must reach. Unlike the optional service routes it is
+        # enabled by default; turning it off is an explicit deployment decision, not an oversight.
+        enabled: ${ROUTE_PAYMENT_WEBHOOK_ENABLED:true}
         order: 5
       - id: payment-service-organizer-finance
         path: /api/v1/organizer/finance/**

@@ -37,7 +37,7 @@ class GatewayPaymentRoutingTest {
                 "id: payment-service-webhooks",
                 "path: /api/v1/payments/webhooks/**",
                 "target: ${PAYMENT_SERVICE_URL:http://localhost:8086}",
-                "enabled: ${ROUTE_PAYMENT_WEBHOOK_ENABLED:false}");
+                "enabled: ${ROUTE_PAYMENT_WEBHOOK_ENABLED:true}");
 
         String compose = Files.readString(Path.of("../docker-compose.yml"));
         assertThat(compose).contains("ROUTE_PAYMENT_WEBHOOK_ENABLED: ${ROUTE_PAYMENT_WEBHOOK_ENABLED:-true}");
