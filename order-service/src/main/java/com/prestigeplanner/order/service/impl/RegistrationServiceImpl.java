@@ -56,6 +56,11 @@ public class RegistrationServiceImpl implements RegistrationService {
     }
 
     @Override
+    public RegistrationDetailResponse mineDetail(UUID registrationId, UUID attendeeId) {
+        return application.mineDetail(registrationId, attendeeId);
+    }
+
+    @Override
     public PaymentAuthorizationResponse paymentLink(UUID registrationId, UUID attendeeId) {
         return application.paymentLink(registrationId, attendeeId);
     }

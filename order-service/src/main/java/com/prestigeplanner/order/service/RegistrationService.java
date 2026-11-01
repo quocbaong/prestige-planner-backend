@@ -25,6 +25,8 @@ public interface RegistrationService {
 
     List<RegistrationDetailResponse> mine(UUID attendeeId);
 
+    RegistrationDetailResponse mineDetail(UUID registrationId, UUID attendeeId);
+
     /** The live payment link (or the reason there is no longer one) for a pending registration. */
     PaymentAuthorizationResponse paymentLink(UUID registrationId, UUID attendeeId);
 }

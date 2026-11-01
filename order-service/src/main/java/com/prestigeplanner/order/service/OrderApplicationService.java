@@ -699,6 +699,19 @@ public class OrderApplicationService {
                 .toList();
     }
 
+    public RegistrationDetailResponse mineDetail(UUID registrationId, UUID attendee) {
+        Map<String, Object> r = store.registration(registrationId);
+        if (!attendee.equals(r.get("attendee_id"))) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Registration belongs to another attendee");
+        }
+        return detail(
+                r,
+                snapshot((UUID) r.get("event_id")),
+                tickets((UUID) r.get("id")),
+                null);
+    }
+
     /**
      * The payment link of a registration that is still waiting for payment, refreshed if the gateway has
      * closed the old one.

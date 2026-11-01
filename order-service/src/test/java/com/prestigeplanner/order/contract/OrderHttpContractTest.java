@@ -206,6 +206,7 @@ class OrderHttpContractTest {
                         new BigDecimal("125.50"),
                         Instant.parse("2026-08-21T10:15:30Z"));
         when(service.mine(attendeeId)).thenReturn(List.of(detail));
+        when(service.mineDetail(registrationId, attendeeId)).thenReturn(detail);
         when(service.eventRegistrations(eventId, organizerId)).thenReturn(List.of(summary));
         when(service.eventDetail(eventId, registrationId, organizerId)).thenReturn(detail);
 
@@ -213,6 +214,12 @@ class OrderHttpContractTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(registrationId.toString()))
                 .andExpect(jsonPath("$[0].tickets[0].status").value("ACTIVE"));
+        mvc.perform(
+                        get("/api/v1/attendee/registrations/{registrationId}", registrationId)
+                                .header("X-User-Id", attendeeId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(registrationId.toString()))
+                .andExpect(jsonPath("$.tickets[0].status").value("ACTIVE"));
         mvc.perform(
                         get("/api/v1/organizer/events/{eventId}/registrations", eventId)
                                 .principal(organizer))

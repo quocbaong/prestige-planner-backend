@@ -66,6 +66,12 @@ public class RegistrationController {
         return service.mine(Identity.user(authentication));
     }
 
+    @GetMapping("/api/v1/attendee/registrations/{registrationId}")
+    public RegistrationDetailResponse detail(
+            @PathVariable UUID registrationId, Authentication authentication) {
+        return service.mineDetail(registrationId, Identity.user(authentication));
+    }
+
     /**
      * Returns the link the attendee can pay with, replacing it when the gateway has closed the old one, and
      * reporting a payment that already arrived instead of minting a second link. A POST because the retry
