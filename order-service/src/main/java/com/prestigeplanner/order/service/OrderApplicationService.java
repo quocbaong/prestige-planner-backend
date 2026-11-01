@@ -652,6 +652,7 @@ public class OrderApplicationService {
             String paymentUrl) {
         return new RegistrationDetailResponse(
                 (UUID) r.get("id"),
+                (String) r.get("order_number"),
                 (UUID) r.get("event_id"),
                 e == null ? null : e.getTitle(),
                 e == null ? null : e.getStartDate(),
@@ -753,6 +754,7 @@ public class OrderApplicationService {
                         r ->
                                 new RegistrationResponse(
                                         (UUID) r.get("id"),
+                                        (String) r.get("order_number"),
                                         eventId,
                                         e.getTitle(),
                                         (UUID) r.get("attendee_id"),

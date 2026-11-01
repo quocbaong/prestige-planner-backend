@@ -90,13 +90,13 @@ public class PayOsPaymentStrategy implements PaymentProvider {
     @Override
     public PaymentAuthorization authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                           BigDecimal amount, String description) {
-        return create(registrationId, orderCodeFor(registrationId), amount);
+        return create(registrationId, eventId, orderCodeFor(registrationId), amount);
     }
 
     @Override
     public PaymentAuthorization authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                           BigDecimal amount, String description, String providerOrderCode) {
-        return create(registrationId, parsePreparedCode(providerOrderCode), amount);
+        return create(registrationId, eventId, parsePreparedCode(providerOrderCode), amount);
     }
 
     /**
@@ -133,28 +133,30 @@ public class PayOsPaymentStrategy implements PaymentProvider {
     @Override
     public PaymentAuthorization replace(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                         BigDecimal amount, String description, String abandonedOrderCode) {
-        return create(registrationId, replacementOrderCode(registrationId, abandonedOrderCode), amount);
+        return create(registrationId, eventId, replacementOrderCode(registrationId, abandonedOrderCode), amount);
     }
 
     @Override
     public PaymentAuthorization replace(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                         BigDecimal amount, String description, String abandonedOrderCode,
                                         String providerOrderCode) {
-        return create(registrationId, parsePreparedCode(providerOrderCode), amount);
+        return create(registrationId, eventId, parsePreparedCode(providerOrderCode), amount);
     }
 
-    private PaymentAuthorization create(UUID registrationId, long orderCode, BigDecimal amount) {
+    private PaymentAuthorization create(UUID registrationId, UUID eventId, long orderCode, BigDecimal amount) {
         if (amount.stripTrailingZeros().scale() > 0) {
             throw new IllegalArgumentException("PayOS settles whole dong, and this amount is not whole: " + amount);
         }
         long dong = amount.longValueExact();
+        String effectiveReturnUrl = dynamicUrl(returnUrl, registrationId, eventId);
+        String effectiveCancelUrl = dynamicUrl(cancelUrl, registrationId, eventId);
         CreatePaymentLinkRequest request = CreatePaymentLinkRequest.builder()
                 .orderCode(orderCode)
                 .amount(dong)
                 .description(description(orderCode))
                 .item(PaymentLinkItem.builder().name("Ticket").quantity(1).price(dong).build())
-                .returnUrl(returnUrl)
-                .cancelUrl(cancelUrl)
+                .returnUrl(effectiveReturnUrl)
+                .cancelUrl(effectiveCancelUrl)
                 // The registration is released on a timer, so the link must stop accepting money on the
                 // same timer. Without this a payer could still pay an abandoned order long after it was
                 // cancelled, leaving captured money with no ticket.
@@ -397,5 +399,17 @@ public class PayOsPaymentStrategy implements PaymentProvider {
      */
     private static String description(long orderCode) {
         return "Ticket " + orderCode;
+    }
+
+    public static String dynamicUrl(String base, UUID registrationId, UUID eventId) {
+        if (base == null || base.isBlank()) return base;
+        String url = base;
+        if (registrationId != null && !url.contains("registrationId=")) {
+            url += (url.contains("?") ? "&" : "?") + "registrationId=" + registrationId;
+        }
+        if (eventId != null && !url.contains("eventId=")) {
+            url += (url.contains("?") ? "&" : "?") + "eventId=" + eventId;
+        }
+        return url;
     }
 }

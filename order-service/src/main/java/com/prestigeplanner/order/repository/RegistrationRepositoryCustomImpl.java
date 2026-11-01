@@ -21,6 +21,8 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.security.SecureRandom;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -36,6 +38,18 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
     private final OutboxEventRepository outboxEvents;
     private final RefundRequestRepository refundRequests;
     private final ObjectMapper objectMapper;
+    private static final String CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final DateTimeFormatter ORDER_DATE_FORMAT = DateTimeFormatter.ofPattern("yyMMdd").withZone(ZoneOffset.UTC);
+
+    public static String generateOrderNumber(Instant timestamp) {
+        String datePart = ORDER_DATE_FORMAT.format(timestamp != null ? timestamp : Instant.now());
+        StringBuilder sb = new StringBuilder("PP-").append(datePart).append("-");
+        for (int i = 0; i < 6; i++) {
+            sb.append(CODE_CHARS.charAt(RANDOM.nextInt(CODE_CHARS.length())));
+        }
+        return sb.toString();
+    }
 
     public RegistrationRepositoryCustomImpl(
             @org.springframework.context.annotation.Lazy RegistrationRepository registrations,
@@ -101,8 +115,10 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
             TicketQuoteResponse quote) {
         UUID id = UUID.randomUUID();
         Instant now = Instant.now();
+        String orderNumber = generateOrderNumber(now);
         Registration registration = Registration.builder()
                 .id(id)
+                .orderNumber(orderNumber)
                 .eventId(eventId)
                 .attendeeId(attendeeId)
                 .attendeeName(name)
@@ -278,6 +294,7 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
     private Map<String, Object> registrationMap(Registration r) {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("id", r.getId());
+        values.put("order_number", r.getOrderNumber());
         values.put("event_id", r.getEventId());
         values.put("attendee_id", r.getAttendeeId());
         values.put("attendee_name", r.getAttendeeName());

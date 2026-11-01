@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.time.Instant;
 
+import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -47,5 +48,20 @@ class PayOsContractTest extends PaymentProviderContractTest {
 
         assertThat(PayOsPaymentStrategy.stale(now.minus(Duration.ofDays(8)), now, window)).isTrue();
         assertThat(PayOsPaymentStrategy.stale(now.minus(Duration.ofDays(6)), now, window)).isFalse();
+    }
+
+    @Test
+    void dynamicUrlAppendsRegistrationIdAndEventId() {
+        UUID regId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID eventId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+
+        String withQuery = PayOsPaymentStrategy.dynamicUrl("http://localhost/payment-result?status=success", regId, eventId);
+        assertThat(withQuery).isEqualTo("http://localhost/payment-result?status=success&registrationId=" + regId + "&eventId=" + eventId);
+
+        String withoutQuery = PayOsPaymentStrategy.dynamicUrl("http://localhost/payment-result", regId, null);
+        assertThat(withoutQuery).isEqualTo("http://localhost/payment-result?registrationId=" + regId);
+
+        String alreadyHas = PayOsPaymentStrategy.dynamicUrl("http://localhost/payment-result?registrationId=" + regId, regId, eventId);
+        assertThat(alreadyHas).isEqualTo("http://localhost/payment-result?registrationId=" + regId + "&eventId=" + eventId);
     }
 }
