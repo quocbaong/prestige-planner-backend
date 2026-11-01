@@ -9,6 +9,8 @@ import com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse;
 import com.prestigeplanner.payment.dto.response.PaymentCancellationResponse;
 import com.prestigeplanner.payment.dto.response.TransactionResponse;
 import com.prestigeplanner.payment.dto.response.WithdrawalResponse;
+import com.prestigeplanner.payment.dto.response.EscrowHoldResponse;
+import java.util.List;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentReportService;
@@ -110,6 +112,12 @@ public class PaymentFinanceController {
                                                      @RequestBody(required = false) Map<String, String> body) {
         return escrow.release(holdId, PaymentIdentity.user(auth, request),
                 body == null ? null : body.get("reason"));
+    }
+
+    @GetMapping("/admin/finance/escrow/holds")
+    public List<EscrowHoldResponse> listEscrowHolds(
+            @RequestParam(required = false, defaultValue = "HELD") String status) {
+        return escrow.listHolds(status);
     }
     @GetMapping("/admin/finance/export")
     public ResponseEntity<byte[]> adminFinanceExport() {

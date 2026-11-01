@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -32,6 +33,8 @@ public interface EscrowHoldRepository extends JpaRepository<EscrowHold, UUID> {
                     @Param("organizerId") UUID organizerId, @Param("amount") BigDecimal amount);
 
     Optional<EscrowHold> findByRegistrationId(UUID registrationId);
+
+    List<EscrowHold> findByStatusOrderByHeldAtDesc(String status);
 
     /**
      * The conditional status keeps a second release from writing a second carve-out: the update matches

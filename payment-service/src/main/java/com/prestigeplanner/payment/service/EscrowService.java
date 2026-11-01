@@ -3,6 +3,7 @@ package com.prestigeplanner.payment.service;
 import com.prestigeplanner.payment.entity.EscrowHold;
 import com.prestigeplanner.payment.entity.LedgerAccount;
 import com.prestigeplanner.payment.entity.PaymentAuthorization;
+import com.prestigeplanner.payment.dto.response.EscrowHoldResponse;
 import com.prestigeplanner.payment.repository.EscrowHoldRepository;
 import com.prestigeplanner.payment.repository.OrganizerFinanceBalanceRepository;
 import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
@@ -91,6 +92,28 @@ public class EscrowService {
     @Transactional
     public EscrowRelease release(UUID holdId, UUID actorId, String reason) {
         return transition(holdId, "RELEASED", actorId, reason);
+    }
+
+    public List<EscrowHoldResponse> listHolds(String status) {
+        String filterStatus = status == null || status.isBlank() ? "HELD" : status.trim().toUpperCase(Locale.ROOT);
+        return holds.findByStatusOrderByHeldAtDesc(filterStatus).stream().map(h -> {
+            PaymentAuthorization auth = authorizations.findByRegistrationId(h.getRegistrationId()).orElse(null);
+            BigDecimal fee = h.getFeeAmount() != null && h.getFeeAmount().signum() > 0 ? h.getFeeAmount() : fee(h.getAmount());
+            BigDecimal net = h.getNetAmount() != null && h.getNetAmount().signum() > 0 ? h.getNetAmount() : h.getAmount().subtract(fee);
+            return EscrowHoldResponse.builder()
+                    .id(h.getId())
+                    .registrationId(h.getRegistrationId())
+                    .organizerId(h.getOrganizerId())
+                    .eventId(auth == null ? null : auth.getEventId())
+                    .amount(h.getAmount())
+                    .feeAmount(fee)
+                    .netAmount(net)
+                    .status(h.getStatus())
+                    .heldAt(h.getHeldAt())
+                    .releasedAt(h.getReleasedAt())
+                    .updatedAt(h.getUpdatedAt())
+                    .build();
+        }).toList();
     }
 
     /**
