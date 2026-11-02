@@ -299,6 +299,7 @@ public class PaymentFinanceService {
                 if (Snapshot.PAID.equals(snapshot.state())) {
                     // The gateway has the money. Minting a second link now would invite a second payment;
                     // returning a paid response lets the webhook or the reconciliation job settle it.
+                    settlePaidOnInspect(row, snapshot);
                     return paid(row, "PAID");
                 }
                 if (Snapshot.PENDING.equals(snapshot.state()) && !staleCreating) {
@@ -486,6 +487,43 @@ public class PaymentFinanceService {
         } catch (NumberFormatException ignored) {
             return null;
         }
+    }
+
+    private void settlePaidOnInspect(
+            com.prestigeplanner.payment.entity.PaymentAuthorization row, Snapshot snapshot) {
+        UUID registrationId = row.getRegistrationId();
+        BigDecimal paidAmount = snapshot.amountPaid();
+        if (paidAmount == null || row.getAmount() == null || paidAmount.compareTo(row.getAmount()) != 0) {
+            return;
+        }
+        tx.executeWithoutResult(ignored -> {
+            if (!hasTransaction(registrationId)) return;
+            if (!capture(registrationId)) {
+                authorizations.markStatus(registrationId, "SUCCEEDED");
+                return;
+            }
+            authorizations.markStatus(registrationId, "SUCCEEDED");
+            String reference = snapshot.settlementReference();
+            String providerEventId = (reference != null && !reference.isBlank())
+                    ? reference
+                    : "reconciled:" + row.getProvider() + ":" + row.getProviderOrderCode();
+            UUID eventId = UUID.nameUUIDFromBytes(
+                    ("payment-succeeded:" + row.getProvider() + ":" + providerEventId)
+                            .getBytes(StandardCharsets.UTF_8));
+            String occurredAt = Instant.now().toString();
+            var envelope = new KafkaEventEnvelope<>(
+                    eventId,
+                    "payment.succeeded",
+                    "v1",
+                    occurredAt,
+                    "payment-service",
+                    registrationId.toString(),
+                    registrationId,
+                    new PaymentWebhookService.PaymentSucceededEvent(
+                            registrationId, row.getProviderOrderCode(), paidAmount,
+                            row.getProvider(), occurredAt));
+            outbox.append(eventId, "payment.succeeded", registrationId, toJson(envelope));
+        });
     }
 
     private static PaymentAuthorizationResponse paid(com.prestigeplanner.payment.entity.PaymentAuthorization row,
