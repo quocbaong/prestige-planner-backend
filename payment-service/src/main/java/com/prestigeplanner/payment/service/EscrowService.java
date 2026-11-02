@@ -15,6 +15,8 @@ import com.prestigeplanner.payment.service.JournalService.Posting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -82,6 +84,66 @@ public class EscrowService {
     /** What a release did, so the admin screen can show the split instead of having to re-read the ledger. */
     public record EscrowRelease(UUID holdId, UUID registrationId, String status, BigDecimal amount,
                                 BigDecimal fee, BigDecimal net) { }
+
+    public record PageResult<T>(List<T> content, int page, int totalPages, long totalElements) { }
+    public record EventEscrowSummary(UUID eventId, String eventTitle, Instant eventEndDate, String eventStatus,
+                                     long count, BigDecimal amount, BigDecimal feeAmount, BigDecimal netAmount,
+                                     String status, boolean releaseEligible, String releaseBlockedReason) { }
+
+    private static String escrowStatus(String status) {
+        String value = status == null ? "HELD" : status.trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("HELD", "RELEASED").contains(value))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid escrow status");
+        return value;
+    }
+
+    private static PageRequest escrowPage(int page, int size) {
+        if (page < 0 || size < 1 || size > 50)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid page or size (maximum 50)");
+        return PageRequest.of(page, size);
+    }
+
+    private static <T> PageResult<T> pageResult(Page<T> page) {
+        return new PageResult<>(page.getContent(), page.getNumber(), page.getTotalPages(), page.getTotalElements());
+    }
+
+    public PageResult<EventEscrowSummary> listEvents(String status, int page, int size) {
+        String filter = escrowStatus(status);
+        Page<EscrowHoldRepository.EventEscrowSummary> summaries =
+                holds.summarizeByEvent(filter, commissionRate(), escrowPage(page, size));
+        return pageResult(summaries.map(summary -> {
+            EventSnapshot event = null;
+            if (summary.getEventId() != null) {
+                try { event = events.get(summary.getEventId()); }
+                catch (ResponseStatusException ignored) { /* Report the group as unavailable. */ }
+            }
+            String blocked = eventEligibility(event);
+            if (blocked == null && (summary.getOrganizerCount() != 1
+                    || !event.organizerId().toString().equals(summary.getOrganizerId())))
+                blocked = "Không thể xác minh sự kiện và nhà tổ chức";
+            BigDecimal fee = summary.getFeeAmount();
+            return new EventEscrowSummary(summary.getEventId(), event == null ? null : event.title(),
+                    event == null ? null : event.endDate(), event == null ? null : event.status(),
+                    summary.getHoldCount(), summary.getAmount(), fee, summary.getAmount().subtract(fee),
+                    filter, "HELD".equals(filter) && blocked == null, blocked);
+        }));
+    }
+
+    public PageResult<EscrowHoldResponse> listEventHolds(UUID eventId, String status, int page, int size) {
+        String filter = escrowStatus(status);
+        BigDecimal rate = commissionRate();
+        PageRequest request = escrowPage(page, size);
+        Page<EscrowHold> found = eventId == null ? holds.findUnidentifiedHolds(filter, request)
+                : holds.findEventHolds(filter, eventId, request);
+        return pageResult(found.map(h -> {
+            BigDecimal fee = "RELEASED".equals(filter) ? h.getFeeAmount() : fee(h.getAmount(), rate);
+            BigDecimal net = "RELEASED".equals(filter) ? h.getNetAmount() : h.getAmount().subtract(fee);
+            return EscrowHoldResponse.builder().id(h.getId()).registrationId(h.getRegistrationId())
+                    .organizerId(h.getOrganizerId()).eventId(eventId).amount(h.getAmount())
+                    .feeAmount(fee).netAmount(net).status(h.getStatus()).heldAt(h.getHeldAt())
+                    .releasedAt(h.getReleasedAt()).updatedAt(h.getUpdatedAt()).build();
+        }));
+    }
 
     /**
      * Called from capture, inside capture's transaction: the payment is verified, so the money is held.
@@ -250,15 +312,23 @@ public class EscrowService {
      * because a silent zero here would hide a mistyped setting forever.
      */
     private BigDecimal fee(BigDecimal amount) {
+        return fee(amount, commissionRate());
+    }
+
+    private BigDecimal commissionRate() {
         String configured = settings.findPaymentOwned().get("finance.commissionRate");
-        if (configured == null || configured.isBlank()) return BigDecimal.ZERO.setScale(2);
+        if (configured == null || configured.isBlank()) return BigDecimal.ZERO;
         BigDecimal rate;
         try {
             rate = new BigDecimal(configured.trim());
         } catch (NumberFormatException notANumber) {
             log.warn("finance.commissionRate is not a number ({}); releasing without a platform fee", configured);
-            return BigDecimal.ZERO.setScale(2);
+            return BigDecimal.ZERO;
         }
+        return rate;
+    }
+
+    private BigDecimal fee(BigDecimal amount, BigDecimal rate) {
         BigDecimal fee = amount.multiply(rate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         // A rate above 100 would otherwise ask the organizer to hand back money they never received.
         return fee.compareTo(amount) > 0 ? amount : fee;

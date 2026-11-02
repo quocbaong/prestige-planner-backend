@@ -3,6 +3,8 @@ package com.prestigeplanner.payment.repository;
 import com.prestigeplanner.payment.entity.EscrowHold;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -40,6 +42,49 @@ public interface EscrowHoldRepository extends JpaRepository<EscrowHold, UUID> {
             + "ON a.registration_id=h.registration_id WHERE a.event_id=:eventId AND h.status='HELD' "
             + "ORDER BY h.id", nativeQuery = true)
     List<UUID> findHeldIdsByEventId(@Param("eventId") UUID eventId);
+
+    interface EventEscrowSummary {
+        UUID getEventId();
+        String getOrganizerId();
+        long getOrganizerCount();
+        long getHoldCount();
+        BigDecimal getAmount();
+        BigDecimal getFeeAmount();
+    }
+
+    @Query(value = """
+            SELECT a.event_id AS "eventId", MIN(CAST(h.organizer_id AS text)) AS "organizerId",
+                   COUNT(DISTINCT h.organizer_id) AS "organizerCount", COUNT(*) AS "holdCount",
+                   SUM(h.amount) AS "amount",
+                   SUM(CASE WHEN h.status='RELEASED' THEN h.fee_amount
+                       ELSE LEAST(h.amount, ROUND(h.amount * :rate / 100, 2)) END) AS "feeAmount"
+            FROM escrow_holds h LEFT JOIN payment_authorizations a ON a.registration_id=h.registration_id
+            WHERE h.status=:status GROUP BY a.event_id ORDER BY a.event_id NULLS LAST
+            """, countQuery = """
+            SELECT COUNT(*) FROM (SELECT a.event_id FROM escrow_holds h
+                LEFT JOIN payment_authorizations a ON a.registration_id=h.registration_id
+                WHERE h.status=:status GROUP BY a.event_id) grouped
+            """, nativeQuery = true)
+    Page<EventEscrowSummary> summarizeByEvent(@Param("status") String status, @Param("rate") BigDecimal rate, Pageable pageable);
+
+    @Query(value = """
+            SELECT h.* FROM escrow_holds h LEFT JOIN payment_authorizations a ON a.registration_id=h.registration_id
+            WHERE h.status=:status AND a.event_id=:eventId
+            ORDER BY h.held_at DESC, h.id DESC
+            """, countQuery = """
+            SELECT COUNT(*) FROM escrow_holds h LEFT JOIN payment_authorizations a ON a.registration_id=h.registration_id
+            WHERE h.status=:status AND a.event_id=:eventId
+            """, nativeQuery = true)
+    Page<EscrowHold> findEventHolds(@Param("status") String status, @Param("eventId") UUID eventId, Pageable pageable);
+
+    @Query(value = """
+            SELECT h.* FROM escrow_holds h LEFT JOIN payment_authorizations a ON a.registration_id=h.registration_id
+            WHERE h.status=:status AND a.event_id IS NULL ORDER BY h.held_at DESC, h.id DESC
+            """, countQuery = """
+            SELECT COUNT(*) FROM escrow_holds h LEFT JOIN payment_authorizations a ON a.registration_id=h.registration_id
+            WHERE h.status=:status AND a.event_id IS NULL
+            """, nativeQuery = true)
+    Page<EscrowHold> findUnidentifiedHolds(@Param("status") String status, Pageable pageable);
 
     /**
      * The conditional status keeps a second release from writing a second carve-out: the update matches

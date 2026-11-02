@@ -126,6 +126,23 @@ public class PaymentFinanceController {
             @RequestParam(required = false, defaultValue = "HELD") String status) {
         return escrow.listHolds(status);
     }
+
+    @GetMapping("/admin/finance/escrow/events")
+    public EscrowService.PageResult<EscrowService.EventEscrowSummary> listEscrowEvents(
+            @RequestParam(defaultValue = "HELD") String status, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return escrow.listEvents(status, page, size);
+    }
+
+    @GetMapping("/admin/finance/escrow/events/{eventId}/holds")
+    public EscrowService.PageResult<EscrowHoldResponse> listEventEscrowHolds(
+            @PathVariable String eventId, @RequestParam(defaultValue = "HELD") String status,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        UUID id;
+        try { id = "unidentified".equals(eventId) ? null : UUID.fromString(eventId); }
+        catch (IllegalArgumentException ex) { throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid event id"); }
+        return escrow.listEventHolds(id, status, page, size);
+    }
     @GetMapping("/admin/finance/export")
     public ResponseEntity<byte[]> adminFinanceExport() {
         PaymentReportService.ReportArtifact report = reports.exportAdminFinanceReport();
