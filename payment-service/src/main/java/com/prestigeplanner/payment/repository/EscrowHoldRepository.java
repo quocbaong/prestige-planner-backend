@@ -36,6 +36,11 @@ public interface EscrowHoldRepository extends JpaRepository<EscrowHold, UUID> {
 
     List<EscrowHold> findByStatusOrderByHeldAtDesc(String status);
 
+    @Query(value = "SELECT h.id FROM escrow_holds h JOIN payment_authorizations a "
+            + "ON a.registration_id=h.registration_id WHERE a.event_id=:eventId AND h.status='HELD' "
+            + "ORDER BY h.id", nativeQuery = true)
+    List<UUID> findHeldIdsByEventId(@Param("eventId") UUID eventId);
+
     /**
      * The conditional status keeps a second release from writing a second carve-out: the update matches
      * only while the hold is still HELD, so the caller has the same guarantee in SQL that it has in Java.

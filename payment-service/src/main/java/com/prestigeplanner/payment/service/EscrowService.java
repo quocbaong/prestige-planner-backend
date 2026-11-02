@@ -17,7 +17,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -60,11 +62,13 @@ public class EscrowService {
     private final PaymentTransactionRepository transactions;
     private final PaymentAuthorizationRepository authorizations;
     private final EventDirectoryClient events;
+    private final TransactionOperations tx;
 
     public EscrowService(EscrowHoldRepository holds, JournalService journal,
                          OrganizerFinanceBalanceRepository balances, PaymentSettingsRepository settings,
                          PaymentTransactionRepository transactions,
-                         PaymentAuthorizationRepository authorizations, EventDirectoryClient events) {
+                         PaymentAuthorizationRepository authorizations, EventDirectoryClient events,
+                         TransactionOperations tx) {
         this.holds = holds;
         this.journal = journal;
         this.balances = balances;
@@ -72,6 +76,7 @@ public class EscrowService {
         this.transactions = transactions;
         this.authorizations = authorizations;
         this.events = events;
+        this.tx = tx;
     }
 
     /** What a release did, so the admin screen can show the split instead of having to re-read the ledger. */
@@ -100,15 +105,19 @@ public class EscrowService {
         return transition(holdId, "RELEASED", actorId, reason);
     }
 
-    /** Releases the currently held registrations for one event as one database transaction. */
-    @Transactional
+    /** Verify the event outside the transaction, then release its holds atomically. */
+    @Transactional(propagation = Propagation.NEVER)
     public List<EscrowRelease> releaseEvent(UUID eventId, UUID actorId, String reason) {
-        List<EscrowHold> eventHolds = holds.findByStatusOrderByHeldAtDesc("HELD").stream()
-                .filter(h -> authorizations.findByRegistrationId(h.getRegistrationId())
-                        .map(a -> eventId.equals(a.getEventId())).orElse(false))
-                .toList();
-        if (eventHolds.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No held escrow for this event");
-        return eventHolds.stream().map(h -> transition(h.getId(), "RELEASED", actorId, reason)).toList();
+        if (actorId == null) throw new IllegalArgumentException("An escrow transition needs the admin who made it");
+        if (reason == null || reason.isBlank()) throw new IllegalArgumentException("An escrow transition needs a reason");
+        EventSnapshot event = events.get(eventId);
+        String blocked = eventEligibility(event);
+        if (blocked != null) throw new ResponseStatusException(HttpStatus.CONFLICT, blocked);
+        return tx.execute(status -> {
+            List<UUID> holdIds = holds.findHeldIdsByEventId(eventId);
+            if (holdIds.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No held escrow for this event");
+            return holdIds.stream().map(id -> transition(id, "RELEASED", actorId, reason, event)).toList();
+        });
     }
 
     public List<EscrowHoldResponse> listHolds(String status) {
@@ -154,6 +163,10 @@ public class EscrowService {
      */
     @Transactional
     public EscrowRelease transition(UUID holdId, String requested, UUID actorId, String reason) {
+        return transition(holdId, requested, actorId, reason, null);
+    }
+
+    private EscrowRelease transition(UUID holdId, String requested, UUID actorId, String reason, EventSnapshot verifiedEvent) {
         if (actorId == null) throw new IllegalArgumentException("An escrow transition needs the admin who made it");
         if (reason == null || reason.isBlank()) throw new IllegalArgumentException("An escrow transition needs a reason");
         EscrowHold hold = holds.findById(holdId)
@@ -167,7 +180,10 @@ public class EscrowService {
         PaymentAuthorization auth = authorizations.findByRegistrationId(hold.getRegistrationId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Cannot identify event for escrow hold"));
         if (auth.getEventId() == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot identify event for escrow hold");
-        String blocked = eligibility(hold, events.get(auth.getEventId()));
+        if (verifiedEvent != null && !auth.getEventId().equals(verifiedEvent.eventId()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Escrow hold belongs to another event");
+        EventSnapshot event = verifiedEvent == null ? events.get(auth.getEventId()) : verifiedEvent;
+        String blocked = eligibility(hold, event);
         if (blocked != null) throw new ResponseStatusException(HttpStatus.CONFLICT, blocked);
 
         BigDecimal amount = hold.getAmount();
@@ -202,6 +218,12 @@ public class EscrowService {
 
     private String eligibility(EscrowHold hold, EventSnapshot event) {
         if (event == null || event.organizerId() == null || !event.organizerId().equals(hold.getOrganizerId()))
+            return "Không thể xác minh sự kiện và nhà tổ chức";
+        return eventEligibility(event);
+    }
+
+    private String eventEligibility(EventSnapshot event) {
+        if (event == null || event.organizerId() == null)
             return "Không thể xác minh sự kiện và nhà tổ chức";
         if (event.startDate() == null || event.endDate() == null || event.endDate().isBefore(event.startDate()))
             return "Thời gian sự kiện không hợp lệ";
