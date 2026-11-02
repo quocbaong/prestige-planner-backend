@@ -153,8 +153,8 @@ services:
       ROUTE_ORDER_REGISTRATIONS_ENABLED: ${ROUTE_ORDER_REGISTRATIONS_ENABLED:-true}
       ROUTE_ORDER_METRICS_ENABLED: ${ROUTE_ORDER_METRICS_ENABLED:-true}
       ROUTE_ORDER_REPORT_ENABLED: ${ROUTE_ORDER_REPORT_ENABLED:-true}
-      ROUTE_PAYMENT_MOCK_ENABLED: ${ROUTE_PAYMENT_MOCK_ENABLED:-true}
       ROUTE_PAYMENT_FINANCE_ENABLED: ${ROUTE_PAYMENT_FINANCE_ENABLED:-true}
+      ROUTE_PAYMENT_WEBHOOK_ENABLED: ${ROUTE_PAYMENT_WEBHOOK_ENABLED:-true}
       ROUTE_NOTIFICATION_SERVICE_ENABLED: ${ROUTE_NOTIFICATION_SERVICE_ENABLED:-true}
       MARKETPLACE_SERVICE_URL: http://marketplace-service:8080
       CHAT_SERVICE_URL: http://chat-service:8080
@@ -281,9 +281,9 @@ services:
       EVENT_SERVICE_URL: http://event-service:8080
       TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-ticket-token}
       EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-event-token}
-      PAYMENT_MOCK_PUBLIC_URL: ${PAYMENT_MOCK_PUBLIC_URL:-http://localhost:8080}
       PAYMENT_SERVICE_URL: http://payment-service:8080
-      PAYMENT_PROVIDER_REMOTE: "true"
+      # PayOS is the only provider; the keys live in payment-service.
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-PAYOS}
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
       PAYMENT_EVENTS_TOPIC: ${PAYMENT_EVENTS_TOPIC:-prestige-planner.payment.events.v1}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -316,7 +316,6 @@ services:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       PRESTIGEPLANNER_KAFKA_PROVISION_TOPICS: "true"
       USER_SERVICE_URL: http://user-service:8082
-      PAYMENT_PROVIDER_REMOTE: "true"
       # No PAYMENT_SERVICE_URL here on purpose: it is read only by the gateway and by
       # order-service, and both declare their own. payment-service does not call itself.
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
@@ -324,6 +323,16 @@ services:
       PAYMENT_PERSISTENCE_ENABLED: "true"
       ROUTE_PAYMENT_FINANCE_ENABLED: ${ROUTE_PAYMENT_FINANCE_ENABLED:-true}
       PAYMENT_FLYWAY_ENABLED: "true"
+      # PayOS is the only gateway and the three credentials have no working fallback: payment-service
+      # refuses to start when any of them is blank.
+      PAYOS_CLIENT_ID: ${PAYOS_CLIENT_ID:-}
+      PAYOS_API_KEY: ${PAYOS_API_KEY:-}
+      PAYOS_CHECKSUM_KEY: ${PAYOS_CHECKSUM_KEY:-}
+      PAYOS_RETURN_URL: ${PAYOS_RETURN_URL:-http://localhost:5173/payment-result?status=success}
+      PAYOS_CANCEL_URL: ${PAYOS_CANCEL_URL:-http://localhost:5173/payment-result?status=cancel}
+      # Public URL PayOS should call. Locally this is the ngrok tunnel to the gateway; leave it blank to
+      # configure the webhook in the PayOS dashboard instead.
+      PAYOS_WEBHOOK_URL: ${PAYOS_WEBHOOK_URL:-}
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
       MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces

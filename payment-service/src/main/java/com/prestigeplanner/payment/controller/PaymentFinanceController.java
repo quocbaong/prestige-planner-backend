@@ -6,9 +6,13 @@ import com.prestigeplanner.payment.dto.request.PaymentAuthorizationRequest;
 import com.prestigeplanner.payment.dto.request.ProcessWithdrawalRequest;
 import com.prestigeplanner.payment.dto.response.FinanceOverviewResponse;
 import com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse;
+import com.prestigeplanner.payment.dto.response.PaymentCancellationResponse;
 import com.prestigeplanner.payment.dto.response.TransactionResponse;
 import com.prestigeplanner.payment.dto.response.WithdrawalResponse;
+import com.prestigeplanner.payment.dto.response.EscrowHoldResponse;
+import java.util.List;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
+import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentReportService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -35,9 +39,11 @@ import java.util.UUID;
 public class PaymentFinanceController {
     private final PaymentFinanceService service;
     private final PaymentReportService reports;
-    public PaymentFinanceController(PaymentFinanceService service, PaymentReportService reports) {
+    private final EscrowService escrow;
+    public PaymentFinanceController(PaymentFinanceService service, PaymentReportService reports, EscrowService escrow) {
         this.service = service;
         this.reports = reports;
+        this.escrow = escrow;
     }
 
     @PostMapping("/internal/payments/authorize")
@@ -45,8 +51,15 @@ public class PaymentFinanceController {
         return service.authorize(request.getRegistrationId(), request.getUserId(), request.getEventId(), request.getOrganizerId(), request.getAmount(), request.getDescription(), request.getProvider());
     }
 
-    @PostMapping("/internal/payments/{registrationId}/capture")
-    public ResponseEntity<Void> capture(@PathVariable UUID registrationId) { service.capture(registrationId); return ResponseEntity.noContent().build(); }
+    /**
+     * Closes the gateway link for a registration that order-service has cancelled or released. The
+     * endpoint is idempotent because both the attendee and the cleanup job can reach it.
+     */
+    @PostMapping("/internal/payments/{registrationId}/cancel")
+    public PaymentCancellationResponse cancel(@PathVariable UUID registrationId,
+                                              @RequestBody(required = false) Map<String, String> body) {
+        return service.cancel(registrationId, body == null ? null : body.get("reason"));
+    }
 
     @GetMapping("/organizer/finance/overview")
     public FinanceOverviewResponse overview(Authentication auth, HttpServletRequest request) { return service.overview(PaymentIdentity.user(auth, request)); }
@@ -86,7 +99,25 @@ public class PaymentFinanceController {
                                                 HttpServletRequest request,
                                                 @Valid @RequestBody ProcessWithdrawalRequest body) {
         return service.processWithdrawal(withdrawalId, PaymentIdentity.user(auth, request),
-                body.getStatus(), body.getAdminNote());
+                body.getStatus(), body.getAdminNote(), body.getTransferReference());
+    }
+
+    /**
+     * The one action that turns escrowed money into a withdrawable balance. The reason is part of the
+     * request because the transition is only explainable later if it was recorded now.
+     */
+    @PostMapping("/admin/finance/escrow/{holdId}/release")
+    public EscrowService.EscrowRelease releaseEscrow(@PathVariable UUID holdId, Authentication auth,
+                                                     HttpServletRequest request,
+                                                     @RequestBody(required = false) Map<String, String> body) {
+        return escrow.release(holdId, PaymentIdentity.user(auth, request),
+                body == null ? null : body.get("reason"));
+    }
+
+    @GetMapping("/admin/finance/escrow/holds")
+    public List<EscrowHoldResponse> listEscrowHolds(
+            @RequestParam(required = false, defaultValue = "HELD") String status) {
+        return escrow.listHolds(status);
     }
     @GetMapping("/admin/finance/export")
     public ResponseEntity<byte[]> adminFinanceExport() {

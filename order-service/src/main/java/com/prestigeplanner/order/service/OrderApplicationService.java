@@ -2,6 +2,7 @@ package com.prestigeplanner.order.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prestigeplanner.order.config.OrderRestClientFactory;
 import com.prestigeplanner.order.dto.request.*;
 import com.prestigeplanner.order.dto.response.*;
 import com.prestigeplanner.order.exception.IdempotencyClaimLostException;
@@ -10,6 +11,8 @@ import com.prestigeplanner.order.kafka.event.RegistrationConfirmedEvent;
 import com.prestigeplanner.order.repository.RegistrationRepository;
 import com.prestigeplanner.order.validation.CanonicalTicketLines;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
@@ -32,6 +35,7 @@ public class OrderApplicationService {
     }
 
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Logger log = LoggerFactory.getLogger(OrderApplicationService.class);
 
     private final RegistrationRepository store;
     private final PaymentProvider payment;
@@ -44,20 +48,10 @@ public class OrderApplicationService {
             RegistrationRepository store, PaymentProvider payment, Environment env) {
         this.store = store;
         this.payment = payment;
-        this.ticket =
-                RestClient.builder()
-                        .baseUrl(
-                                env.getProperty(
-                                        "prestigeplanner.order.ticket-service-url",
-                                        "http://localhost:8084"))
-                        .build();
-        this.event =
-                RestClient.builder()
-                        .baseUrl(
-                                env.getProperty(
-                                        "prestigeplanner.order.event-service-url",
-                                        "http://localhost:8083"))
-                        .build();
+        this.ticket = OrderRestClientFactory.create(env,
+                env.getProperty("prestigeplanner.order.ticket-service-url", "http://localhost:8084"));
+        this.event = OrderRestClientFactory.create(env,
+                env.getProperty("prestigeplanner.order.event-service-url", "http://localhost:8083"));
         this.token =
                 env.getProperty(
                         "prestigeplanner.order.ticket-compatibility-token",
@@ -150,17 +144,24 @@ public class OrderApplicationService {
         List<OrderTicketItemResponse> items = fulfill(id, eventId, target, idempotencyKey);
         if (idempotencyKey != null && !idempotencyKey.isBlank())
             store.markIdempotency(attendeeId, idempotencyKey, "COMPLETED");
-        String paymentUrl =
-                target == Target.ISSUED
-                        ? payment.authorize(
-                                        id,
-                                        attendeeId,
-                                        eventId,
-                                        e.getOrganizerId(),
-                                        quote.getTotalAmount(),
-                                        "Ticket purchase: " + e.getTitle())
-                                .getPaymentUrl()
-                        : null;
+        String paymentUrl = null;
+        if (target == Target.ISSUED) {
+            try {
+                paymentUrl = payment.authorize(
+                                id,
+                                attendeeId,
+                                eventId,
+                                e.getOrganizerId(),
+                                quote.getTotalAmount(),
+                                "Ticket purchase: " + e.getTitle())
+                        .getPaymentUrl();
+            } catch (RuntimeException paymentFailure) {
+                // The order row will roll back with this transaction, but ticket-service already holds
+                // the seats. Release them now rather than leaking inventory that no cleanup job can see.
+                compensateFailedPaymentAuthorization(id, paymentFailure);
+                throw paymentFailure;
+            }
+        }
         return detail(store.registration(id), snapshot(eventId), items, paymentUrl);
     }
 
@@ -251,7 +252,77 @@ public class OrderApplicationService {
                 throw conflict("Registration is no longer cancellable");
         }
         List<OrderTicketItemResponse> released = releaseTickets(id);
+        // The local row is terminal first: a payment-service outage must not keep an attendee trapped
+        // in a pending order. The gateway call is best-effort, and the link's own expiry is the fallback.
+        cancelPaymentLink(id, money(r.get("final_amount")),
+                attendeeId == null ? "Registration expired" : "Registration cancelled");
         return detail(store.registration(id), eventSnapshot, released, null);
+    }
+
+    private void cancelPaymentLink(UUID registrationId, BigDecimal amount, String reason) {
+        if (amount.signum() <= 0) return;
+        try {
+            PaymentCancellationResponse cancellation = payment.cancel(registrationId, reason);
+            if (cancellation == null) return;
+            if (Set.of("PAID", "NEEDS_REVIEW", "AMOUNT_MISMATCH").contains(cancellation.getStatus())) {
+                // Cancellation raced a payment that had already reached the gateway. The order stays
+                // cancelled, but the money now has a durable work item instead of only a log line.
+                store.refundRequired(registrationId, amount,
+                        "Payment received while the registration was being cancelled");
+                log.error("REFUND REQUIRED: registration {} amount {} payment status {}",
+                        registrationId, amount, cancellation.getStatus());
+            } else if ("CANCEL_FAILED".equals(cancellation.getStatus())) {
+                log.error("Payment link for registration {} could not be cancelled; it will expire at "
+                        + "the gateway", registrationId);
+            }
+        } catch (RuntimeException failure) {
+            log.error("Could not cancel the payment link for registration {}; it will expire at the gateway",
+                    registrationId, failure);
+        }
+    }
+
+    /**
+     * A signed failed-payment callback ends a registration that is still waiting for money. Reusing the
+     * normal cancel path keeps the release, the payment-link close, and the status transition in one
+     * place; a registration that already confirmed or was already cancelled is left alone.
+     */
+    @Transactional
+    public void cancelAfterPaymentFailure(UUID registrationId) {
+        Map<String, Object> r = store.registration(registrationId);
+        String status = String.valueOf(r.get("status"));
+        if (!"PENDING".equals(status)) {
+            log.info("payment.failed for registration {} left in state {}", registrationId, status);
+            return;
+        }
+        cancel((UUID) r.get("event_id"), registrationId, null);
+    }
+
+    /**
+     * Compensates the two remote side effects of a registration whose payment link could not be
+     * created. The local transaction is about to roll back, so order-service's cleanup job will never
+     * see this registration; the ticket hold has to be released here.
+     *
+     * <p>The payment cancellation is best-effort: a provider that timed out may still have created a
+     * link, and closing it now is cheaper than waiting for its expiry. A failure of either compensation
+     * is attached to the original error, never allowed to hide it.
+     */
+    private void compensateFailedPaymentAuthorization(UUID registrationId, RuntimeException paymentFailure) {
+        try {
+            releaseTickets(registrationId);
+            log.warn("Released ticket inventory for registration {} after payment authorization failed",
+                    registrationId);
+        } catch (RuntimeException releaseFailure) {
+            paymentFailure.addSuppressed(releaseFailure);
+            log.error("Could not release ticket inventory for registration {} after payment authorization failed; "
+                    + "manual cleanup is required", registrationId, releaseFailure);
+        }
+        try {
+            payment.cancel(registrationId, "Payment authorization failed during registration");
+        } catch (RuntimeException cancelFailure) {
+            paymentFailure.addSuppressed(cancelFailure);
+            log.error("Could not close a possible payment link for registration {} after authorization failed; "
+                    + "it will expire at the gateway", registrationId, cancelFailure);
+        }
     }
 
     private RegistrationDetailResponse confirmUnchecked(UUID eventId, UUID id, UUID attendeeId) {
@@ -269,31 +340,15 @@ public class OrderApplicationService {
     private List<OrderTicketItemResponse> fulfill(
             UUID id, UUID eventId, Target target, String key) {
         List<TicketSelectionRequest> lines = store.items(id);
-        FulfillmentStateResponse state = fulfillmentState(id, eventId, lines);
-        if (!state.isItemsMatch()) {
-            try {
-                repair(id, eventId, lines);
-            } catch (RuntimeException ex) {
-                throw downstreamConflict(ex, id, key);
-            }
-            state = fulfillmentState(id, eventId, lines);
-        }
-        if (!state.isItemsMatch()) throw review(id, key);
+        FulfillmentStateResponse state = repaired(id, eventId, lines, key);
         if (target == Target.ISSUED) return state.getTickets();
-        if (!state.isQrComplete()) {
-            try {
-                prepareTickets(id, registrationSnapshot(eventId).getMaxAttendees());
-            } catch (RuntimeException ex) {
-                throw downstreamConflict(ex, id, key);
-            }
-            state = fulfillmentState(id, eventId, lines);
-        }
-        if (!state.isItemsMatch() || !state.isQrComplete()) throw review(id, key);
+        state = prepared(id, eventId, lines, state, key);
         Map<String, Object> current = store.registration(id);
-        // Preparation commits inventory and QR, but tickets remain unusable until capture succeeds.
-        // On a downstream failure the durable ticket state can be completed with the same order id.
+        // Money moves only when the gateway's webhook has been verified, so a priced booking stops
+        // here: inventory and QR are committed, but the tickets stay unusable and the registration
+        // stays PENDING until completeAfterPayment runs. A free booking has nothing to wait for.
         if (!"CONFIRMED".equals(current.get("status"))) {
-            if (money(current.get("final_amount")).signum() > 0) payment.capture(id);
+            if (money(current.get("final_amount")).signum() > 0) return state.getTickets();
             activateTickets(id);
             state = fulfillmentState(id, eventId, lines);
         }
@@ -312,35 +367,134 @@ public class OrderApplicationService {
         FulfillmentStateResponse done = fulfillmentState(id, eventId, lines);
         if (!converged(done, String.valueOf(store.registration(id).get("status"))))
             throw review(id, key);
-        if (affected == 1) {
-            EventSnapshotResponse eventSnapshot = snapshot(eventId);
-            var message = new RegistrationConfirmedEvent(
-                    id,
-                    new RegistrationConfirmedEvent.Attendee(
-                            uuid(after.get("attendee_id")),
-                            Objects.toString(after.get("attendee_email"), null),
-                            Objects.toString(after.get("attendee_name"), null)),
-                    new RegistrationConfirmedEvent.Organizer(
-                            eventSnapshot == null ? null : eventSnapshot.getOrganizerId()),
-                    new RegistrationConfirmedEvent.EventSnapshot(
-                            eventId,
-                            eventSnapshot == null ? null : eventSnapshot.getTitle(),
-                            eventSnapshot == null ? null : eventSnapshot.getStartDate(),
-                            eventSnapshot == null ? null : eventSnapshot.getVenue(),
-                            eventSnapshot == null ? null : eventSnapshot.getAddress()),
-                    money(after.get("final_amount")),
-                    done.getTickets().stream()
-                            .map(RegistrationConfirmedEvent::ticket)
-                            .toList());
-            store.outbox(
-                    UUID.randomUUID(),
-                    id,
-                    "registration.confirmed",
-                    message.toPayload(),
-                    UUID.randomUUID().toString(),
-                    "prestige-planner.order.events.v1");
-        }
+        if (affected == 1) appendConfirmed(id, eventId, after, done);
         return done.getTickets();
+    }
+
+    /**
+     * The half of confirmation a gateway owns: payment-service publishes payment.succeeded once its
+     * webhook has posted the capture, and only then may the tickets become usable. Re-delivery is
+     * harmless -- a booking that is no longer PENDING is skipped, and both writes are keyed on the
+     * registration, so a retry after a crash between them lands on the same durable state.
+     */
+    @Transactional
+    public void completeAfterPayment(UUID registrationId) {
+        Map<String, Object> r = store.registration(registrationId);
+        if ("CONFIRMED".equals(r.get("status"))) return;
+        if (!"PENDING".equals(r.get("status"))) {
+            // Cancelled or refunded while the money was arriving: the capture stands. A cancelled
+            // registration now has a durable refund work item instead of only a log line. Retrying
+            // the message cannot make the booking completable, so it is not thrown.
+            if ("CANCELLED".equals(r.get("status"))) {
+                BigDecimal amount = money(r.get("final_amount"));
+                if (amount.signum() > 0) {
+                    store.refundRequired(registrationId, amount,
+                            "Payment received after the registration was cancelled");
+                    log.error("REFUND REQUIRED: registration {} amount {} was paid after cancellation",
+                            registrationId, amount);
+                }
+            }
+            log.warn("payment.succeeded for registration {} left in state {}",
+                    registrationId, r.get("status"));
+            return;
+        }
+        UUID eventId = uuid(r.get("event_id"));
+        List<TicketSelectionRequest> lines = store.items(registrationId);
+        // Prepares whatever the confirm request may not have reached yet (the payment can arrive
+        // before the attendee's confirm call), then re-uses the same durable state activation.
+        prepared(registrationId, eventId, lines, repaired(registrationId, eventId, lines, null), null);
+        activateTickets(registrationId);
+        int affected = store.confirm(registrationId);
+        Map<String, Object> after = store.registration(registrationId);
+        FulfillmentStateResponse done = fulfillmentState(registrationId, eventId, lines);
+        if (!converged(done, String.valueOf(after.get("status")))) throw review(registrationId, null);
+        if (affected == 1) appendConfirmed(registrationId, eventId, after, done);
+    }
+
+    /**
+     * The gateway found money for a registration that was already cancelled, but the payment could not
+     * be posted as a normal ticket sale (wrong amount, or no transaction row to post against). The
+     * order must stay cancelled; the only durable outcome is a refund work item.
+     *
+     * <p>This is separate from {@link #completeAfterPayment(UUID)} on purpose. That method may confirm a
+     * PENDING booking; this one must never make a cancelled booking usable.
+     */
+    @Transactional
+    public void refundAfterPayment(UUID registrationId, BigDecimal amount, String reason) {
+        Map<String, Object> r = store.registration(registrationId);
+        String status = String.valueOf(r.get("status"));
+        if (!"CANCELLED".equals(status)) {
+            log.warn("payment.refund-required for registration {} left in state {}", registrationId, status);
+            return;
+        }
+        BigDecimal refund = amount != null && amount.signum() > 0 ? amount : money(r.get("final_amount"));
+        if (refund.signum() <= 0) return;
+        String why = reason == null || reason.isBlank()
+                ? "Payment received after the registration was cancelled" : reason;
+        store.refundRequired(registrationId, refund, why);
+        log.error("REFUND REQUIRED: registration {} amount {} reason {}", registrationId, refund, why);
+    }
+
+    /** Re-creates missing tickets so the caller can tell whether the registration is fulfilled. */
+    private FulfillmentStateResponse repaired(
+            UUID id, UUID eventId, List<TicketSelectionRequest> lines, String key) {
+        FulfillmentStateResponse state = fulfillmentState(id, eventId, lines);
+        if (!state.isItemsMatch()) {
+            try {
+                repair(id, eventId, lines);
+            } catch (RuntimeException ex) {
+                throw downstreamConflict(ex, id, key);
+            }
+            state = fulfillmentState(id, eventId, lines);
+        }
+        if (!state.isItemsMatch()) throw review(id, key);
+        return state;
+    }
+
+    /** Inventory and QR must both exist before a ticket can be activated. */
+    private FulfillmentStateResponse prepared(
+            UUID id, UUID eventId, List<TicketSelectionRequest> lines,
+            FulfillmentStateResponse state, String key) {
+        if (!state.isQrComplete()) {
+            try {
+                prepareTickets(id, registrationSnapshot(eventId).getMaxAttendees());
+            } catch (RuntimeException ex) {
+                throw downstreamConflict(ex, id, key);
+            }
+            state = fulfillmentState(id, eventId, lines);
+        }
+        if (!state.isItemsMatch() || !state.isQrComplete()) throw review(id, key);
+        return state;
+    }
+
+    private void appendConfirmed(
+            UUID id, UUID eventId, Map<String, Object> after, FulfillmentStateResponse done) {
+        EventSnapshotResponse eventSnapshot = snapshot(eventId);
+        var message = new RegistrationConfirmedEvent(
+                id,
+                new RegistrationConfirmedEvent.Attendee(
+                        uuid(after.get("attendee_id")),
+                        Objects.toString(after.get("attendee_email"), null),
+                        Objects.toString(after.get("attendee_name"), null)),
+                new RegistrationConfirmedEvent.Organizer(
+                        eventSnapshot == null ? null : eventSnapshot.getOrganizerId()),
+                new RegistrationConfirmedEvent.EventSnapshot(
+                        eventId,
+                        eventSnapshot == null ? null : eventSnapshot.getTitle(),
+                        eventSnapshot == null ? null : eventSnapshot.getStartDate(),
+                        eventSnapshot == null ? null : eventSnapshot.getVenue(),
+                        eventSnapshot == null ? null : eventSnapshot.getAddress()),
+                money(after.get("final_amount")),
+                done.getTickets().stream()
+                        .map(RegistrationConfirmedEvent::ticket)
+                        .toList());
+        store.outbox(
+                UUID.randomUUID(),
+                id,
+                "registration.confirmed",
+                message.toPayload(),
+                UUID.randomUUID().toString(),
+                "prestige-planner.order.events.v1");
     }
 
     private static UUID uuid(Object value) {
@@ -498,6 +652,7 @@ public class OrderApplicationService {
             String paymentUrl) {
         return new RegistrationDetailResponse(
                 (UUID) r.get("id"),
+                (String) r.get("order_number"),
                 (UUID) r.get("event_id"),
                 e == null ? null : e.getTitle(),
                 e == null ? null : e.getStartDate(),
@@ -545,6 +700,44 @@ public class OrderApplicationService {
                 .toList();
     }
 
+    public RegistrationDetailResponse mineDetail(UUID registrationId, UUID attendee) {
+        Map<String, Object> r = store.registration(registrationId);
+        if (!attendee.equals(r.get("attendee_id"))) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Registration belongs to another attendee");
+        }
+        return detail(
+                r,
+                snapshot((UUID) r.get("event_id")),
+                tickets((UUID) r.get("id")),
+                null);
+    }
+
+    /**
+     * The payment link of a registration that is still waiting for payment, refreshed if the gateway has
+     * closed the old one.
+     *
+     * <p>This is the read/refresh path an attendee needs after a reload: the registration list does not
+     * carry a link, and re-posting the whole booking to get one is not something a client should have to do.
+     * The payment service decides whether the stored link is live, has already been paid, or has to be
+     * replaced, so this method stays a guard around it.
+     */
+    @Transactional
+    public PaymentAuthorizationResponse paymentLink(UUID registrationId, UUID attendeeId) {
+        Map<String, Object> r = store.registration(registrationId);
+        if (!attendeeId.equals(r.get("attendee_id")))
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "Registration belongs to another attendee");
+        if (!"PENDING".equals(String.valueOf(r.get("status"))))
+            throw conflict("Registration is no longer awaiting payment");
+        BigDecimal amount = money(r.get("final_amount"));
+        if (amount.signum() <= 0) throw conflict("Registration has no payment due");
+        UUID eventId = (UUID) r.get("event_id");
+        EventSnapshotResponse event = snapshot(eventId);
+        return payment.authorize(registrationId, attendeeId, eventId, event.getOrganizerId(), amount,
+                "Ticket purchase: " + event.getTitle());
+    }
+
     public List<RegistrationResponse> eventRegistrations(UUID eventId) {
         return eventRegistrationsUnchecked(eventId);
     }
@@ -561,6 +754,7 @@ public class OrderApplicationService {
                         r ->
                                 new RegistrationResponse(
                                         (UUID) r.get("id"),
+                                        (String) r.get("order_number"),
                                         eventId,
                                         e.getTitle(),
                                         (UUID) r.get("attendee_id"),

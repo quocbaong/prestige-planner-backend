@@ -24,7 +24,9 @@ class GatewayCommerceRoutingTest {
             "order-service-attendee-registrations",
             "order-service-organizer-registrations",
             "order-service-organizer-order-metrics",
-            "order-service-organizer-order-report");
+            "order-service-organizer-order-report",
+            "order-service-admin-refunds-root",
+            "order-service-admin-refunds");
 
     @Test
     void enabledCommerceRoutesAreRegistered() {

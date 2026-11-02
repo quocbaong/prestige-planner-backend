@@ -10,6 +10,8 @@ import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
 import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
+import com.prestigeplanner.payment.service.EscrowService;
+import com.prestigeplanner.payment.service.JournalService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.framework.ProxyFactory;
@@ -23,11 +25,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -45,14 +49,16 @@ class WithdrawalTransactionBoundaryTest {
     private final PaymentTransactionRepository transactions = mock(PaymentTransactionRepository.class);
     private final WithdrawalRepository withdrawals = mock(WithdrawalRepository.class);
     private final OrganizerFinanceBalanceRepository balances = mock(OrganizerFinanceBalanceRepository.class);
+    private final JournalService journal = mock(JournalService.class);
     private final PaymentSettingsRepository settings = mock(PaymentSettingsRepository.class);
     private final PaymentProviderService providers = mock(PaymentProviderService.class);
     private final PaymentOutboxRepository outbox = mock(PaymentOutboxRepository.class);
     private final UserDirectoryClient users = mock(UserDirectoryClient.class);
+    private final EscrowService escrow = mock(EscrowService.class);
     private final PlatformTransactionManager transactionManager = new InMemoryTransactionManager();
     private final PaymentFinanceService service = transactional(new PaymentFinanceService(
-            authorizations, transactions, withdrawals, balances, settings, providers, outbox, users,
-            new TransactionTemplate(transactionManager), new ObjectMapper()));
+            authorizations, transactions, withdrawals, balances, journal, settings, providers, outbox, users,
+            new TransactionTemplate(transactionManager), new ObjectMapper(), escrow));
 
     @Test
     void userServiceLookupRunsWithNoTransactionOpen() {
@@ -96,7 +102,9 @@ class WithdrawalTransactionBoundaryTest {
         when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(
                 new WithdrawalRepository.WithdrawalSnapshot(withdrawalId, organizerId,
                         new BigDecimal("125000.00"), "Bank", "123456", "Organizer", "PENDING")));
-        when(withdrawals.process(withdrawalId, processorId, status, note)).thenReturn(true);
+        when(withdrawals.startProcessing(withdrawalId, processorId, note)).thenReturn(true);
+        when(withdrawals.complete(eq(withdrawalId), eq(processorId), eq(note), any(), any(Instant.class)))
+                .thenReturn(true);
         when(withdrawals.findResponseById(withdrawalId)).thenReturn(Optional.of(
                 WithdrawalResponse.builder().id(withdrawalId).status(status).build()));
     }

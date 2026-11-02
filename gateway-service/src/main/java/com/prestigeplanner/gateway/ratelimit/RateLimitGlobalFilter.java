@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
+    private static final String PAYMENT_WEBHOOK_PATH = "/api/v1/payments/webhooks/";
     private final GatewayRouteProperties.RateLimit configuration;
     private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
 
@@ -28,8 +29,11 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        String path = exchange.getRequest().getPath().value();
         if (!configuration.isEnabled() || exchange.getRequest().getMethod() == null
-                || exchange.getRequest().getPath().value().startsWith("/actuator/")) {
+                || path.startsWith("/actuator/") || path.startsWith(PAYMENT_WEBHOOK_PATH)) {
+            // PayOS retries a callback through its own delivery machinery. A gateway 429 on this path
+            // would make the money path depend on a per-IP request budget it cannot control.
             return chain.filter(exchange);
         }
         String key = exchange.getRequest().getRemoteAddress() == null

@@ -44,6 +44,7 @@ class OrderServiceLocalPostgresIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired RegistrationRepository store;
+    @Autowired RefundAdminService refundAdmin;
     @org.springframework.boot.test.mock.mockito.MockBean
     org.springframework.kafka.core.KafkaTemplate<String, String> kafkaTemplate;
     @Autowired org.springframework.transaction.PlatformTransactionManager transactionManager;
@@ -81,6 +82,33 @@ class OrderServiceLocalPostgresIntegrationTest {
                         jdbc.queryForObject(
                                 "select event_id from registrations where id = ?", UUID.class, id))
                 .isEqualTo(eventId);
+    }
+
+    @Test
+    void refundQueueAndResolutionRoundTripAgainstPostgres() {
+        UUID eventId = UUID.randomUUID();
+        UUID attendeeId = UUID.randomUUID();
+        var request = new RegisterEventRequest(
+                List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, "local refund queue");
+        UUID registrationId = store.insert(eventId, attendeeId, "Alice", "alice@example.test",
+                request, new BigDecimal("50.00"), "CANCELLED", null);
+        store.refundRequired(registrationId, new BigDecimal("50.00"), "late payment");
+
+        RefundRequestResponse row = refundAdmin.queue("REQUIRED").stream()
+                .filter(candidate -> registrationId.equals(candidate.getRegistrationId()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(row.getEventId()).isEqualTo(eventId);
+        assertThat(row.getRegistrationStatus()).isEqualTo("CANCELLED");
+
+        UUID adminId = UUID.randomUUID();
+        RefundRequestResponse resolved = refundAdmin.resolve(row.getId(), adminId, "local bank ref");
+
+        assertThat(resolved.getStatus()).isEqualTo("RESOLVED");
+        assertThat(resolved.getResolvedBy()).isEqualTo(adminId);
+        assertThat(resolved.getResolutionNote()).isEqualTo("local bank ref");
+        assertThat(refundAdmin.queue("REQUIRED"))
+                .noneMatch(candidate -> row.getId().equals(candidate.getId()));
     }
 
     @Test

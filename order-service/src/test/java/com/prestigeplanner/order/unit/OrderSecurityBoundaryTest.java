@@ -45,4 +45,17 @@ class OrderSecurityBoundaryTest {
                                 .header("X-Service-Token", "wrong"))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void adminRefundQueueRequiresAnAdmin() throws Exception {
+        mvc.perform(get("/api/v1/admin/refunds")).andExpect(status().isUnauthorized());
+        mvc.perform(
+                        get("/api/v1/admin/refunds")
+                                .with(jwt().jwt(j -> j.claim("role", "ATTENDEE"))))
+                .andExpect(status().isForbidden());
+        mvc.perform(
+                        get("/api/v1/admin/refunds")
+                                .with(jwt().jwt(j -> j.claim("role", "ORGANIZER"))))
+                .andExpect(status().isForbidden());
+    }
 }

@@ -1,4 +1,4 @@
-{
+﻿{
   "info": {
     "name": "Prestige Planner API",
     "description": "Team collection for web, mobile, and backend development. Controllers and DTOs are the API source of truth.",
@@ -3610,30 +3610,6 @@
           "response": []
         },
         {
-          "name": "gatewayPaymentMockUi",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{gateway_service_url}}/api/v1/test/payment-mock-ui",
-              "host": [
-                "{{gateway_service_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "test",
-                "payment-mock-ui"
-              ]
-            },
-            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "response": []
-        },
-        {
           "name": "gatewayListNotifications",
           "request": {
             "method": "GET",
@@ -4388,6 +4364,90 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "adminRefundQueue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/admin/refunds?status=REQUIRED",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "refunds"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "REQUIRED"
+                }
+              ]
+            },
+            "description": "Lists refund work items. status accepts REQUIRED, RESOLVED or ALL; blank defaults to REQUIRED.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "adminResolveRefund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"note\":\"bank reference 123\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/admin/refunds/{{refundId}}/resolve",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "refunds",
+                "{{refundId}}",
+                "resolve"
+              ]
+            },
+            "description": "Closes a refund work item and records the resolving admin and optional note.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -4493,73 +4553,6 @@
                   "language": "json"
                 }
               }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "capturePayment",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{payment_service_url}}/api/v1/internal/payments/{{registrationId}}/capture",
-              "host": [
-                "{{payment_service_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "internal",
-                "payments",
-                "{{registrationId}}",
-                "capture"
-              ]
-            },
-            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
-            "auth": {
-              "type": "apikey",
-              "apikey": [
-                {
-                  "key": "key",
-                  "value": "X-Service-Token",
-                  "type": "string"
-                },
-                {
-                  "key": "value",
-                  "value": "{{service_token}}",
-                  "type": "string"
-                },
-                {
-                  "key": "in",
-                  "value": "header",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "paymentMockUi",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{payment_service_url}}/api/v1/test/payment-mock-ui",
-              "host": [
-                "{{payment_service_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "test",
-                "payment-mock-ui"
-              ]
-            },
-            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
-            "auth": {
-              "type": "noauth"
             }
           },
           "response": []

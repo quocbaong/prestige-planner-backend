@@ -55,6 +55,8 @@ public class SecurityConfig {
                                         .permitAll()
                                         .requestMatchers("/api/v1/internal/**")
                                         .permitAll()
+                                        .requestMatchers("/api/v1/admin/**")
+                                        .hasRole("ADMIN")
                                         .requestMatchers("/api/v1/organizer/**")
                                         .hasRole("ORGANIZER")
                                         .requestMatchers(

@@ -17,4 +17,24 @@ public class PaymentAuthorizationResponse {
     private String paymentUrl;
 
     private String message;
+
+    private String qrCode;
+
+    private String accountNumber;
+
+    private String accountName;
+
+    private String bin;
+
+    private Long amount;
+
+    private String description;
+
+    private Long orderCode;
+
+    private Long expiredAt;
+
+    public PaymentAuthorizationResponse(String paymentId, String status, String paymentUrl, String message) {
+        this(paymentId, status, paymentUrl, message, null, null, null, null, null, null, null, null);
+    }
 }

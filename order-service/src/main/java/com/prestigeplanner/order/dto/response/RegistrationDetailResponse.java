@@ -16,6 +16,8 @@ import java.util.UUID;
 @AllArgsConstructor
 public class RegistrationDetailResponse {
     private UUID id;
+    private String orderNumber;
+
 
     private UUID eventId;
 
@@ -90,6 +92,7 @@ public class RegistrationDetailResponse {
             String paymentUrl) {
         this(
                 id,
+                null,
                 eventId,
                 eventTitle,
                 eventStartDate,
@@ -112,5 +115,56 @@ public class RegistrationDetailResponse {
                 tickets,
                 paymentUrl,
                 null);
+    }
+
+    public RegistrationDetailResponse(
+            UUID id,
+            UUID eventId,
+            String eventTitle,
+            Instant eventStartDate,
+            Instant eventEndDate,
+            String eventVenue,
+            String eventCategory,
+            String eventBannerUrl,
+            UUID attendeeId,
+            String attendeeName,
+            String attendeeEmail,
+            String status,
+            BigDecimal totalAmount,
+            BigDecimal discountAmount,
+            BigDecimal finalAmount,
+            String couponCode,
+            String notes,
+            Instant confirmedAt,
+            Instant cancelledAt,
+            Instant createdAt,
+            List<OrderTicketItemResponse> tickets,
+            String paymentUrl,
+            String eventSlug) {
+        this(
+                id,
+                null,
+                eventId,
+                eventTitle,
+                eventStartDate,
+                eventEndDate,
+                eventVenue,
+                eventCategory,
+                eventBannerUrl,
+                attendeeId,
+                attendeeName,
+                attendeeEmail,
+                status,
+                totalAmount,
+                discountAmount,
+                finalAmount,
+                couponCode,
+                notes,
+                confirmedAt,
+                cancelledAt,
+                createdAt,
+                tickets,
+                paymentUrl,
+                eventSlug);
     }
 }
