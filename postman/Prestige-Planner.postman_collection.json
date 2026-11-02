@@ -1845,6 +1845,85 @@
           "response": []
         },
         {
+          "name": "Organizer bank account - read",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/users/me/bank-account",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "bank-account"
+              ]
+            },
+            "description": "Organizer token required. GET returns null fields when no bank account is saved. PUT replaces all three non-blank fields and returns the saved values. Returns 404 if the organizer profile does not exist."
+          },
+          "response": []
+        },
+        {
+          "name": "Organizer bank account - save",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/users/me/bank-account",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "bank-account"
+              ]
+            },
+            "description": "Organizer token required. GET returns null fields when no bank account is saved. PUT replaces all three non-blank fields and returns the saved values. Returns 404 if the organizer profile does not exist.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bankName\": \"Vietcombank\",\n  \"bankAccount\": \"0123456789\",\n  \"bankOwner\": \"NGUYEN VAN A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
           "name": "gatewayUpdateUserProfile",
           "request": {
             "method": "PUT",

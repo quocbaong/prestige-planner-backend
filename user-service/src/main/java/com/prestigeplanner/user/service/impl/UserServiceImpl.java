@@ -4,12 +4,14 @@ import com.prestigeplanner.user.dto.request.UpdateProfileRequest;
 import com.prestigeplanner.user.dto.response.UserResponse;
 import com.prestigeplanner.user.entity.UserProfile;
 import com.prestigeplanner.user.repository.UserProfileRepository;
+import com.prestigeplanner.user.repository.OrganizerProfileRepository;
 import com.prestigeplanner.user.service.*;
 
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
@@ -20,6 +22,26 @@ import com.prestigeplanner.user.dto.response.NotificationRecipientResponse;
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
     private final UserProfileRepository users;
+    private final OrganizerProfileRepository organizers;
+
+    @Override
+    @Transactional(readOnly = true)
+    public BankAccount findBankAccount(UUID userId) {
+        var profile = organizers.findByUserId(userId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Organizer profile not found"));
+        return new BankAccount(profile.getBankName(), profile.getBankAccount(), profile.getBankOwner());
+    }
+
+    @Override
+    @Transactional
+    public BankAccount updateBankAccount(UUID userId, BankAccount account) {
+        String bankName = account.bankName().trim();
+        String bankAccount = account.bankAccount().trim();
+        String bankOwner = account.bankOwner().trim();
+        if (organizers.updateBankAccount(userId, bankName, bankAccount, bankOwner) != 1)
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Organizer profile not found");
+        return new BankAccount(bankName, bankAccount, bankOwner);
+    }
 
     @Override
     public UserResponse find(UUID id) {

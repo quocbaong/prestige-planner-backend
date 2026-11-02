@@ -15,12 +15,16 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 import java.util.UUID;
-
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 @WebMvcTest(UserController.class)
 @Import(SecurityConfig.class)
 class UserControllerContractTest {
@@ -59,5 +63,66 @@ class UserControllerContractTest {
                 .andExpect(jsonPath("$[0].email").value("user@example.test"))
                 .andExpect(jsonPath("$[0].fullName").value("User Name"))
                 .andExpect(jsonPath("$[0].role").value("ATTENDEE"));
+    }
+
+    @Test
+    void bankAccountGetReturnsSavedAccountForOrganizer() throws Exception {
+        UUID organizerId = UUID.randomUUID();
+        when(users.findBankAccount(organizerId))
+                .thenReturn(new UserService.BankAccount("Vietcombank", "0071008899889", "PRESTIGE EVENTS JSC"));
+
+        var identity = jwt()
+                .jwt(t -> t.claim("userId", organizerId.toString()).claim("role", "ORGANIZER"))
+                .authorities(new SimpleGrantedAuthority("ROLE_ORGANIZER"));
+
+        mvc.perform(get("/api/v1/users/me/bank-account").with(identity))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bankName").value("Vietcombank"))
+                .andExpect(jsonPath("$.bankAccount").value("0071008899889"))
+                .andExpect(jsonPath("$.bankOwner").value("PRESTIGE EVENTS JSC"));
+    }
+
+    @Test
+    void bankAccountPutUpdatesAndReturnsAccountForOrganizer() throws Exception {
+        UUID organizerId = UUID.randomUUID();
+        var updated = new UserService.BankAccount("Techcombank", "19030012345678", "PRESTIGE EVENTS JSC");
+        when(users.updateBankAccount(eq(organizerId), any())).thenReturn(updated);
+
+        var identity = jwt()
+                .jwt(t -> t.claim("userId", organizerId.toString()).claim("role", "ORGANIZER"))
+                .authorities(new SimpleGrantedAuthority("ROLE_ORGANIZER"));
+
+        mvc.perform(put("/api/v1/users/me/bank-account")
+                        .with(identity)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bankName\":\"Techcombank\",\"bankAccount\":\"19030012345678\",\"bankOwner\":\"PRESTIGE EVENTS JSC\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bankName").value("Techcombank"))
+                .andExpect(jsonPath("$.bankAccount").value("19030012345678"))
+                .andExpect(jsonPath("$.bankOwner").value("PRESTIGE EVENTS JSC"));
+    }
+
+    @Test
+    void bankAccountRejectsNonOrganizerRole() throws Exception {
+        var identity = jwt()
+                .jwt(t -> t.claim("userId", UUID.randomUUID().toString()).claim("role", "ATTENDEE"))
+                .authorities(new SimpleGrantedAuthority("ROLE_ATTENDEE"));
+
+        mvc.perform(get("/api/v1/users/me/bank-account").with(identity))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void bankAccountPutRejectsBlankPayload() throws Exception {
+        UUID organizerId = UUID.randomUUID();
+        var identity = jwt()
+                .jwt(t -> t.claim("userId", organizerId.toString()).claim("role", "ORGANIZER"))
+                .authorities(new SimpleGrantedAuthority("ROLE_ORGANIZER"));
+
+        mvc.perform(put("/api/v1/users/me/bank-account")
+                        .with(identity)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bankName\":\"\",\"bankAccount\":\"\",\"bankOwner\":\"\"}"))
+                .andExpect(status().isBadRequest());
     }
 }
