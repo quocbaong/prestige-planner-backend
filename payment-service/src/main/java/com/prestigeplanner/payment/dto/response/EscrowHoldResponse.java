@@ -18,6 +18,11 @@ public class EscrowHoldResponse {
     private UUID registrationId;
     private UUID organizerId;
     private UUID eventId;
+    private String eventTitle;
+    private String eventStatus;
+    private Instant eventEndDate;
+    private boolean releaseEligible;
+    private String releaseBlockedReason;
     private BigDecimal amount;
     private BigDecimal feeAmount;
     private BigDecimal netAmount;

@@ -308,6 +308,8 @@ services:
     build: {context: ., dockerfile: payment-service/Dockerfile}
     environment:
       SPRING_PROFILES_ACTIVE: docker
+      EVENT_SERVICE_URL: http://event-service:8080
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-event-token}
       PAYMENT_DATABASE_URL: jdbc:postgresql://payment-postgres:5432/payment_db
       PAYMENT_DB_USERNAME: payment_owner
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-only}

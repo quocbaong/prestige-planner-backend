@@ -1,5 +1,7 @@
 package com.prestigeplanner.payment.service;
 
+import com.prestigeplanner.payment.client.EventDirectoryClient;
+import com.prestigeplanner.payment.client.EventDirectoryClient.EventSnapshot;
 import com.prestigeplanner.payment.entity.EscrowHold;
 import com.prestigeplanner.payment.entity.LedgerAccount;
 import com.prestigeplanner.payment.entity.PaymentAuthorization;
@@ -21,6 +23,8 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -55,17 +59,19 @@ public class EscrowService {
     private final PaymentSettingsRepository settings;
     private final PaymentTransactionRepository transactions;
     private final PaymentAuthorizationRepository authorizations;
+    private final EventDirectoryClient events;
 
     public EscrowService(EscrowHoldRepository holds, JournalService journal,
                          OrganizerFinanceBalanceRepository balances, PaymentSettingsRepository settings,
                          PaymentTransactionRepository transactions,
-                         PaymentAuthorizationRepository authorizations) {
+                         PaymentAuthorizationRepository authorizations, EventDirectoryClient events) {
         this.holds = holds;
         this.journal = journal;
         this.balances = balances;
         this.settings = settings;
         this.transactions = transactions;
         this.authorizations = authorizations;
+        this.events = events;
     }
 
     /** What a release did, so the admin screen can show the split instead of having to re-read the ledger. */
@@ -94,10 +100,31 @@ public class EscrowService {
         return transition(holdId, "RELEASED", actorId, reason);
     }
 
+    /** Releases the currently held registrations for one event as one database transaction. */
+    @Transactional
+    public List<EscrowRelease> releaseEvent(UUID eventId, UUID actorId, String reason) {
+        List<EscrowHold> eventHolds = holds.findByStatusOrderByHeldAtDesc("HELD").stream()
+                .filter(h -> authorizations.findByRegistrationId(h.getRegistrationId())
+                        .map(a -> eventId.equals(a.getEventId())).orElse(false))
+                .toList();
+        if (eventHolds.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No held escrow for this event");
+        return eventHolds.stream().map(h -> transition(h.getId(), "RELEASED", actorId, reason)).toList();
+    }
+
     public List<EscrowHoldResponse> listHolds(String status) {
         String filterStatus = status == null || status.isBlank() ? "HELD" : status.trim().toUpperCase(Locale.ROOT);
+        Map<UUID, EventSnapshot> eventCache = new HashMap<>();
         return holds.findByStatusOrderByHeldAtDesc(filterStatus).stream().map(h -> {
             PaymentAuthorization auth = authorizations.findByRegistrationId(h.getRegistrationId()).orElse(null);
+            EventSnapshot event = null;
+            if (auth != null && auth.getEventId() != null) {
+                if (!eventCache.containsKey(auth.getEventId())) {
+                    try { eventCache.put(auth.getEventId(), events.get(auth.getEventId())); }
+                    catch (ResponseStatusException ignored) { eventCache.put(auth.getEventId(), null); }
+                }
+                event = eventCache.get(auth.getEventId());
+            }
+            String eligibility = eligibility(h, event);
             BigDecimal fee = h.getFeeAmount() != null && h.getFeeAmount().signum() > 0 ? h.getFeeAmount() : fee(h.getAmount());
             BigDecimal net = h.getNetAmount() != null && h.getNetAmount().signum() > 0 ? h.getNetAmount() : h.getAmount().subtract(fee);
             return EscrowHoldResponse.builder()
@@ -105,6 +132,11 @@ public class EscrowService {
                     .registrationId(h.getRegistrationId())
                     .organizerId(h.getOrganizerId())
                     .eventId(auth == null ? null : auth.getEventId())
+                    .eventTitle(event == null ? null : event.title())
+                    .eventEndDate(event == null ? null : event.endDate())
+                    .eventStatus(event == null ? null : event.status())
+                    .releaseEligible("HELD".equals(h.getStatus()) && eligibility == null)
+                    .releaseBlockedReason(eligibility)
                     .amount(h.getAmount())
                     .feeAmount(fee)
                     .netAmount(net)
@@ -131,6 +163,12 @@ public class EscrowService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Escrow hold " + holdId + " cannot move from " + hold.getStatus() + " to " + to);
         }
+
+        PaymentAuthorization auth = authorizations.findByRegistrationId(hold.getRegistrationId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Cannot identify event for escrow hold"));
+        if (auth.getEventId() == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot identify event for escrow hold");
+        String blocked = eligibility(hold, events.get(auth.getEventId()));
+        if (blocked != null) throw new ResponseStatusException(HttpStatus.CONFLICT, blocked);
 
         BigDecimal amount = hold.getAmount();
         if (amount == null || amount.signum() <= 0) {
@@ -160,6 +198,16 @@ public class EscrowService {
         recordPlatformFee(hold, fee);
         holds.insertTransition(UUID.randomUUID(), holdId, hold.getStatus(), to, actorId, reason, entry);
         return new EscrowRelease(holdId, hold.getRegistrationId(), to, amount, fee, net);
+    }
+
+    private String eligibility(EscrowHold hold, EventSnapshot event) {
+        if (event == null || event.organizerId() == null || !event.organizerId().equals(hold.getOrganizerId()))
+            return "Không thể xác minh sự kiện và nhà tổ chức";
+        if (event.startDate() == null || event.endDate() == null || event.endDate().isBefore(event.startDate()))
+            return "Thời gian sự kiện không hợp lệ";
+        if (event.endDate().isAfter(Instant.now())) return "Sự kiện chưa kết thúc";
+        if (!"COMPLETED".equals(event.status())) return "Sự kiện chưa ở trạng thái hoàn thành";
+        return null;
     }
 
     private void recordPlatformFee(EscrowHold hold, BigDecimal fee) {

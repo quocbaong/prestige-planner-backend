@@ -114,6 +114,13 @@ public class PaymentFinanceController {
                 body == null ? null : body.get("reason"));
     }
 
+    @PostMapping("/admin/finance/escrow/events/{eventId}/release")
+    public List<EscrowService.EscrowRelease> releaseEventEscrow(@PathVariable UUID eventId, Authentication auth,
+                                                                 HttpServletRequest request,
+                                                                 @RequestBody(required = false) Map<String, String> body) {
+        return escrow.releaseEvent(eventId, PaymentIdentity.user(auth, request), body == null ? null : body.get("reason"));
+    }
+
     @GetMapping("/admin/finance/escrow/holds")
     public List<EscrowHoldResponse> listEscrowHolds(
             @RequestParam(required = false, defaultValue = "HELD") String status) {

@@ -91,6 +91,8 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      EVENT_SERVICE_URL: http://event-service:8080
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:?Set EVENT_COMPATIBILITY_TOKEN in .env}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env}
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:?Set PAYMENT_SERVICE_TOKEN in .env}
       # Mandatory here, not optional: PayOS is the only gateway and the prod profile runs

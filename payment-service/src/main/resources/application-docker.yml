@@ -16,3 +16,7 @@ spring:
           issuer-uri: ${AUTH_ISSUER:http://auth-service:8081}
 server:
   port: 8080
+
+prestigeplanner:
+  payment:
+    event-service-url: ${EVENT_SERVICE_URL:http://event-service:8080}
