@@ -9,6 +9,7 @@ import java.util.List;
 import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
 import com.prestigeplanner.payment.service.PaymentReportService;
+import com.prestigeplanner.payment.service.WithdrawalProofService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -40,6 +41,7 @@ class PaymentAuthorizationContractTest {
     @MockBean PaymentFinanceService finance;
     @MockBean PaymentReportService reports;
     @MockBean EscrowService escrow;
+    @MockBean WithdrawalProofService proofs;
     @MockBean JwtDecoder jwtDecoder;
 
     @Test

@@ -104,7 +104,7 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
     private static WithdrawalResponse response(Withdrawal w) {
         return WithdrawalResponse.builder().id(w.getId()).amount(w.getAmount()).bankName(w.getBankName())
                 .bankAccount(w.getBankAccount()).accountOwner(w.getAccountOwner()).status(w.getStatus())
-                .note(w.getNote()).transferReference(w.getTransferReference())
+                .note(w.getNote()).transferReference(w.getTransferReference()).hasProof(w.isHasProof())
                 .requestedAt(w.getRequestedAt()).processingStartedAt(w.getProcessingStartedAt())
                 .processedAt(w.getProcessedAt()).paidAt(w.getPaidAt())
                 .createdAt(w.getCreatedAt()).build();

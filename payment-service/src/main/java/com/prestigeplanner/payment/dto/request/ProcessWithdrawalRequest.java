@@ -21,7 +21,7 @@ public class ProcessWithdrawalRequest {
 
     /**
      * The bank's own reference for the transfer. Recorded on completion so a payout can be traced from
-     * this service back to a statement line; optional because some banks only issue one after settlement.
+     * this service back to a statement line; required when completing a withdrawal.
      */
     @Size(max = 200)
     private String transferReference;

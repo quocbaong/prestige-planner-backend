@@ -1,6 +1,10 @@
 spring:
   application:
     name: payment-service
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   datasource:
     url: ${PAYMENT_DATABASE_URL:jdbc:postgresql://localhost:55433/payment_db}
     username: ${PAYMENT_DB_USERNAME:payment_owner}

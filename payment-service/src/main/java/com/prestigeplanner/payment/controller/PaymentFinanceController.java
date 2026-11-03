@@ -12,6 +12,11 @@ import com.prestigeplanner.payment.dto.response.WithdrawalResponse;
 import com.prestigeplanner.payment.dto.response.EscrowHoldResponse;
 import java.util.List;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
+import com.prestigeplanner.payment.service.WithdrawalProofService;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
+import java.io.IOException;
 import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentReportService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,10 +45,12 @@ public class PaymentFinanceController {
     private final PaymentFinanceService service;
     private final PaymentReportService reports;
     private final EscrowService escrow;
-    public PaymentFinanceController(PaymentFinanceService service, PaymentReportService reports, EscrowService escrow) {
+    private final WithdrawalProofService proofs;
+    public PaymentFinanceController(PaymentFinanceService service, PaymentReportService reports, EscrowService escrow, WithdrawalProofService proofs) {
         this.service = service;
         this.reports = reports;
         this.escrow = escrow;
+        this.proofs = proofs;
     }
 
     @PostMapping("/internal/payments/authorize")
@@ -100,6 +107,37 @@ public class PaymentFinanceController {
                                                 @Valid @RequestBody ProcessWithdrawalRequest body) {
         return service.processWithdrawal(withdrawalId, PaymentIdentity.user(auth, request),
                 body.getStatus(), body.getAdminNote(), body.getTransferReference());
+    }
+
+    @PostMapping(value = "/admin/finance/withdrawals/{withdrawalId}/proof", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Void> uploadWithdrawalProof(@PathVariable UUID withdrawalId, Authentication auth,
+                                                       HttpServletRequest request, @RequestPart("file") MultipartFile file)
+            throws IOException {
+        proofs.upload(withdrawalId, PaymentIdentity.user(auth, request), file);
+        return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
+
+    @GetMapping("/admin/finance/withdrawals/{withdrawalId}/proof")
+    public ResponseEntity<byte[]> adminWithdrawalProof(@PathVariable UUID withdrawalId) {
+        return proofResponse(proofs.get(withdrawalId, null));
+    }
+
+    @GetMapping("/organizer/finance/withdrawals/{withdrawalId}/proof")
+    public ResponseEntity<byte[]> organizerWithdrawalProof(@PathVariable UUID withdrawalId, Authentication auth,
+                                                            HttpServletRequest request) {
+        return proofResponse(proofs.get(withdrawalId, PaymentIdentity.user(auth, request)));
+    }
+
+    private ResponseEntity<byte[]> proofResponse(WithdrawalProofService.Proof proof) {
+        String extension = switch (proof.contentType()) {
+            case "image/png" -> ".png";
+            case "image/jpeg" -> ".jpg";
+            default -> ".pdf";
+        };
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(proof.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=withdrawal-proof" + extension)
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .header("X-Content-Type-Options", "nosniff").body(proof.content());
     }
 
     /**
