@@ -36,6 +36,9 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
                 w.getBankName(), w.getBankAccount(), w.getAccountOwner(), w.getStatus()));
     }
 
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM withdrawal_proofs WHERE withdrawal_id = :id)", nativeQuery = true)
+    boolean hasProof(@Param("id") UUID id);
+
     @Modifying
     @Transactional
     @Query(value = """
@@ -58,6 +61,7 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
             SET status='COMPLETED',admin_note=:adminNote,note=:adminNote,processed_by=:processorId,
                 processed_at=now(),transfer_reference=:transferReference,paid_at=:paidAt,updated_at=now()
             WHERE id=:id AND status='PROCESSING'
+              AND EXISTS (SELECT 1 FROM withdrawal_proofs p WHERE p.withdrawal_id = :id)
             """, nativeQuery = true)
     int completeRow(@Param("id") UUID id, @Param("processorId") UUID processorId,
                     @Param("adminNote") String adminNote, @Param("transferReference") String transferReference,

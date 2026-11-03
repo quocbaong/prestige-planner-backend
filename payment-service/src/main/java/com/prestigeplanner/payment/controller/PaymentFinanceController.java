@@ -28,6 +28,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -115,6 +116,25 @@ public class PaymentFinanceController {
             throws IOException {
         proofs.upload(withdrawalId, PaymentIdentity.user(auth, request), file);
         return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
+
+    @PutMapping(value = "/admin/finance/withdrawals/{withdrawalId}/proof", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Void> replaceWithdrawalProof(@PathVariable UUID withdrawalId, Authentication auth,
+            HttpServletRequest request, @RequestPart("file") MultipartFile file,
+            @RequestParam("reason") String reason, @RequestParam("expectedVersion") int expectedVersion)
+            throws IOException {
+        proofs.replace(withdrawalId, PaymentIdentity.user(auth, request), file, reason, expectedVersion);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/admin/finance/withdrawals/{withdrawalId}/proof/versions")
+    public List<WithdrawalProofService.ProofVersion> withdrawalProofHistory(@PathVariable UUID withdrawalId) {
+        return proofs.history(withdrawalId);
+    }
+
+    @GetMapping("/admin/finance/withdrawals/{withdrawalId}/proof/versions/{version}")
+    public ResponseEntity<byte[]> withdrawalProofVersion(@PathVariable UUID withdrawalId, @PathVariable int version) {
+        return proofResponse(proofs.getVersion(withdrawalId, version));
     }
 
     @GetMapping("/admin/finance/withdrawals/{withdrawalId}/proof")
