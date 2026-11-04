@@ -39,6 +39,8 @@ public class Withdrawal {
     @Column(name = "processed_at") private Instant processedAt;
     @Column(name = "transfer_reference") private String transferReference;
     @Column(name = "paid_at") private Instant paidAt;
+    @org.hibernate.annotations.Formula("exists (select 1 from withdrawal_proofs p where p.withdrawal_id = id)")
+    private boolean hasProof;
     @Column(name = "created_at") private Instant createdAt;
     @Column(name = "updated_at") private Instant updatedAt;
 

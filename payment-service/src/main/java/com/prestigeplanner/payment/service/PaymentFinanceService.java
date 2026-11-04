@@ -641,10 +641,14 @@ public class PaymentFinanceService {
             throw new IllegalArgumentException("Withdrawal status must be PROCESSING, COMPLETED or REJECTED");
         }
         var withdrawal = withdrawals.findSnapshotById(withdrawalId)
-                .orElseThrow(() -> new IllegalArgumentException("Withdrawal not found: " + withdrawalId));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Withdrawal not found: " + withdrawalId));
         if (!Set.of("PENDING", "PROCESSING").contains(withdrawal.status())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Withdrawal was already processed: " + withdrawalId);
+        }
+        if ("COMPLETED".equals(status) && (transferReference == null || transferReference.isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Transfer reference is required to complete a withdrawal");
         }
         String note = adminNote == null ? "" : adminNote.trim();
         if ("PROCESSING".equals(status)) {
@@ -689,6 +693,10 @@ public class PaymentFinanceService {
                             Posting.credit(LedgerAccount.ORGANIZER_PAYABLE, withdrawal.organizerId(), withdrawal.amount())));
             balances.restoreAvailable(withdrawal.organizerId(), withdrawal.amount());
         } else {
+            if (!withdrawals.hasProof(withdrawalId)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Transfer proof is required to complete a withdrawal");
+            }
             // Completing from PENDING starts the transfer first, in this same transaction, so the row
             // still records who began it and when even if an admin skipped the intermediate call.
             if ("PENDING".equals(withdrawal.status())) {

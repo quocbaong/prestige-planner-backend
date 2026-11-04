@@ -73,7 +73,7 @@ class WithdrawalTransactionBoundaryTest {
             return "organizer@example.test";
         });
 
-        service.processWithdrawal(withdrawalId, processorId, "COMPLETED", "Transferred");
+        service.processWithdrawal(withdrawalId, processorId, "COMPLETED", "Transferred", "FT-2026-0001");
 
         verify(users).email(organizerId);
     }
@@ -92,7 +92,7 @@ class WithdrawalTransactionBoundaryTest {
             return 1;
         }).when(outbox).append(any(), any(), any(), any());
 
-        service.processWithdrawal(withdrawalId, processorId, "COMPLETED", "Transferred");
+        service.processWithdrawal(withdrawalId, processorId, "COMPLETED", "Transferred", "FT-2026-0001");
 
         verify(outbox).append(any(), any(), any(), any());
     }

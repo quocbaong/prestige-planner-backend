@@ -148,7 +148,7 @@ class WithdrawalProcessedOutboxTest {
                         "Bank", "123", "Owner", "COMPLETED")));
 
         assertThatThrownBy(() -> service.processWithdrawal(
-                withdrawalId, UUID.randomUUID(), "COMPLETED", "again"))
+                withdrawalId, UUID.randomUUID(), "COMPLETED", "again", "FT-2026-0001"))
                 .isInstanceOfSatisfying(ResponseStatusException.class, error -> {
                     assertThat(error.getStatusCode().value()).isEqualTo(409);
                     assertThat(error.getReason()).contains("already processed");

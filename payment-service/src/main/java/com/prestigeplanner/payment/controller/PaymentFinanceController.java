@@ -12,6 +12,11 @@ import com.prestigeplanner.payment.dto.response.WithdrawalResponse;
 import com.prestigeplanner.payment.dto.response.EscrowHoldResponse;
 import java.util.List;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
+import com.prestigeplanner.payment.service.WithdrawalProofService;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.multipart.MultipartFile;
+import java.io.IOException;
 import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentReportService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,6 +28,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -40,10 +46,12 @@ public class PaymentFinanceController {
     private final PaymentFinanceService service;
     private final PaymentReportService reports;
     private final EscrowService escrow;
-    public PaymentFinanceController(PaymentFinanceService service, PaymentReportService reports, EscrowService escrow) {
+    private final WithdrawalProofService proofs;
+    public PaymentFinanceController(PaymentFinanceService service, PaymentReportService reports, EscrowService escrow, WithdrawalProofService proofs) {
         this.service = service;
         this.reports = reports;
         this.escrow = escrow;
+        this.proofs = proofs;
     }
 
     @PostMapping("/internal/payments/authorize")
@@ -102,6 +110,56 @@ public class PaymentFinanceController {
                 body.getStatus(), body.getAdminNote(), body.getTransferReference());
     }
 
+    @PostMapping(value = "/admin/finance/withdrawals/{withdrawalId}/proof", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Void> uploadWithdrawalProof(@PathVariable UUID withdrawalId, Authentication auth,
+                                                       HttpServletRequest request, @RequestPart("file") MultipartFile file)
+            throws IOException {
+        proofs.upload(withdrawalId, PaymentIdentity.user(auth, request), file);
+        return ResponseEntity.status(HttpStatus.CREATED).build();
+    }
+
+    @PutMapping(value = "/admin/finance/withdrawals/{withdrawalId}/proof", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Void> replaceWithdrawalProof(@PathVariable UUID withdrawalId, Authentication auth,
+            HttpServletRequest request, @RequestPart("file") MultipartFile file,
+            @RequestParam("reason") String reason, @RequestParam("expectedVersion") int expectedVersion)
+            throws IOException {
+        proofs.replace(withdrawalId, PaymentIdentity.user(auth, request), file, reason, expectedVersion);
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/admin/finance/withdrawals/{withdrawalId}/proof/versions")
+    public List<WithdrawalProofService.ProofVersion> withdrawalProofHistory(@PathVariable UUID withdrawalId) {
+        return proofs.history(withdrawalId);
+    }
+
+    @GetMapping("/admin/finance/withdrawals/{withdrawalId}/proof/versions/{version}")
+    public ResponseEntity<byte[]> withdrawalProofVersion(@PathVariable UUID withdrawalId, @PathVariable int version) {
+        return proofResponse(proofs.getVersion(withdrawalId, version));
+    }
+
+    @GetMapping("/admin/finance/withdrawals/{withdrawalId}/proof")
+    public ResponseEntity<byte[]> adminWithdrawalProof(@PathVariable UUID withdrawalId) {
+        return proofResponse(proofs.get(withdrawalId, null));
+    }
+
+    @GetMapping("/organizer/finance/withdrawals/{withdrawalId}/proof")
+    public ResponseEntity<byte[]> organizerWithdrawalProof(@PathVariable UUID withdrawalId, Authentication auth,
+                                                            HttpServletRequest request) {
+        return proofResponse(proofs.get(withdrawalId, PaymentIdentity.user(auth, request)));
+    }
+
+    private ResponseEntity<byte[]> proofResponse(WithdrawalProofService.Proof proof) {
+        String extension = switch (proof.contentType()) {
+            case "image/png" -> ".png";
+            case "image/jpeg" -> ".jpg";
+            default -> ".pdf";
+        };
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(proof.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=withdrawal-proof" + extension)
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .header("X-Content-Type-Options", "nosniff").body(proof.content());
+    }
+
     /**
      * The one action that turns escrowed money into a withdrawable balance. The reason is part of the
      * request because the transition is only explainable later if it was recorded now.
@@ -114,10 +172,34 @@ public class PaymentFinanceController {
                 body == null ? null : body.get("reason"));
     }
 
+    @PostMapping("/admin/finance/escrow/events/{eventId}/release")
+    public List<EscrowService.EscrowRelease> releaseEventEscrow(@PathVariable UUID eventId, Authentication auth,
+                                                                 HttpServletRequest request,
+                                                                 @RequestBody(required = false) Map<String, String> body) {
+        return escrow.releaseEvent(eventId, PaymentIdentity.user(auth, request), body == null ? null : body.get("reason"));
+    }
+
     @GetMapping("/admin/finance/escrow/holds")
     public List<EscrowHoldResponse> listEscrowHolds(
             @RequestParam(required = false, defaultValue = "HELD") String status) {
         return escrow.listHolds(status);
+    }
+
+    @GetMapping("/admin/finance/escrow/events")
+    public EscrowService.PageResult<EscrowService.EventEscrowSummary> listEscrowEvents(
+            @RequestParam(defaultValue = "HELD") String status, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return escrow.listEvents(status, page, size);
+    }
+
+    @GetMapping("/admin/finance/escrow/events/{eventId}/holds")
+    public EscrowService.PageResult<EscrowHoldResponse> listEventEscrowHolds(
+            @PathVariable String eventId, @RequestParam(defaultValue = "HELD") String status,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        UUID id;
+        try { id = "unidentified".equals(eventId) ? null : UUID.fromString(eventId); }
+        catch (IllegalArgumentException ex) { throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid event id"); }
+        return escrow.listEventHolds(id, status, page, size);
     }
     @GetMapping("/admin/finance/export")
     public ResponseEntity<byte[]> adminFinanceExport() {

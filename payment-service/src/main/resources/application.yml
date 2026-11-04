@@ -1,6 +1,10 @@
 spring:
   application:
     name: payment-service
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   datasource:
     url: ${PAYMENT_DATABASE_URL:jdbc:postgresql://localhost:55433/payment_db}
     username: ${PAYMENT_DB_USERNAME:payment_owner}
@@ -60,6 +64,8 @@ prestigeplanner:
     service-token: ${PAYMENT_SERVICE_TOKEN:local-payment-token}
     notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
     outbox-publisher-delay-ms: ${PAYMENT_OUTBOX_PUBLISHER_DELAY_MS:1000}
+    event-service-url: ${EVENT_SERVICE_URL:http://localhost:8083}
+    event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-event-token}
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
     # The webhook is the only path that settles a payment, so a delivery that never arrives has to be
     # recoverable: this job asks the gateway itself about authorisations the webhook left PENDING. The grace

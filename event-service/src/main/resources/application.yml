@@ -65,5 +65,5 @@ prestigeplanner:
       enabled: ${EVENT_METRICS_CONSUMER_ENABLED:false}
     metrics-topic: ${EVENT_METRICS_TOPIC:prestige-planner.analytics.events.v1}
     lifecycle:
-      poll-delay-ms: ${EVENT_LIFECYCLE_POLL_DELAY_MS:60000}
+      poll-delay-ms: ${EVENT_LIFECYCLE_POLL_DELAY_MS:3600000}
       initial-delay-ms: ${EVENT_LIFECYCLE_INITIAL_DELAY_MS:10000}
