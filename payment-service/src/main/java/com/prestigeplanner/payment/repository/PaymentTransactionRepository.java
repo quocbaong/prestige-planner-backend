@@ -77,7 +77,7 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     @Query("select new com.prestigeplanner.payment.dto.response.TransactionResponse("
             + "t.id,t.eventId,t.eventTitle,t.userName,t.userEmail,t.amount,t.fee,t.type,t.status,t.paymentMethod,t.description,t.createdAt) "
-            + "from PaymentTransaction t where t.organizerId = :organizerId order by t.createdAt desc")
+            + "from PaymentTransaction t where t.organizerId = :organizerId and t.status = 'SUCCESS' order by t.createdAt desc")
     List<TransactionResponse> findByOrganizer(@Param("organizerId") UUID organizerId);
 
     @Query("select new com.prestigeplanner.payment.dto.response.TransactionResponse("
