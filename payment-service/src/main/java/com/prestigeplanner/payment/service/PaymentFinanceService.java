@@ -708,10 +708,12 @@ public class PaymentFinanceService {
             }
             String reference = transferReference == null || transferReference.isBlank()
                     ? null : transferReference.trim();
-            if (!withdrawals.complete(withdrawalId, processorId, note, reference, Instant.now())) {
+            Instant paidAt = Instant.now();
+            if (!withdrawals.complete(withdrawalId, processorId, note, reference, paidAt)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Withdrawal was concurrently processed: " + withdrawalId);
             }
+            transactions.insertWithdrawal(withdrawalId, withdrawal.organizerId(), withdrawal.amount(), reference, paidAt);
             journal.post("WITHDRAWAL_PAID", "WITHDRAWAL", withdrawalId, "withdrawal-paid:" + withdrawalId,
                     "Withdrawal settled; the cash has left the provider account",
                     List.of(
