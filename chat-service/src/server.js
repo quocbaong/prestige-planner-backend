@@ -3,6 +3,7 @@ const http = require('node:http');
 const app = require('./app');
 const { port } = require('./config/environment');
 const { log } = require('./observability/logger');
+const { closeDependencies } = require('./config/dependencies');
 
 const server = http.createServer(app);
 let shuttingDown = false;
@@ -23,12 +24,13 @@ function shutdown(signal) {
   shuttingDown = true;
   log('info', 'service.shutdown.started', { signal });
 
-  server.close(error => {
+  server.close(async error => {
     if (error) {
       log('error', 'service.shutdown.failed', { error: error.message });
       process.exitCode = 1;
       return;
     }
+    await closeDependencies();
     log('info', 'service.shutdown.completed');
   });
 }

@@ -94,6 +94,7 @@ public class JwtVerificationGlobalFilter implements GlobalFilter, Ordered {
 
     static boolean requiresAuthentication(String path) {
         return path.startsWith("/api/v1/admin/")
+                || path.equals("/api/v1/chat") || path.startsWith("/api/v1/chat/")
                 || path.startsWith("/api/v1/organizer/") || path.startsWith("/api/v1/attendee/")
                 || path.equals("/api/v1/tickets/check-in")
                 || path.matches("/api/v1/events/[^/]+/registrations(?:/.*)?");

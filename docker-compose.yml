@@ -26,13 +26,14 @@ x-spring-service: &spring-service
 services:
   core-postgres:
     <<: *default-logging
-    profiles: [core, commerce, observability, all]
+    profiles: [core, commerce, communication, observability, all]
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: core_owner
       POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:-local-core-only}
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:-local-order-only}
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:-local-chat-only}
       TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:-local-ticket-only}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local-auth-only}
       USER_DB_PASSWORD: ${USER_DB_PASSWORD:-local-user-only}
@@ -160,7 +161,7 @@ services:
       CHAT_SERVICE_URL: http://chat-service:8080
       AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai-service:8080}
       ROUTE_MARKETPLACE_SERVICE_ENABLED: ${ROUTE_MARKETPLACE_SERVICE_ENABLED:-true}
-      ROUTE_CHAT_SERVICE_ENABLED: ${ROUTE_CHAT_SERVICE_ENABLED:-false}
+      ROUTE_CHAT_SERVICE_ENABLED: ${ROUTE_CHAT_SERVICE_ENABLED:-true}
       ROUTE_AI_SERVICE_ENABLED: ${ROUTE_AI_SERVICE_ENABLED:-false}
     depends_on:
       auth-service: {condition: service_healthy}
@@ -411,6 +412,18 @@ services:
       NODE_ENV: production
       PORT: "8080"
       LOG_LEVEL: ${CHAT_LOG_LEVEL:-info}
+      CHAT_DB_HOST: core-postgres
+      CHAT_DB_PORT: "5432"
+      CHAT_DB_NAME: chat_db
+      CHAT_DB_USER: chat_owner
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:-local-chat-only}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-local-redis-only}
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+    depends_on:
+      core-postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
     networks: [prestige-net]
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:8080/actuator/health/readiness', response => process.exit(response.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
