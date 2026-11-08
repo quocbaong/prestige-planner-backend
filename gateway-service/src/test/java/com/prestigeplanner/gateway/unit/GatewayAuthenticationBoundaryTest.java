@@ -36,12 +36,24 @@ class GatewayAuthenticationBoundaryTest {
 
     @Test void chatEndpointsRequireAuthentication() {
         JwtVerificationGlobalFilter filter = new JwtVerificationGlobalFilter(new GatewayRouteProperties());
-        for (String path : new String[]{"/api/v1/chat", "/api/v1/chat/health", "/api/v1/chat/ready"}) {
+        for (String path : new String[]{"/api/v1/chat", "/api/v1/chat/health", "/api/v1/chat/ready",
+                "/api/v1/chat/socket-other"}) {
             MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path).build());
             AtomicBoolean forwarded = new AtomicBoolean();
             filter.filter(exchange, next -> { forwarded.set(true); return Mono.empty(); }).block();
             assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
             assertThat(forwarded).isFalse();
+        }
+    }
+
+    @Test void chatWebsocketPathsWithoutBearerAreForwardedToChatForAuthentication() {
+        JwtVerificationGlobalFilter filter = new JwtVerificationGlobalFilter(new GatewayRouteProperties());
+        for (String path : new String[]{"/api/v1/chat/socket", "/api/v1/chat/socket/", "/api/v1/chat/socket/handshake"}) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path).build());
+            AtomicBoolean forwarded = new AtomicBoolean();
+            filter.filter(exchange, next -> { forwarded.set(true); return Mono.empty(); }).block();
+            assertThat(forwarded).as(path).isTrue();
+            assertThat(exchange.getResponse().getStatusCode()).as(path).isNull();
         }
     }
 
