@@ -34,6 +34,7 @@ SELECT 'CREATE DATABASE event_db OWNER event_owner' WHERE NOT EXISTS (SELECT 1 F
 SELECT 'CREATE DATABASE ticket_db OWNER ticket_owner' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'ticket_db') \gexec
 SELECT 'CREATE DATABASE order_db OWNER order_owner' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'order_db') \gexec
 SELECT 'CREATE DATABASE chat_db OWNER chat_owner' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'chat_db') \gexec
+SELECT 'CREATE DATABASE marketplace_db OWNER core_owner' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'marketplace_db') \gexec
 SELECT 'CREATE DATABASE notification_db OWNER notification_owner' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'notification_db') \gexec
 SQL
 
@@ -44,6 +45,7 @@ for database_owner in \
   ticket_db:ticket_owner \
   order_db:order_owner \
   chat_db:chat_owner \
+  marketplace_db:core_owner \
   notification_db:notification_owner
 do
   database="${database_owner%%:*}"

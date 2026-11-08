@@ -111,6 +111,7 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:?Set CHAT_MARKETPLACE_INTERNAL_TOKEN in .env}
 
   notification-service:
     restart: unless-stopped
@@ -124,6 +125,7 @@ services:
     environment:
       NODE_ENV: production
       CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:?Set CHAT_DB_PASSWORD in .env}
+      CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:?Set CHAT_MARKETPLACE_INTERNAL_TOKEN in .env}
 
   ai-service:
     restart: unless-stopped

@@ -357,6 +357,9 @@ services:
       MARKETPLACE_DATABASE_URL: jdbc:postgresql://core-postgres:5432/marketplace_db
       MARKETPLACE_DB_USER: core_owner
       MARKETPLACE_DB_PASSWORD: ${CORE_DB_PASSWORD:-123456789}
+      AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_ISSUER: http://auth-service:8081
+      CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:-}
     depends_on:
       core-postgres: {condition: service_healthy}
     healthcheck:
@@ -421,6 +424,8 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-local-redis-only}
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
+      MARKETPLACE_INTERNAL_URL: http://marketplace-service:8080
+      CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:-}
     depends_on:
       core-postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
