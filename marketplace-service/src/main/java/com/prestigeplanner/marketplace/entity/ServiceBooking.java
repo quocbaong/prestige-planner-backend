@@ -66,6 +66,12 @@ public class ServiceBooking {
     @Column(name = "deposit_amount")
     private Long depositAmount;
 
+    @Column(name = "deposit_verified_at")
+    private LocalDateTime depositVerifiedAt;
+
+    @Column(name = "deposit_verified_by", length = 64)
+    private String depositVerifiedBy;
+
     /**
      * REQUESTED, ACCEPTED, CONFIRMED, CANCELLED
      */

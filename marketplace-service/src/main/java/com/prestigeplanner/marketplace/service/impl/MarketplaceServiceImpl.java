@@ -81,9 +81,9 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         long count = serviceRepository.count();
         String newId = String.format("SRV-%03d", count + 1);
 
-        String effectiveVendorId = request.getVendorId() != null ? request.getVendorId() : (vendorId != null ? vendorId : "VND-001");
-        String effectiveVendorName = request.getVendorName() != null ? request.getVendorName() : (vendorName != null ? vendorName : "Đối tác Vendor");
-        String effectiveVendorEmail = request.getVendorEmail() != null ? request.getVendorEmail() : (vendorEmail != null ? vendorEmail : "vendor@prestigeplanner.com");
+        String effectiveVendorId = vendorId;
+        String effectiveVendorName = vendorName;
+        String effectiveVendorEmail = vendorEmail;
         String effectiveVendorPhone = request.getVendorPhone() != null ? request.getVendorPhone() : (vendorPhone != null ? vendorPhone : "0901 234 567");
 
         ServicePackage entity = ServicePackage.builder()
@@ -241,12 +241,16 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         long count = bookingRepository.count();
         String bookingId = String.format("BKG-2026-%03d", count + 1);
 
-        ServicePackage service = serviceRepository.findById(request.getServiceId()).orElse(null);
+        ServicePackage service = serviceRepository.findById(request.getServiceId())
+                .orElseThrow(() -> new IllegalArgumentException("Service not found"));
+        if (!"ACTIVE".equals(service.getStatus()) || service.getVendorId() == null || service.getVendorId().isBlank()) {
+            throw new IllegalArgumentException("Service is not available for booking");
+        }
         String serviceName = request.getServiceName() != null ? request.getServiceName() : (service != null ? service.getName() : "Dịch vụ sự kiện");
-        String vendorId = request.getVendorId() != null ? request.getVendorId() : (service != null ? service.getVendorId() : "VND-001");
-        String vendorName = request.getVendorName() != null ? request.getVendorName() : (service != null ? service.getVendorName() : "Đối tác Vendor");
-        String vendorPhone = request.getVendorPhone() != null ? request.getVendorPhone() : (service != null ? service.getVendorPhone() : "");
-        String vendorEmail = request.getVendorEmail() != null ? request.getVendorEmail() : (service != null ? service.getVendorEmail() : "");
+        String vendorId = service.getVendorId();
+        String vendorName = service.getVendorName();
+        String vendorPhone = service.getVendorPhone();
+        String vendorEmail = service.getVendorEmail();
 
         long price = request.getQuotedPrice() != null ? request.getQuotedPrice() : (service != null ? service.getPrice() : 0L);
         long deposit = request.getDepositAmount() != null ? request.getDepositAmount() : (service != null ? Math.round(price * (service.getDepositRate() / 100.0)) : 0L);
@@ -259,8 +263,8 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .vendorName(vendorName)
                 .vendorPhone(vendorPhone)
                 .vendorEmail(vendorEmail)
-                .organizerId(request.getOrganizerId() != null ? request.getOrganizerId() : (organizerId != null ? organizerId : "ORG-001"))
-                .organizerName(request.getOrganizerName() != null ? request.getOrganizerName() : (organizerName != null ? organizerName : "Nhà tổ chức sự kiện"))
+                .organizerId(organizerId)
+                .organizerName(organizerName)
                 .organizerPhone(request.getOrganizerPhone() != null ? request.getOrganizerPhone() : organizerPhone)
                 .organizerEmail(request.getOrganizerEmail() != null ? request.getOrganizerEmail() : organizerEmail)
                 .eventId(request.getEventId() != null ? request.getEventId() : "EVT-001")
@@ -300,16 +304,6 @@ public class MarketplaceServiceImpl implements MarketplaceService {
             return bookingRepository.findByStatusOrderByCreatedAtDesc(status);
         }
         return bookingRepository.findAllByOrderByCreatedAtDesc();
-    }
-
-    @Override
-    @Transactional
-    public ServiceBooking updateBookingStatus(String bookingId, String status) {
-        ServiceBooking booking = bookingRepository.findById(bookingId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn thuê: " + bookingId));
-        booking.setStatus(status);
-        log.info("Updated booking status: bookingId={}, status={}", bookingId, status);
-        return bookingRepository.save(booking);
     }
 
     private String resolveCategoryName(String categoryId) {

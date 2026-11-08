@@ -37,5 +37,4 @@ public interface MarketplaceService {
 
     List<ServiceBooking> getBookings(String organizerId, String vendorId, String eventId, String status);
 
-    ServiceBooking updateBookingStatus(String bookingId, String status);
 }
