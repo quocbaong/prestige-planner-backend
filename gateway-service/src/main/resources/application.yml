@@ -48,6 +48,11 @@ prestigeplanner:
         target: ${MARKETPLACE_SERVICE_URL:http://localhost:8087}
         enabled: ${ROUTE_MARKETPLACE_SERVICE_ENABLED:false}
         order: 20
+      - id: chat-service-websocket
+        path: /api/v1/chat/socket/**
+        target: ${CHAT_WEBSOCKET_URL:ws://localhost:8089}
+        enabled: ${ROUTE_CHAT_SERVICE_ENABLED:false}
+        order: 10
       - id: chat-service-skeleton
         path: /api/v1/chat/**
         target: ${CHAT_SERVICE_URL:http://localhost:8089}
