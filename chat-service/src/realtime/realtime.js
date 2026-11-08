@@ -13,6 +13,7 @@ let sub;
 let presence;
 let timer;
 const sockets = new Map();
+const pendingPresence = new Set();
 const instanceId = randomUUID();
 const ttl = 60000;
 const maxTimerDelay = 2147483647;
@@ -48,9 +49,16 @@ async function emitPresence(userId, online, lastSeenAt) {
   const result = await database.query(`SELECT DISTINCT other.user_id FROM conversation_participants mine
     JOIN conversation_participants other ON other.conversation_id=mine.conversation_id
     WHERE mine.user_id=$1 AND mine.left_at IS NULL AND other.left_at IS NULL AND other.user_id<>$1`, [userId]);
+  const count = await presence.zcount(`chat:presence:${userId}`, Date.now() + 1, '+inf');
+  if ((count > 0) !== online) return;
   for (const row of result.rows) io.to(`user:${row.user_id}`).emit('user:presence', { userId, online, lastSeenAt });
 }
 function report(error) { log('error', 'realtime.error', { error: error.message }); }
+function trackPresence(operation) {
+  const task = operation.catch(report);
+  pendingPresence.add(task);
+  task.finally(() => pendingPresence.delete(task));
+}
 function ensureTokenValid(socket) {
   if (!socket.connected) return false;
   if (Date.now() < socket.data.exp * 1000) return true;
@@ -99,14 +107,21 @@ async function sendPresenceSnapshot(socket) {
     JOIN conversation_participants other ON other.conversation_id=mine.conversation_id
     WHERE mine.user_id=$1 AND mine.left_at IS NULL AND other.left_at IS NULL AND other.user_id<>$1`, [socket.data.userId]);
   for (const row of result.rows) {
+    if (!ensureTokenValid(socket)) return;
     const now = Date.now();
     const [count, lastSeen] = await Promise.all([
       presence.zcount(`chat:presence:${row.user_id}`, now + 1, '+inf'),
       presence.get(`chat:last-seen:${row.user_id}`)
     ]);
+    if (!ensureTokenValid(socket)) return;
     socket.emit('user:presence', { userId: row.user_id, online: count > 0,
       lastSeenAt: count > 0 || !lastSeen ? null : new Date(Number(lastSeen)).toISOString() });
   }
+}
+function refreshPresenceSnapshot(socket) {
+  if (socket.data.presenceSnapshotPending || !ensureTokenValid(socket)) return;
+  socket.data.presenceSnapshotPending = true;
+  trackPresence(sendPresenceSnapshot(socket).finally(() => { socket.data.presenceSnapshotPending = false; }));
 }
 async function startRealtime(server) {
   pub = new Redis(redisConfig); sub = new Redis(redisConfig); presence = new Redis(redisConfig);
@@ -136,14 +151,16 @@ async function startRealtime(server) {
     socket.on('disconnect', () => {
       clearTimeout(socket.data.expiryTimer);
       sockets.delete(socket.id);
-      disconnectPresence(socket).catch(report);
+      trackPresence(disconnectPresence(socket));
     });
     if (!ensureTokenValid(socket)) return;
     scheduleTokenExpiry(socket);
     socket.join(`user:${userId}`);
-    heartbeat(socket).then(previous => previous === 0 && emitPresence(userId, true, null)).catch(report);
-    sendPresenceSnapshot(socket).catch(report);
-    socket.on('presence:ping', () => { if (ensureTokenValid(socket)) heartbeat(socket).catch(report); });
+    trackPresence(heartbeat(socket).then(previous => {
+      if (previous === 0) return emitPresence(userId, true, null);
+    }));
+    refreshPresenceSnapshot(socket);
+    socket.on('presence:ping', () => { if (ensureTokenValid(socket)) trackPresence(heartbeat(socket)); });
     for (const [event, isTyping] of [['typing:start', true], ['typing:stop', false]]) {
       socket.on(event, async data => {
         try {
@@ -158,12 +175,20 @@ async function startRealtime(server) {
       });
     }
   });
-  timer = setInterval(() => { for (const socket of sockets.values()) if (ensureTokenValid(socket)) heartbeat(socket).catch(report); sweepPresence().catch(report); }, ttl / 3);
+  timer = setInterval(() => {
+    for (const socket of sockets.values()) {
+      if (!ensureTokenValid(socket)) continue;
+      trackPresence(heartbeat(socket));
+      refreshPresenceSnapshot(socket);
+    }
+    trackPresence(sweepPresence());
+  }, ttl / 3);
   timer.unref();
 }
 async function stopRealtime() {
   clearInterval(timer);
   if (io) await new Promise(resolve => io.close(resolve));
+  while (pendingPresence.size) await Promise.all([...pendingPresence]);
   for (const client of [pub, sub, presence]) if (client) client.disconnect();
   io = null;
 }
