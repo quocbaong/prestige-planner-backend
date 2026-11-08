@@ -21,7 +21,9 @@ async function readiness() {
     database: { status: checks[0].status === 'fulfilled' ? 'UP' : 'DOWN' },
     redis: { status: checks[1].status === 'fulfilled' ? 'UP' : 'DOWN' }
   };
-  return { status: checks.every(check => check.status === 'fulfilled') ? 'UP' : 'DOWN', components };
+  const events = require('../integration/orderEvents');
+  if (events.orderEventsEnabled()) components.orderEvents = { status: events.orderEventsReady() ? 'UP' : 'DOWN' };
+  return { status: Object.values(components).every(check => check.status === 'UP') ? 'UP' : 'DOWN', components };
 }
 
 async function closeDependencies() {

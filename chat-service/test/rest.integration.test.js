@@ -30,10 +30,22 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
     const publicJwk = { ...await exportJWK(publicKey), kid: 'integration-key', alg: 'RS256', use: 'sig' };
     let marketplaceAvailable = true;
     let bookingUnlocked = false;
+    let orderAvailable = true;
+    let confirmedTicket = false;
+    let publishedEvent = true;
+    const attendeeId = randomUUID();
+    const organizerId = randomUUID();
+    const eventIds = Array.from({ length: 7 }, () => randomUUID());
     dependencyServer = http.createServer((req, res) => {
       const url = new URL(req.url, 'http://127.0.0.1');
       res.setHeader('Content-Type', 'application/json');
       if (url.pathname === '/jwks') return res.end(JSON.stringify({ keys: [publicJwk] }));
+      const eventMatch = url.pathname.match(/^\/api\/v1\/internal\/events\/([^/]+)\/ownership$/);
+      if (eventMatch) return res.end(JSON.stringify({ eventId: eventMatch[1], organizerId, title: 'Event', status: publishedEvent ? 'PUBLISHED' : 'DRAFT', isApproved: true }));
+      if (url.pathname.startsWith('/api/v1/internal/orders/events/')) {
+        if (!orderAvailable) { res.statusCode = 503; return res.end('{}'); }
+        return res.end(JSON.stringify({ hasConfirmedTicket: confirmedTicket, registrationCode: confirmedTicket ? 'ORDER-1' : null }));
+      }
       if (url.pathname !== '/api/v1/internal/marketplace/context-verify') { res.statusCode = 404; return res.end('{}'); }
       if (!marketplaceAvailable) { res.statusCode = 503; return res.end('{}'); }
       if (req.headers['x-service-token'] !== 'integration-secret') { res.statusCode = 401; return res.end('{}'); }
@@ -50,6 +62,10 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
     process.env.AUTH_ISSUER = 'integration-issuer';
     process.env.MARKETPLACE_INTERNAL_URL = dependencyUrl;
     process.env.CHAT_MARKETPLACE_INTERNAL_TOKEN = 'integration-secret';
+    process.env.EVENT_SERVICE_URL = dependencyUrl;
+    process.env.ORDER_SERVICE_URL = dependencyUrl;
+    process.env.EVENT_COMPATIBILITY_TOKEN = 'integration-secret';
+    process.env.TICKET_COMPATIBILITY_TOKEN = 'integration-secret';
     process.env.CHAT_DB_HOST = dbConfig.host;
     process.env.CHAT_DB_PORT = String(dbConfig.port);
     process.env.PGOPTIONS = `-c search_path=${schema}`;
@@ -155,6 +171,108 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
     assert.equal(result.status, 201);
     assert.equal(result.body.warningCode, 'CONTACT_INFO_MASKED');
     assert.equal((await api('/conversations', organizer, 'POST', { contextType: 'SERVICE', contextId: 'another' })).status, 503);
+    const attendee = await token(attendeeId, 'ATTENDEE');
+    const eventOrganizer = await token(organizerId, 'ORGANIZER');
+    const eventPayload = { contextType: 'EVENT', contextId: eventIds[0], topic: 'TICKET_INFO' };
+    publishedEvent = false;
+    assert.equal((await api('/conversations', attendee, 'POST', eventPayload)).status, 403);
+    publishedEvent = true;
+    orderAvailable = false;
+    assert.equal((await api('/conversations', attendee, 'POST', eventPayload)).status, 503);
+    orderAvailable = true;
+    const eventConversation = await api('/conversations', attendee, 'POST', eventPayload);
+    assert.equal(eventConversation.status, 201);
+    const eventConversationId = eventConversation.body.id;
+    const repeated = await Promise.all([api('/conversations', attendee, 'POST', eventPayload), api('/conversations', attendee, 'POST', eventPayload)]);
+    assert.deepEqual(repeated.map(result => result.body.id), [eventConversationId, eventConversationId]);
+    assert.equal((await api('/conversations', eventOrganizer, 'POST', eventPayload)).status, 403);
+    const sendEvent = (auth, clientMessageId, body = 'hello') => api(`/conversations/${eventConversationId}/messages`, auth, 'POST',
+      { clientMessageId, kind: 'TEXT', body });
+    assert.equal((await sendEvent(eventOrganizer, 'organizer-before')).status, 403);
+    for (let i = 1; i <= 3; i++) assert.equal((await sendEvent(attendee, `attendee-${i}`)).status, 201);
+    assert.equal((await sendEvent(attendee, 'attendee-4')).status, 429);
+    assert.equal((await sendEvent(eventOrganizer, 'organizer-reply')).status, 201);
+    assert.equal((await sendEvent(attendee, 'attendee-4', '0901234567')).body.warningCode, 'CONTACT_INFO_MASKED');
+    assert.equal((await api('/conversations?filter=open', eventOrganizer)).body.conversations.length, 1);
+    assert.equal((await api('/conversations?filter=pre_sale', eventOrganizer)).body.conversations.length, 1);
+    assert.equal((await api(`/conversations/${eventConversationId}/handling-status`, eventOrganizer, 'PATCH', { handlingStatus: 'RESOLVED' })).status, 200);
+    assert.equal((await api(`/conversations/${eventConversationId}/handling-status`, attendee, 'PATCH', { handlingStatus: 'OPEN' })).status, 403);
+    await admin.query(`UPDATE "${schema}".conversations SET stage='CLOSED',previous_stage='INQUIRY',closed_at=NOW() WHERE id=$1`, [eventConversationId]);
+    assert.equal((await api('/conversations', attendee, 'POST', eventPayload)).status, 200);
+    assert.equal((await sendEvent(eventOrganizer, 'organizer-after-reopen')).status, 403);
+    assert.equal((await sendEvent(attendee, 'attendee-after-reopen')).status, 201);
+    assert.equal((await sendEvent(eventOrganizer, 'organizer-after-reopen')).status, 201);
+    await admin.query(`UPDATE "${schema}".conversations SET stage='CLOSED',previous_stage='INQUIRY',closed_at=NOW() WHERE id=$1`, [eventConversationId]);
+    assert.equal((await sendEvent(eventOrganizer, 'organizer-closed')).status, 409);
+    assert.equal((await sendEvent(attendee, 'attendee-reopens-by-message')).status, 201);
+    assert.equal((await sendEvent(eventOrganizer, 'organizer-followup')).status, 201);
+    for (const contextId of eventIds.slice(1, 5)) {
+      assert.equal((await api('/conversations', attendee, 'POST', { ...eventPayload, contextId })).status, 201);
+    }
+    assert.equal((await api('/conversations', attendee, 'POST', { ...eventPayload, contextId: eventIds[5] })).status, 429);
+    await admin.query(`UPDATE "${schema}".conversations SET created_at =
+      (((NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+      WHERE id=$1`, [eventConversationId]);
+    assert.equal((await api('/conversations', attendee, 'POST', { ...eventPayload, contextId: eventIds[5] })).status, 201);
+    confirmedTicket = true;
+    const purchasedConversation = await api('/conversations', attendee, 'POST', { ...eventPayload, contextId: eventIds[6] });
+    assert.equal(purchasedConversation.status, 201);
+    const purchasedDetails = await api(`/conversations/${purchasedConversation.body.id}`, attendee);
+    assert.equal(purchasedDetails.body.participants.find(p => p.user_id === attendeeId).registration_code, 'ORDER-1');
+    const purchasedMessage = await api(`/conversations/${purchasedConversation.body.id}/messages`, attendee, 'POST',
+      { clientMessageId: 'holder-contact', kind: 'TEXT', body: '0901234567' });
+    assert.equal(purchasedMessage.body.warningCode, 'CONTACT_INFO_MASKED');
+    const { processOrderEvent, startOrderEvents, stopOrderEvents, orderEventsReady } = require('../src/integration/orderEvents');
+    const purchase = { eventId: randomUUID(), eventType: 'registration.confirmed', payload: { event: { id: eventIds[0] }, attendee: { id: attendeeId } } };
+    orderAvailable = false;
+    await assert.rejects(processOrderEvent(purchase), error => error.code === 'ORDER_UNAVAILABLE');
+    rows = await admin.query(`SELECT id FROM "${schema}".inbox_events WHERE event_id=$1`, [purchase.eventId]);
+    assert.equal(rows.rowCount, 0, 'failed processing must not commit inbox event');
+    orderAvailable = true;
+    if (process.env.CHAT_TEST_KAFKA_BROKERS) {
+      const { Kafka } = require('kafkajs');
+      const brokers = process.env.CHAT_TEST_KAFKA_BROKERS.split(',');
+      const kafka = new Kafka({ clientId: 'chat-phase4a-integration-test', brokers });
+      const adminKafka = kafka.admin();
+      const producer = kafka.producer();
+      const suffix = randomUUID();
+      const topic = `chat-phase4a-test-${suffix}`;
+      const group = `chat-phase4a-test-${suffix}`;
+      process.env.KAFKA_BROKERS = brokers.join(',');
+      process.env.ORDER_EVENTS_TOPIC = topic;
+      process.env.CHAT_ORDER_EVENTS_GROUP = group;
+      await adminKafka.connect();
+      try {
+        await adminKafka.createTopics({ topics: [{ topic, numPartitions: 1, replicationFactor: 1 }], waitForLeaders: true });
+        await producer.connect();
+        await startOrderEvents();
+        const deadline = Date.now() + 15000;
+        while (!orderEventsReady() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+        assert.ok(orderEventsReady(), 'Kafka consumer did not join its group');
+        await producer.send({ topic, messages: [{ value: JSON.stringify(purchase) }] });
+        let processed = false;
+        while (!processed && Date.now() < deadline) {
+          const inbox = await admin.query(`SELECT 1 FROM "${schema}".inbox_events WHERE event_id=$1`, [purchase.eventId]);
+          processed = inbox.rowCount > 0;
+          if (!processed) await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        assert.ok(processed, 'Kafka event was not processed');
+      } finally {
+        await stopOrderEvents();
+        await producer.disconnect();
+        await adminKafka.deleteGroups([group]).catch(() => {});
+        await adminKafka.deleteTopics({ topics: [topic] });
+        await adminKafka.disconnect();
+      }
+    } else {
+      await processOrderEvent(purchase);
+    }
+    await processOrderEvent(purchase);
+    rows = await admin.query(`SELECT participant_badge FROM "${schema}".conversation_participants WHERE conversation_id=$1 AND user_id=$2`, [eventConversationId, attendeeId]);
+    assert.equal(rows.rows[0].participant_badge, 'TICKET_HOLDER');
+    rows = await admin.query(`SELECT id FROM "${schema}".messages WHERE conversation_id=$1 AND kind='SYSTEM'`, [eventConversationId]);
+    assert.equal(rows.rowCount, 1);
+    assert.equal((await api('/conversations?filter=ticket_holder', eventOrganizer)).body.conversations.length, 2);
   } finally {
     if (appServer) await new Promise(resolve => appServer.close(resolve));
     if (dependencyServer) await new Promise(resolve => dependencyServer.close(resolve));

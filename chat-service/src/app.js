@@ -35,7 +35,7 @@ app.use((req, res) => {
 });
 
 app.use((error, req, res, _next) => {
-  const status = error.status === 503 && error.code === 'MARKETPLACE_UNAVAILABLE' ? 503 :
+  const status = error.status === 503 && ['MARKETPLACE_UNAVAILABLE', 'EVENT_UNAVAILABLE', 'ORDER_UNAVAILABLE'].includes(error.code) ? 503 :
     Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500;
   const code = error.code && status !== 500 ? error.code : status === 400 ? 'INVALID_REQUEST' : status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INTERNAL_ERROR';
   const message = status === 400 && !error.code ? 'Invalid request body' : status === 413 ? 'Request body is too large' : status === 500 ? 'Internal server error' : error.message;

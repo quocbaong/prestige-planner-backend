@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -19,6 +20,9 @@ public interface RegistrationRepository
     List<Registration> findByAttendeeIdOrderByCreatedAtDesc(UUID attendeeId);
 
     List<Registration> findByEventIdOrderByCreatedAtDesc(UUID eventId);
+
+    Optional<Registration> findFirstByEventIdAndAttendeeIdAndStatusOrderByConfirmedAtDescIdAsc(
+            UUID eventId, UUID attendeeId, String status);
 
     List<Registration> findByStatusAndCreatedAtBefore(String status, Instant createdAt);
 

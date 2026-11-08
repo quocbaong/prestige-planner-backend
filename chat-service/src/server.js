@@ -5,12 +5,14 @@ const { port } = require('./config/environment');
 const { log } = require('./observability/logger');
 const { closeDependencies } = require('./config/dependencies');
 const { startRealtime, stopRealtime } = require('./realtime/realtime');
+const { startOrderEvents, stopOrderEvents } = require('./integration/orderEvents');
 
 const server = http.createServer(app);
 let shuttingDown = false;
 
 async function startServer() {
   await startRealtime(server);
+  await startOrderEvents();
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, () => {
@@ -27,6 +29,7 @@ async function shutdown(signal) {
   log('info', 'service.shutdown.started', { signal });
 
   try {
+    await stopOrderEvents();
     await stopRealtime();
     await closeDependencies();
     log('info', 'service.shutdown.completed');

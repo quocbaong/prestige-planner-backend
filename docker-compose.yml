@@ -427,12 +427,19 @@ services:
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
       MARKETPLACE_INTERNAL_URL: http://marketplace-service:8080
+      EVENT_SERVICE_URL: http://event-service:8080
+      ORDER_SERVICE_URL: http://order-service:8080
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-event-token}
+      TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:-local-ticket-token}
+      KAFKA_BROKERS: kafka:9092
+      ORDER_EVENTS_TOPIC: ${ORDER_EVENTS_TOPIC:-prestige-planner.order.events.v1}
       GATEWAY_CORS_ALLOWED_ORIGINS: ${GATEWAY_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       CHAT_SOCKET_PROXY_ORIGINS: http://chat-service:8080
       CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:-}
     depends_on:
       core-postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
+      kafka: {condition: service_healthy}
     networks: [prestige-net]
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:8080/actuator/health/readiness', response => process.exit(response.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]

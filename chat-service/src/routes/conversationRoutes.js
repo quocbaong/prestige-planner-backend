@@ -49,7 +49,7 @@ function validateMessage(value) {
   return value;
 }
 async function requireParticipant(client, id, actor) {
-  const result = await client.query(`SELECT c.*, p.role AS participant_role, p.last_read_seq, p.muted, p.pinned_at
+  const result = await client.query(`SELECT c.*, p.role AS participant_role, p.participant_badge, p.last_read_seq, p.muted, p.pinned_at
     FROM conversations c JOIN conversation_participants p ON p.conversation_id = c.id
     WHERE c.id = $1 AND p.user_id = $2 AND p.left_at IS NULL`, [id, actor]);
   if (!result.rowCount) throw fail(403, 'FORBIDDEN', 'Not a participant of this conversation');
@@ -65,7 +65,10 @@ router.get('/unread-count', asyncRoute(async (req, res) => {
 
 router.post('/conversations', asyncRoute(async (req, res) => {
   const actor = userId(req);
-  const { contextType, contextId, initialMessage } = req.body || {};
+  const { contextType, contextId, initialMessage, topic } = req.body || {};
+  if (contextType === 'EVENT') {
+    return createEventConversation(req, res, actor, contextId, topic, initialMessage);
+  }
   if (!['SERVICE', 'BOOKING'].includes(contextType) || typeof contextId !== 'string' ||
       !contextId.trim() || contextId.length > 64 || contextId !== contextId.trim()) {
     throw fail(400, 'INVALID_REQUEST', 'Invalid conversation context');
@@ -117,11 +120,74 @@ router.post('/conversations', asyncRoute(async (req, res) => {
   } finally { client.release(); }
 }));
 
+async function createEventConversation(req, res, actor, eventId, topic, initialMessage) {
+  if (!uuidPattern.test(eventId || '') || !uuidPattern.test(actor) ||
+      !['TICKET_INFO', 'EVENT_PROGRAM', 'REFUND_SUPPORT', 'OTHER'].includes(topic)) {
+    throw fail(400, 'INVALID_REQUEST', 'Invalid event context or topic');
+  }
+  eventId = eventId.toLowerCase();
+  if (String(req.auth.role || '').toUpperCase() !== 'ATTENDEE') throw fail(403, 'FORBIDDEN', 'Only attendees can open event conversations');
+  if (initialMessage !== undefined) validateMessage(initialMessage);
+  const { verifyEvent, getAttendeeStatus } = require('../integration/attendeeContextClient');
+  const event = await verifyEvent(eventId);
+  if (event.organizerId === actor) throw fail(403, 'FORBIDDEN', 'Cannot contact yourself');
+  const client = await database.connect();
+  let id, created = false, firstMessage, reopened = false;
+  try {
+    await client.query('BEGIN');
+    if (initialMessage !== undefined) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`chat-sender:${actor}`]);
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`event-attendee:${actor}`]);
+    const existing = await client.query(`SELECT id,stage,closed_at,organizer_id FROM conversations
+      WHERE context_type='EVENT' AND context_id=$1 AND initiator_id=$2 FOR UPDATE`, [eventId, actor]);
+    if (existing.rowCount) {
+      const conversation = existing.rows[0];
+      if (conversation.organizer_id !== event.organizerId) throw fail(403, 'FORBIDDEN', 'Event organizer has changed');
+      id = conversation.id;
+      if (conversation.stage === 'CLOSED') {
+        const result = await client.query(`UPDATE conversations SET stage=COALESCE(previous_stage,'INQUIRY'),
+          event_reply_after_seq=last_message_seq, updated_at=NOW()
+          WHERE id=$1 AND closed_at IS NOT NULL AND closed_at > NOW() - INTERVAL '30 days' RETURNING id`, [id]);
+        if (!result.rowCount) throw fail(409, 'CONVERSATION_CLOSED', 'Conversation cannot be reopened');
+        reopened = true;
+      }
+    } else {
+      const status = await getAttendeeStatus(eventId, actor);
+      if (!status.hasConfirmedTicket) {
+        const daily = await client.query(`SELECT count(*)::int AS count FROM conversations
+          WHERE context_type='EVENT' AND initiator_id=$1
+            AND (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date`, [actor]);
+        if (daily.rows[0].count >= 5) throw fail(429, 'PRE_SALE_DAILY_LIMIT', 'Daily event conversation limit reached');
+      }
+      id = randomUUID();
+      const pairKey = JSON.stringify(['EVENT', eventId, actor]);
+      await client.query(`INSERT INTO conversations (id,context_type,context_id,stage,topic,title,initiator_id,organizer_id,event_id,pair_key)
+        VALUES ($1,'EVENT',$2,'INQUIRY',$3,$4,$5,$6,$2,$7)`, [id, eventId, topic, event.title || null, actor, event.organizerId, pairKey]);
+      await client.query(`INSERT INTO conversation_participants (conversation_id,user_id,role,display_name,participant_badge,registration_code)
+        VALUES ($1,$2,'ATTENDEE',$3,$4,$6),($1,$5,'ORGANIZER','Organizer',NULL,NULL)`,
+      [id, actor, String(req.auth.fullName || 'Attendee').slice(0,120), status.hasConfirmedTicket ? 'TICKET_HOLDER' : 'PRE_SALE', event.organizerId, status.registrationCode]);
+      created = true;
+    }
+    if (initialMessage !== undefined) {
+      const { sendMessageInTransaction } = require('../domain/sendMessage');
+      firstMessage = await sendMessageInTransaction(client, { conversationId: id, actor,
+        clientMessageId: initialMessage.clientMessageId, body: initialMessage.body, shouldMask: true, correlationId: req.correlationId });
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
+  if (created || reopened || firstMessage?.created) publishUpdate(id);
+  if (firstMessage?.created) publish(id, 'message:new', { message: firstMessage.message }, actor);
+  return res.status(created ? 201 : 200).json({ id,
+    ...(firstMessage ? { message: firstMessage.message, ...(firstMessage.warningCode ? { warningCode: firstMessage.warningCode } : {}) } : {}) });
+}
+
 router.get('/conversations', asyncRoute(async (req, res) => {
   const actor = userId(req);
   const limit = positiveInteger(req.query.limit, 'limit', 50, 100);
   const filter = req.query.filter || 'all';
-  if (!['all', 'unread', 'pinned'].includes(filter)) throw fail(400, 'INVALID_REQUEST', 'Invalid filter');
+  if (!['all', 'unread', 'pinned', 'open', 'ticket_holder', 'pre_sale'].includes(filter)) throw fail(400, 'INVALID_REQUEST', 'Invalid filter');
   let cursor = null;
   if (req.query.cursor !== undefined) {
     try {
@@ -138,6 +204,11 @@ router.get('/conversations', asyncRoute(async (req, res) => {
     WHERE p.user_id = $1 AND p.left_at IS NULL
       AND ($2::text <> 'pinned' OR p.pinned_at IS NOT NULL)
       AND ($2::text <> 'unread' OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.seq > p.last_read_seq AND m.sender_id <> p.user_id))
+      AND ($2::text NOT IN ('open', 'ticket_holder', 'pre_sale') OR (c.context_type = 'EVENT' AND p.role = 'ORGANIZER'))
+      AND ($2::text <> 'open' OR c.handling_status = 'OPEN')
+      AND ($2::text NOT IN ('ticket_holder', 'pre_sale') OR EXISTS (
+        SELECT 1 FROM conversation_participants attendee WHERE attendee.conversation_id = c.id
+          AND attendee.role = 'ATTENDEE' AND attendee.left_at IS NULL AND attendee.participant_badge = UPPER($2)))
       AND ($3::timestamptz IS NULL OR (COALESCE(c.last_message_at, c.created_at), c.id) < ($3::timestamptz, $4::uuid))
     ORDER BY COALESCE(c.last_message_at, c.created_at) DESC, c.id DESC LIMIT $5`,
   [actor, filter, cursor?.at || null, cursor?.id || null, limit + 1]);
@@ -151,7 +222,7 @@ router.get('/conversations', asyncRoute(async (req, res) => {
 router.get('/conversations/:id', asyncRoute(async (req, res) => {
   const id = conversationId(req);
   const conversation = await requireParticipant(database, id, userId(req));
-  const participants = await database.query(`SELECT user_id, role, participant_badge, display_name, avatar_url,
+  const participants = await database.query(`SELECT user_id, role, participant_badge, registration_code, display_name, avatar_url,
     last_read_seq, last_delivered_seq, joined_at FROM conversation_participants WHERE conversation_id = $1 AND left_at IS NULL`, [id]);
   res.json({ conversation, participants: participants.rows });
 }));
@@ -239,6 +310,24 @@ router.patch('/conversations/:id/participants/me', asyncRoute(async (req, res) =
     RETURNING pinned_at, muted`, [id, actor, pinned ?? null, muted ?? null]);
   publishUpdate(id);
   res.json(result.rows[0]);
+}));
+
+router.patch('/conversations/:id/handling-status', asyncRoute(async (req, res) => {
+  const id = conversationId(req);
+  const actor = userId(req);
+  const { handlingStatus } = req.body || {};
+  if (!['OPEN', 'ANSWERED', 'RESOLVED'].includes(handlingStatus)) {
+    throw fail(400, 'INVALID_REQUEST', 'Invalid handling status');
+  }
+  const conversation = await requireParticipant(database, id, actor);
+  if (conversation.context_type !== 'EVENT' || conversation.participant_role !== 'ORGANIZER') {
+    throw fail(403, 'FORBIDDEN', 'Only the event organizer can update handling status');
+  }
+  const result = await database.query(`UPDATE conversations SET handling_status=$2, updated_at=NOW()
+    WHERE id=$1 AND stage <> 'ARCHIVED' RETURNING handling_status`, [id, handlingStatus]);
+  if (!result.rowCount) throw fail(409, 'CONVERSATION_ARCHIVED', 'Conversation is archived');
+  publishUpdate(id);
+  res.json({ handlingStatus: result.rows[0].handling_status });
 }));
 
 module.exports = { router, userId, conversationId, requireParticipant, asyncRoute, fail };

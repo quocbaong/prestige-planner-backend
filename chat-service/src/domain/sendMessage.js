@@ -13,15 +13,41 @@ async function sendMessageInTransaction(client, { conversationId, actor, clientM
       if (previous.rows[0].conversation_id !== conversationId) throw fail(409, 'IDEMPOTENCY_CONFLICT', 'Client message id is already in use');
       return { created: false, message: previous.rows[0] };
     }
-    const locked = await client.query('SELECT stage FROM conversations WHERE id=$1 FOR UPDATE', [conversationId]);
+    const locked = await client.query('SELECT stage, context_type, event_reply_after_seq FROM conversations WHERE id=$1 FOR UPDATE', [conversationId]);
     if (locked.rows[0].stage === 'ARCHIVED') throw fail(409, 'CONVERSATION_ARCHIVED', 'Conversation is archived');
-    if (locked.rows[0].stage === 'CLOSED') throw fail(409, 'CONVERSATION_CLOSED', 'Conversation is closed');
+    if (locked.rows[0].stage === 'CLOSED') {
+      if (conversation.context_type !== 'EVENT' || conversation.participant_role !== 'ATTENDEE') {
+        throw fail(409, 'CONVERSATION_CLOSED', 'Conversation is closed');
+      }
+      const reopened = await client.query(`UPDATE conversations SET stage=COALESCE(previous_stage,'INQUIRY'),
+        event_reply_after_seq=last_message_seq, updated_at=NOW() WHERE id=$1 AND closed_at IS NOT NULL
+        AND closed_at > NOW() - INTERVAL '30 days' RETURNING event_reply_after_seq`, [conversationId]);
+      if (!reopened.rowCount) throw fail(409, 'CONVERSATION_CLOSED', 'Conversation cannot be reopened');
+      locked.rows[0].event_reply_after_seq = reopened.rows[0].event_reply_after_seq;
+    }
+    if (conversation.context_type === 'EVENT' && conversation.participant_role === 'ORGANIZER') {
+      const inquiry = await client.query(`SELECT 1 FROM messages WHERE conversation_id=$1 AND sender_role='ATTENDEE'
+        AND seq>$2 LIMIT 1`, [conversationId, locked.rows[0].event_reply_after_seq]);
+      if (!inquiry.rowCount) throw fail(403, 'ATTENDEE_MESSAGE_REQUIRED', 'Attendee must send a message first');
+    }
+    if (conversation.context_type === 'EVENT' && conversation.participant_role === 'ATTENDEE') {
+      const current = await client.query(`SELECT participant_badge FROM conversation_participants
+        WHERE conversation_id=$1 AND user_id=$2 AND left_at IS NULL`, [conversationId, actor]);
+      if (current.rows[0]?.participant_badge === 'PRE_SALE') {
+      const unanswered = await client.query(`SELECT count(*)::int AS count FROM messages
+        WHERE conversation_id=$1 AND sender_role='ATTENDEE' AND seq > COALESCE(
+          (SELECT max(seq) FROM messages WHERE conversation_id=$1 AND sender_role='ORGANIZER'), 0)`, [conversationId]);
+      if (unanswered.rows[0].count >= 3) throw fail(429, 'PRE_SALE_MESSAGE_LIMIT', 'Too many unanswered messages');
+      }
+    }
     const filtered = shouldMask ? filterContact(body) : { body, masked: false };
     const seq = await client.query(`UPDATE conversations SET last_message_seq = last_message_seq + 1,
       last_message_at = NOW(), last_message_preview = LEFT($2, 255), updated_at = NOW(),
       stage = CASE WHEN $3::boolean AND context_type = 'BOOKING' AND stage IN ('INQUIRY', 'NEGOTIATION')
-        THEN 'BOOKED' ELSE stage END
-      WHERE id = $1 RETURNING last_message_seq`, [conversationId, filtered.body, !shouldMask]);
+        THEN 'BOOKED' ELSE stage END,
+      handling_status = CASE WHEN context_type='EVENT' AND $4='ATTENDEE' THEN 'OPEN'
+        WHEN context_type='EVENT' AND $4='ORGANIZER' THEN 'ANSWERED' ELSE handling_status END
+      WHERE id = $1 RETURNING last_message_seq`, [conversationId, filtered.body, !shouldMask, conversation.participant_role]);
     const messageId = randomUUID();
     const inserted = await client.query(`INSERT INTO messages
       (id, conversation_id, seq, sender_id, sender_role, client_message_id, kind, body, original_body, moderation_status)
