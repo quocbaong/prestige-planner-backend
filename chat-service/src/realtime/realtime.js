@@ -1,0 +1,145 @@
+const { Server } = require('socket.io');
+const { createAdapter } = require('@socket.io/redis-adapter');
+const Redis = require('ioredis');
+const { randomUUID } = require('node:crypto');
+const { redis: redisConfig } = require('../config/environment');
+const { database } = require('../config/dependencies');
+const { verifyToken } = require('../middleware/auth');
+const { log } = require('../observability/logger');
+
+let io;
+let pub;
+let sub;
+let presence;
+let timer;
+const sockets = new Map();
+const instanceId = randomUUID();
+const ttl = 60000;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function members(conversationId) {
+  const result = await database.query('SELECT user_id FROM conversation_participants WHERE conversation_id=$1 AND left_at IS NULL', [conversationId]);
+  return result.rows.map(row => row.user_id);
+}
+async function emitConversation(conversationId, event, payload, except) {
+  if (!io) return;
+  for (const userId of await members(conversationId)) {
+    if (userId !== except) io.to(`user:${userId}`).emit(event, payload);
+  }
+}
+async function requestSync(conversationId) {
+  await emitConversation(conversationId, 'sync:required', { conversationId });
+}
+async function emitConversationUpdated(conversationId) {
+  if (!io) return;
+  const result = await database.query(`SELECT c.id, c.type, c.kind, c.context_type, c.context_id,
+    c.stage, c.handling_status, c.topic, c.title, c.last_message_seq, c.last_message_at,
+    c.last_message_preview, c.created_at, p.user_id, p.last_read_seq, p.pinned_at, p.muted,
+    (SELECT count(*)::int FROM messages m WHERE m.conversation_id=c.id AND m.seq>p.last_read_seq AND m.sender_id<>p.user_id) AS unread_count
+    FROM conversations c JOIN conversation_participants p ON p.conversation_id=c.id
+    WHERE c.id=$1 AND p.left_at IS NULL`, [conversationId]);
+  for (const row of result.rows) {
+    const { user_id: userId, ...conversation } = row;
+    io.to(`user:${userId}`).emit('conversation:updated', { conversation });
+  }
+}
+async function emitPresence(userId, online, lastSeenAt) {
+  const result = await database.query(`SELECT DISTINCT other.user_id FROM conversation_participants mine
+    JOIN conversation_participants other ON other.conversation_id=mine.conversation_id
+    WHERE mine.user_id=$1 AND mine.left_at IS NULL AND other.left_at IS NULL AND other.user_id<>$1`, [userId]);
+  for (const row of result.rows) io.to(`user:${row.user_id}`).emit('user:presence', { userId, online, lastSeenAt });
+}
+function report(error) { log('error', 'realtime.error', { error: error.message }); }
+async function heartbeat(socket) {
+  const key = `chat:presence:${socket.data.userId}`;
+  const now = Date.now();
+  return presence.eval(`redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[1]);
+    local old=redis.call('ZCARD',KEYS[1]); redis.call('ZADD',KEYS[1],ARGV[2],ARGV[3]);
+    redis.call('SADD',KEYS[2],ARGV[4]); return old`, 2, key, 'chat:presence:users', now, now + ttl,
+  `${instanceId}:${socket.id}`, socket.data.userId);
+}
+async function disconnectPresence(socket) {
+  const userId = socket.data.userId;
+  const key = `chat:presence:${userId}`;
+  const now = Date.now();
+  const changed = await presence.eval(`redis.call('ZREM',KEYS[1],ARGV[1]); redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[2]);
+    if redis.call('ZCARD',KEYS[1])==0 and redis.call('SREM',KEYS[2],ARGV[3])==1 then
+      redis.call('SET',KEYS[3],ARGV[2]); return 1 end; return 0`,
+  3, key, 'chat:presence:users', `chat:last-seen:${userId}`, `${instanceId}:${socket.id}`, now, userId);
+  if (changed) await emitPresence(userId, false, new Date(now).toISOString());
+}
+async function sweepPresence() {
+  for (const userId of await presence.smembers('chat:presence:users')) {
+    const now = Date.now();
+    const removed = await presence.eval(`redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',ARGV[1]);
+      if redis.call('ZCARD',KEYS[1])==0 and redis.call('SREM',KEYS[2],ARGV[2])==1 then
+      redis.call('SET',KEYS[3],ARGV[1]); return 1 end; return 0`, 3,
+    `chat:presence:${userId}`, 'chat:presence:users', `chat:last-seen:${userId}`, now, userId);
+    if (removed) await emitPresence(userId, false, new Date(now).toISOString());
+  }
+}
+async function sendPresenceSnapshot(socket) {
+  const result = await database.query(`SELECT DISTINCT other.user_id FROM conversation_participants mine
+    JOIN conversation_participants other ON other.conversation_id=mine.conversation_id
+    WHERE mine.user_id=$1 AND mine.left_at IS NULL AND other.left_at IS NULL AND other.user_id<>$1`, [socket.data.userId]);
+  for (const row of result.rows) {
+    const now = Date.now();
+    const [count, lastSeen] = await Promise.all([
+      presence.zcount(`chat:presence:${row.user_id}`, now + 1, '+inf'),
+      presence.get(`chat:last-seen:${row.user_id}`)
+    ]);
+    socket.emit('user:presence', { userId: row.user_id, online: count > 0,
+      lastSeenAt: count > 0 || !lastSeen ? null : new Date(Number(lastSeen)).toISOString() });
+  }
+}
+async function startRealtime(server) {
+  pub = new Redis(redisConfig); sub = new Redis(redisConfig); presence = new Redis(redisConfig);
+  for (const client of [pub, sub, presence]) client.on('error', report);
+  await Promise.all([pub.connect(), sub.connect(), presence.connect()]);
+  const origins = [process.env.GATEWAY_CORS_ALLOWED_ORIGINS || 'http://localhost:5173',
+    process.env.CHAT_SOCKET_PROXY_ORIGINS || ''].flatMap(value => value.split(',').map(s => s.trim()).filter(Boolean));
+  io = new Server(server, { path: '/api/v1/chat/socket', transports: ['websocket'], maxHttpBufferSize: 100000,
+    allowRequest: (req, callback) => callback(null, !req.headers.origin || origins.includes(req.headers.origin)) });
+  io.adapter(createAdapter(pub, sub));
+  io.use(async (socket, next) => {
+    try {
+      const raw = socket.handshake.auth?.token || socket.handshake.headers?.authorization || socket.handshake.query?.token;
+      if (typeof raw !== 'string') throw new Error('missing token');
+      const token = raw.replace(/^Bearer\s+/i, '').trim();
+      const payload = await verifyToken(token);
+      if (payload.typ !== 'access' || !Number.isFinite(payload.exp) ||
+          typeof payload.userId !== 'string' || !payload.userId || payload.userId.length > 64) throw new Error('invalid access token');
+      socket.data.userId = payload.userId;
+      return next();
+    } catch (_) { return next(new Error('AUTHENTICATION_FAILED')); }
+  });
+  io.on('connection', socket => {
+    const userId = socket.data.userId;
+    sockets.set(socket.id, socket);
+    socket.join(`user:${userId}`);
+    heartbeat(socket).then(previous => previous === 0 && emitPresence(userId, true, null)).catch(report);
+    sendPresenceSnapshot(socket).catch(report);
+    socket.on('presence:ping', () => heartbeat(socket).catch(report));
+    for (const [event, isTyping] of [['typing:start', true], ['typing:stop', false]]) {
+      socket.on(event, async data => {
+        try {
+          const id = data?.conversationId;
+          if (typeof id !== 'string' || !uuid.test(id)) return;
+          const participants = await members(id);
+          if (!participants.includes(userId)) return;
+          for (const recipient of participants) if (recipient !== userId) io.to(`user:${recipient}`).emit('typing', { conversationId: id, userId, isTyping });
+        } catch (error) { report(error); }
+      });
+    }
+    socket.on('disconnect', () => { sockets.delete(socket.id); disconnectPresence(socket).catch(report); });
+  });
+  timer = setInterval(() => { for (const socket of sockets.values()) heartbeat(socket).catch(report); sweepPresence().catch(report); }, ttl / 3);
+  timer.unref();
+}
+async function stopRealtime() {
+  clearInterval(timer);
+  if (io) await new Promise(resolve => io.close(resolve));
+  for (const client of [pub, sub, presence]) if (client) client.disconnect();
+  io = null;
+}
+module.exports = { startRealtime, stopRealtime, emitConversation, emitConversationUpdated, requestSync };

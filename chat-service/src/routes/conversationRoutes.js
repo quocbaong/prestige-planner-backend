@@ -1,6 +1,15 @@
 const express = require('express');
 const { database } = require('../config/dependencies');
 const { randomUUID } = require('node:crypto');
+const { emitConversation, emitConversationUpdated } = require('../realtime/realtime');
+const { log } = require('../observability/logger');
+
+function publish(id, event, payload, except) {
+  emitConversation(id, event, payload, except).catch(error => log('error', 'realtime.emit.failed', { error: error.message }));
+}
+function publishUpdate(id) {
+  emitConversationUpdated(id).catch(error => log('error', 'realtime.emit.failed', { error: error.message }));
+}
 
 const router = express.Router();
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -98,6 +107,8 @@ router.post('/conversations', asyncRoute(async (req, res) => {
       });
     }
     await client.query('COMMIT');
+    if (created.rowCount || firstMessage?.created) publishUpdate(actualId);
+    if (firstMessage?.created) publish(actualId, 'message:new', { message: firstMessage.message }, actor);
     res.status(created.rowCount ? 201 : 200).json({ id: actualId,
       ...(firstMessage ? { message: firstMessage.message, ...(firstMessage.warningCode ? { warningCode: firstMessage.warningCode } : {}) } : {}) });
   } catch (error) {
@@ -149,6 +160,19 @@ router.get('/conversations/:id/messages', asyncRoute(async (req, res) => {
   const id = conversationId(req);
   await requireParticipant(database, id, userId(req));
   const limit = positiveInteger(req.query.limit, 'limit', 50, 100);
+  if (req.query.sinceSeq !== undefined) {
+    if (req.query.beforeSeq !== undefined || typeof req.query.sinceSeq !== 'string' ||
+        !/^[0-9]+$/.test(req.query.sinceSeq) || !Number.isSafeInteger(Number(req.query.sinceSeq))) {
+      throw fail(400, 'INVALID_REQUEST', 'Invalid sinceSeq');
+    }
+    const result = await database.query(`SELECT id, conversation_id, seq, sender_id, sender_role, client_message_id,
+      kind, body, payload, moderation_status, created_at FROM messages
+      WHERE conversation_id = $1 AND seq > $2::bigint ORDER BY seq ASC LIMIT $3`,
+    [id, req.query.sinceSeq, limit + 1]);
+    const hasMore = result.rows.length > limit;
+    const messages = result.rows.slice(0, limit);
+    return res.json({ messages, hasMore, nextSinceSeq: hasMore ? messages[messages.length - 1].seq : null });
+  }
   const before = positiveInteger(req.query.beforeSeq, 'beforeSeq', null, Number.MAX_SAFE_INTEGER);
   const result = await database.query(`SELECT id, conversation_id, seq, sender_id, sender_role, client_message_id,
     kind, body, payload, moderation_status, created_at FROM messages
@@ -180,6 +204,10 @@ router.post('/conversations/:id/messages', asyncRoute(async (req, res) => {
   }
   const { sendMessage } = require('../domain/sendMessage');
   const result = await sendMessage(database, { conversationId: id, actor, clientMessageId, body, shouldMask, correlationId: req.correlationId });
+  if (result.created) {
+    publish(id, 'message:new', { message: result.message }, actor);
+    publishUpdate(id);
+  }
   res.status(result.created ? 201 : 200).json({ message: result.message, ...(result.warningCode ? { warningCode: result.warningCode } : {}) });
 }));
 
@@ -193,6 +221,8 @@ router.post('/conversations/:id/read', asyncRoute(async (req, res) => {
     FROM conversations c WHERE p.conversation_id = c.id AND p.conversation_id = $1 AND p.user_id = $2
       AND p.left_at IS NULL AND $3 <= c.last_message_seq RETURNING p.last_read_seq`, [id, actor, seq]);
   if (!updated.rowCount) throw fail(400, 'INVALID_REQUEST', 'Read sequence exceeds conversation');
+  publish(id, 'conversation:read', { conversationId: id, userId: actor, seq: Number(updated.rows[0].last_read_seq) }, actor);
+  publishUpdate(id);
   res.json({ lastReadSeq: updated.rows[0].last_read_seq });
 }));
 
@@ -207,6 +237,7 @@ router.patch('/conversations/:id/participants/me', asyncRoute(async (req, res) =
     pinned_at = CASE WHEN $3::boolean IS NULL THEN pinned_at WHEN $3 THEN COALESCE(pinned_at, NOW()) ELSE NULL END,
     muted = COALESCE($4::boolean, muted) WHERE conversation_id = $1 AND user_id = $2 AND left_at IS NULL
     RETURNING pinned_at, muted`, [id, actor, pinned ?? null, muted ?? null]);
+  publishUpdate(id);
   res.json(result.rows[0]);
 }));
 

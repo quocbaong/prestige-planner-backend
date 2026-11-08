@@ -1,6 +1,10 @@
 const { createRemoteJWKSet, jwtVerify, errors } = require('jose');
 const { jwksUri, issuer } = require('../config/environment');
 const jwks = createRemoteJWKSet(new URL(jwksUri));
+async function verifyToken(token) {
+  const { payload } = await jwtVerify(token, jwks, { issuer });
+  return payload;
+}
 
 async function authenticate(req, res, next) {
   const authorization = req.get('Authorization') || '';
@@ -8,7 +12,7 @@ async function authenticate(req, res, next) {
     return res.status(401).json({ code: 'AUTHENTICATION_REQUIRED', message: 'Authentication required', correlationId: req.correlationId, details: [] });
   }
   try {
-    const { payload } = await jwtVerify(authorization.slice(7), jwks, { issuer });
+    const payload = await verifyToken(authorization.slice(7));
     req.auth = payload;
     return next();
   } catch (error) {
@@ -24,4 +28,4 @@ async function authenticate(req, res, next) {
   }
 }
 
-module.exports = { authenticate };
+module.exports = { authenticate, verifyToken };
