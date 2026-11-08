@@ -15,6 +15,7 @@ let timer;
 const sockets = new Map();
 const instanceId = randomUUID();
 const ttl = 60000;
+const maxTimerDelay = 2147483647;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function members(conversationId) {
@@ -50,6 +51,21 @@ async function emitPresence(userId, online, lastSeenAt) {
   for (const row of result.rows) io.to(`user:${row.user_id}`).emit('user:presence', { userId, online, lastSeenAt });
 }
 function report(error) { log('error', 'realtime.error', { error: error.message }); }
+function ensureTokenValid(socket) {
+  if (!socket.connected) return false;
+  if (Date.now() < socket.data.exp * 1000) return true;
+  socket.emit('auth:error', { code: 'TOKEN_EXPIRED' });
+  socket.disconnect();
+  return false;
+}
+function scheduleTokenExpiry(socket) {
+  const remaining = socket.data.exp * 1000 - Date.now();
+  if (remaining <= 0) { ensureTokenValid(socket); return; }
+  socket.data.expiryTimer = setTimeout(() => {
+    if (ensureTokenValid(socket)) scheduleTokenExpiry(socket);
+  }, Math.min(remaining, maxTimerDelay));
+  socket.data.expiryTimer.unref();
+}
 async function heartbeat(socket) {
   const key = `chat:presence:${socket.data.userId}`;
   const now = Date.now();
@@ -110,30 +126,39 @@ async function startRealtime(server) {
       if (payload.typ !== 'access' || !Number.isFinite(payload.exp) ||
           typeof payload.userId !== 'string' || !payload.userId || payload.userId.length > 64) throw new Error('invalid access token');
       socket.data.userId = payload.userId;
+      socket.data.exp = payload.exp;
       return next();
     } catch (_) { return next(new Error('AUTHENTICATION_FAILED')); }
   });
   io.on('connection', socket => {
     const userId = socket.data.userId;
     sockets.set(socket.id, socket);
+    socket.on('disconnect', () => {
+      clearTimeout(socket.data.expiryTimer);
+      sockets.delete(socket.id);
+      disconnectPresence(socket).catch(report);
+    });
+    if (!ensureTokenValid(socket)) return;
+    scheduleTokenExpiry(socket);
     socket.join(`user:${userId}`);
     heartbeat(socket).then(previous => previous === 0 && emitPresence(userId, true, null)).catch(report);
     sendPresenceSnapshot(socket).catch(report);
-    socket.on('presence:ping', () => heartbeat(socket).catch(report));
+    socket.on('presence:ping', () => { if (ensureTokenValid(socket)) heartbeat(socket).catch(report); });
     for (const [event, isTyping] of [['typing:start', true], ['typing:stop', false]]) {
       socket.on(event, async data => {
         try {
+          if (!ensureTokenValid(socket)) return;
           const id = data?.conversationId;
           if (typeof id !== 'string' || !uuid.test(id)) return;
           const participants = await members(id);
+          if (!ensureTokenValid(socket)) return;
           if (!participants.includes(userId)) return;
           for (const recipient of participants) if (recipient !== userId) io.to(`user:${recipient}`).emit('typing', { conversationId: id, userId, isTyping });
         } catch (error) { report(error); }
       });
     }
-    socket.on('disconnect', () => { sockets.delete(socket.id); disconnectPresence(socket).catch(report); });
   });
-  timer = setInterval(() => { for (const socket of sockets.values()) heartbeat(socket).catch(report); sweepPresence().catch(report); }, ttl / 3);
+  timer = setInterval(() => { for (const socket of sockets.values()) if (ensureTokenValid(socket)) heartbeat(socket).catch(report); sweepPresence().catch(report); }, ttl / 3);
   timer.unref();
 }
 async function stopRealtime() {
