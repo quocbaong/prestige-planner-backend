@@ -1,0 +1,213 @@
+const express = require('express');
+const { database } = require('../config/dependencies');
+const { randomUUID } = require('node:crypto');
+
+const router = express.Router();
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function fail(status, code, message) {
+  const error = new Error(message);
+  error.status = status;
+  error.code = code;
+  return error;
+}
+function asyncRoute(handler) {
+  return (req, res, next) => Promise.resolve(handler(req, res)).catch(next);
+}
+function userId(req) {
+  if (typeof req.auth?.userId !== 'string' || !req.auth.userId || req.auth.userId.length > 64) {
+    throw fail(401, 'AUTHENTICATION_REQUIRED', 'Token does not identify a user');
+  }
+  return req.auth.userId;
+}
+function conversationId(req) {
+  if (!uuidPattern.test(req.params.id)) throw fail(400, 'INVALID_REQUEST', 'Invalid conversation id');
+  return req.params.id;
+}
+function positiveInteger(value, name, fallback, max) {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) throw fail(400, 'INVALID_REQUEST', `Invalid ${name}`);
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 1 || number > max) throw fail(400, 'INVALID_REQUEST', `Invalid ${name}`);
+  return number;
+}
+function validateMessage(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+      typeof value.clientMessageId !== 'string' || !value.clientMessageId.trim() || value.clientMessageId.length > 64 ||
+      value.kind !== 'TEXT' || typeof value.body !== 'string' || !value.body.trim() || value.body.length > 50000) {
+    throw fail(400, 'INVALID_REQUEST', 'Invalid message');
+  }
+  return value;
+}
+async function requireParticipant(client, id, actor) {
+  const result = await client.query(`SELECT c.*, p.role AS participant_role, p.last_read_seq, p.muted, p.pinned_at
+    FROM conversations c JOIN conversation_participants p ON p.conversation_id = c.id
+    WHERE c.id = $1 AND p.user_id = $2 AND p.left_at IS NULL`, [id, actor]);
+  if (!result.rowCount) throw fail(403, 'FORBIDDEN', 'Not a participant of this conversation');
+  return result.rows[0];
+}
+
+router.get('/unread-count', asyncRoute(async (req, res) => {
+  const result = await database.query(`SELECT count(*)::int AS count FROM messages m
+    JOIN conversation_participants p ON p.conversation_id = m.conversation_id
+    WHERE p.user_id = $1 AND p.left_at IS NULL AND m.seq > p.last_read_seq AND m.sender_id <> p.user_id`, [userId(req)]);
+  res.json({ unreadCount: result.rows[0].count });
+}));
+
+router.post('/conversations', asyncRoute(async (req, res) => {
+  const actor = userId(req);
+  const { contextType, contextId, initialMessage } = req.body || {};
+  if (!['SERVICE', 'BOOKING'].includes(contextType) || typeof contextId !== 'string' ||
+      !contextId.trim() || contextId.length > 64 || contextId !== contextId.trim()) {
+    throw fail(400, 'INVALID_REQUEST', 'Invalid conversation context');
+  }
+  if (initialMessage !== undefined) validateMessage(initialMessage);
+  const { verifyContext } = require('../integration/marketplaceClient');
+  const context = await verifyContext({ contextType, contextId, requesterId: actor, requesterRole: req.auth.role || '' });
+  const pairKey = JSON.stringify([contextType, contextId, ...[context.organizerId, context.vendorId].sort()]);
+  const id = randomUUID();
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    if (initialMessage !== undefined) {
+      // Match the lock order used by normal message sends.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`chat-sender:${actor}`]);
+    }
+    const created = await client.query(`INSERT INTO conversations
+      (id, context_type, context_id, stage, title, initiator_id, vendor_id, organizer_id, event_id, pair_key)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (pair_key) DO NOTHING RETURNING id`,
+    [id, contextType, contextId, context.contactUnlocked ? 'BOOKED' : 'INQUIRY', context.title || null,
+      actor, context.vendorId, context.organizerId, context.eventId || null, pairKey]);
+    let actualId = id;
+    if (created.rowCount) {
+      const organizerName = String(context.organizerName || (actor === context.organizerId ? req.auth.fullName : '') || 'Organizer').slice(0, 120);
+      const vendorName = String(context.vendorName || (actor === context.vendorId ? req.auth.fullName : '') || 'Vendor').slice(0, 120);
+      await client.query(`INSERT INTO conversation_participants (conversation_id,user_id,role,display_name)
+        VALUES ($1,$2,'ORGANIZER',$3),($1,$4,'VENDOR',$5)`, [id, context.organizerId, organizerName, context.vendorId, vendorName]);
+    } else {
+      const existing = await client.query('SELECT id FROM conversations WHERE pair_key=$1', [pairKey]);
+      actualId = existing.rows[0].id;
+    }
+    let firstMessage;
+    if (initialMessage !== undefined) {
+      const { sendMessageInTransaction } = require('../domain/sendMessage');
+      firstMessage = await sendMessageInTransaction(client, {
+        conversationId: actualId, actor, clientMessageId: initialMessage.clientMessageId,
+        body: initialMessage.body, shouldMask: contextType !== 'BOOKING' || context.contactUnlocked !== true,
+        correlationId: req.correlationId
+      });
+    }
+    await client.query('COMMIT');
+    res.status(created.rowCount ? 201 : 200).json({ id: actualId,
+      ...(firstMessage ? { message: firstMessage.message, ...(firstMessage.warningCode ? { warningCode: firstMessage.warningCode } : {}) } : {}) });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
+}));
+
+router.get('/conversations', asyncRoute(async (req, res) => {
+  const actor = userId(req);
+  const limit = positiveInteger(req.query.limit, 'limit', 50, 100);
+  const filter = req.query.filter || 'all';
+  if (!['all', 'unread', 'pinned'].includes(filter)) throw fail(400, 'INVALID_REQUEST', 'Invalid filter');
+  let cursor = null;
+  if (req.query.cursor !== undefined) {
+    try {
+      cursor = JSON.parse(Buffer.from(req.query.cursor, 'base64url').toString('utf8'));
+      if (!cursor || !uuidPattern.test(cursor.id) || !Number.isFinite(Date.parse(cursor.at))) throw new Error();
+    } catch (_) { throw fail(400, 'INVALID_REQUEST', 'Invalid cursor'); }
+  }
+  const result = await database.query(`SELECT c.id, c.type, c.kind, c.context_type, c.context_id, c.stage,
+      c.handling_status, c.topic, c.title, c.last_message_seq, c.last_message_at, c.last_message_preview,
+      c.created_at, to_char(COALESCE(c.last_message_at, c.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at,
+      p.last_read_seq, p.pinned_at, p.muted,
+      (SELECT count(*)::int FROM messages m WHERE m.conversation_id = c.id AND m.seq > p.last_read_seq AND m.sender_id <> p.user_id) AS unread_count
+    FROM conversations c JOIN conversation_participants p ON p.conversation_id = c.id
+    WHERE p.user_id = $1 AND p.left_at IS NULL
+      AND ($2::text <> 'pinned' OR p.pinned_at IS NOT NULL)
+      AND ($2::text <> 'unread' OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.seq > p.last_read_seq AND m.sender_id <> p.user_id))
+      AND ($3::timestamptz IS NULL OR (COALESCE(c.last_message_at, c.created_at), c.id) < ($3::timestamptz, $4::uuid))
+    ORDER BY COALESCE(c.last_message_at, c.created_at) DESC, c.id DESC LIMIT $5`,
+  [actor, filter, cursor?.at || null, cursor?.id || null, limit + 1]);
+  const hasMore = result.rows.length > limit;
+  const conversations = result.rows.slice(0, limit);
+  const last = conversations[conversations.length - 1];
+  const nextCursor = hasMore ? Buffer.from(JSON.stringify({ at: last.cursor_at, id: last.id })).toString('base64url') : null;
+  res.json({ conversations, nextCursor, hasMore });
+}));
+
+router.get('/conversations/:id', asyncRoute(async (req, res) => {
+  const id = conversationId(req);
+  const conversation = await requireParticipant(database, id, userId(req));
+  const participants = await database.query(`SELECT user_id, role, participant_badge, display_name, avatar_url,
+    last_read_seq, last_delivered_seq, joined_at FROM conversation_participants WHERE conversation_id = $1 AND left_at IS NULL`, [id]);
+  res.json({ conversation, participants: participants.rows });
+}));
+
+router.get('/conversations/:id/messages', asyncRoute(async (req, res) => {
+  const id = conversationId(req);
+  await requireParticipant(database, id, userId(req));
+  const limit = positiveInteger(req.query.limit, 'limit', 50, 100);
+  const before = positiveInteger(req.query.beforeSeq, 'beforeSeq', null, Number.MAX_SAFE_INTEGER);
+  const result = await database.query(`SELECT id, conversation_id, seq, sender_id, sender_role, client_message_id,
+    kind, body, payload, moderation_status, created_at FROM messages
+    WHERE conversation_id = $1 AND ($2::bigint IS NULL OR seq < $2) ORDER BY seq DESC LIMIT $3`, [id, before, limit + 1]);
+  const hasMore = result.rows.length > limit;
+  const messages = result.rows.slice(0, limit);
+  res.json({ messages, hasMore, nextBeforeSeq: hasMore ? messages[messages.length - 1].seq : null });
+}));
+
+router.post('/conversations/:id/messages', asyncRoute(async (req, res) => {
+  const id = conversationId(req);
+  const actor = userId(req);
+  const { clientMessageId, body } = validateMessage(req.body);
+  const conversation = await requireParticipant(database, id, actor);
+  let shouldMask = true;
+  if (conversation.context_type === 'BOOKING') {
+    try {
+      const { verifyContext } = require('../integration/marketplaceClient');
+      const context = await verifyContext({ contextType: 'BOOKING', contextId: conversation.context_id,
+        requesterId: actor, requesterRole: req.auth.role || '' });
+      if (context.organizerId !== conversation.organizer_id || context.vendorId !== conversation.vendor_id) {
+        throw fail(403, 'FORBIDDEN', 'Booking participants changed');
+      }
+      shouldMask = context.contactUnlocked !== true;
+    } catch (error) {
+      if (error.status !== 503) throw error;
+      // Failure to verify a deposit always keeps the filter enabled.
+    }
+  }
+  const { sendMessage } = require('../domain/sendMessage');
+  const result = await sendMessage(database, { conversationId: id, actor, clientMessageId, body, shouldMask, correlationId: req.correlationId });
+  res.status(result.created ? 201 : 200).json({ message: result.message, ...(result.warningCode ? { warningCode: result.warningCode } : {}) });
+}));
+
+router.post('/conversations/:id/read', asyncRoute(async (req, res) => {
+  const id = conversationId(req);
+  const actor = userId(req);
+  const seq = req.body?.seq;
+  if (!Number.isSafeInteger(seq) || seq < 0) throw fail(400, 'INVALID_REQUEST', 'Invalid read sequence');
+  await requireParticipant(database, id, actor);
+  const updated = await database.query(`UPDATE conversation_participants p SET last_read_seq = GREATEST(p.last_read_seq, $3)
+    FROM conversations c WHERE p.conversation_id = c.id AND p.conversation_id = $1 AND p.user_id = $2
+      AND p.left_at IS NULL AND $3 <= c.last_message_seq RETURNING p.last_read_seq`, [id, actor, seq]);
+  if (!updated.rowCount) throw fail(400, 'INVALID_REQUEST', 'Read sequence exceeds conversation');
+  res.json({ lastReadSeq: updated.rows[0].last_read_seq });
+}));
+
+router.patch('/conversations/:id/participants/me', asyncRoute(async (req, res) => {
+  const id = conversationId(req);
+  const actor = userId(req);
+  const { pinned, muted } = req.body || {};
+  if ((pinned === undefined && muted === undefined) || (pinned !== undefined && typeof pinned !== 'boolean') ||
+      (muted !== undefined && typeof muted !== 'boolean')) throw fail(400, 'INVALID_REQUEST', 'Invalid participant settings');
+  await requireParticipant(database, id, actor);
+  const result = await database.query(`UPDATE conversation_participants SET
+    pinned_at = CASE WHEN $3::boolean IS NULL THEN pinned_at WHEN $3 THEN COALESCE(pinned_at, NOW()) ELSE NULL END,
+    muted = COALESCE($4::boolean, muted) WHERE conversation_id = $1 AND user_id = $2 AND left_at IS NULL
+    RETURNING pinned_at, muted`, [id, actor, pinned ?? null, muted ?? null]);
+  res.json(result.rows[0]);
+}));
+
+module.exports = { router, userId, conversationId, requireParticipant, asyncRoute, fail };

@@ -7,6 +7,7 @@ runner({
   dir: path.join(__dirname, '..', 'migrations'),
   direction: 'up',
   migrationsTable: 'pgmigrations',
+  checkOrder: true,
   count: Infinity
 }).catch(error => {
   console.error('Chat database migration failed:', error.message);
