@@ -61,6 +61,7 @@ public class MarketplaceChatInternalController {
             result.put("title", booking.getServiceName());
             result.put("eventId", booking.getEventId());
             result.put("bookingStatus", booking.getStatus());
+            result.put("cancelledAt", booking.getCancelledAt());
             result.put("contactUnlocked", "CONFIRMED".equals(booking.getStatus()) && booking.getDepositVerifiedAt() != null);
         } else throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         return result;

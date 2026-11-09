@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.Instant;
 
 @Service
 public class BookingCommandService {
@@ -28,6 +29,7 @@ public class BookingCommandService {
         } else if ("CANCELLED".equals(next)) {
             if (!vendor && !organizer) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             if ("CANCELLED".equals(booking.getStatus())) return booking;
+            booking.setCancelledAt(Instant.now());
         } else {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Use the admin deposit verification endpoint to confirm");
         }
