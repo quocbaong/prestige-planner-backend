@@ -72,6 +72,40 @@ router.get('/vendors/:vendorId/sla-metrics', asyncRoute(async (req, res) => {
     vendorAvgResponseMinutes: result.rows[0]?.avg_response_minutes ?? null });
 }));
 
+router.post('/admin/messages/:id/redact', asyncRoute(async (req, res) => {
+  const actor = userId(req);
+  if (!['ADMIN', 'ROLE_ADMIN'].includes(String(req.auth.role || '').toUpperCase())) throw fail(403, 'FORBIDDEN', 'Admin role required');
+  const id = conversationId(req);
+  const reason = req.body?.reason;
+  if (typeof reason !== 'string' || reason.trim().length < 10 || reason.length > 2000) {
+    throw fail(400, 'INVALID_REQUEST', 'Reason must contain at least 10 characters');
+  }
+  const replacement = '[Tin nhắn đã bị Quản trị viên ẩn do vi phạm tiêu chuẩn cộng đồng]';
+  const client = await database.connect();
+  let message;
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(`UPDATE messages SET original_body=COALESCE(original_body,body), body=$2,
+      moderation_status='REDACTED', redacted_by=$3, redacted_at=NOW()
+      WHERE id=$1 AND moderation_status <> 'REDACTED' RETURNING conversation_id,seq,body`, [id, replacement, actor]);
+    if (!result.rowCount) {
+      const exists = await client.query('SELECT 1 FROM messages WHERE id=$1', [id]);
+      throw exists.rowCount ? fail(409, 'MESSAGE_ALREADY_REDACTED', 'Message has already been redacted') : fail(404, 'MESSAGE_NOT_FOUND', 'Message not found');
+    }
+    message = result.rows[0];
+    await client.query(`UPDATE conversations SET last_message_preview=$3 WHERE id=$1 AND last_message_seq=$2`,
+      [message.conversation_id, message.seq, replacement]);
+    await client.query(`INSERT INTO chat_audit_logs (id,actor_id,actor_role,action,target_type,target_id,metadata,correlation_id)
+      VALUES ($1,$2,'ADMIN','MESSAGE_REDACTED','MESSAGE',$3,$4,$5)`,
+    [randomUUID(), actor, id, JSON.stringify({ reason: reason.trim() }), req.correlationId]);
+    await client.query('COMMIT');
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
+  publish(message.conversation_id, 'message:redacted', { messageId: id, body: message.body });
+  publishUpdate(message.conversation_id);
+  res.json({ messageId: id, body: message.body });
+}));
+
 router.post('/admin/conversations/:id/sla/cancel-spam', asyncRoute(async (req, res) => {
   const actor = userId(req);
   if (!['ADMIN', 'ROLE_ADMIN'].includes(String(req.auth.role || '').toUpperCase())) throw fail(403, 'FORBIDDEN', 'Admin role required');

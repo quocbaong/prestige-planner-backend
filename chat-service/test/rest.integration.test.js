@@ -345,6 +345,18 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
     assert.equal(newConversation.status, 201);
     tracker = await admin.query(`SELECT status FROM "${schema}".vendor_sla_trackers WHERE conversation_id=$1`, [newConversation.body.id]);
     assert.equal(tracker.rows[0].status, 'PENDING');
+    const messageRow = await admin.query(`SELECT id,original_body FROM "${schema}".messages WHERE conversation_id=$1 ORDER BY seq LIMIT 1`, [conversationId]);
+    const messageId = messageRow.rows[0].id;
+    assert.equal((await api(`/admin/messages/${messageId}/redact`, organizer, 'POST', { reason: 'Test reason for moderation' })).status, 403);
+    assert.equal((await api(`/admin/messages/${messageId}/redact`, adminToken, 'POST', { reason: 'short' })).status, 400);
+    assert.equal((await api(`/admin/messages/${messageId}/redact`, adminToken, 'POST', { reason: 'Test reason for moderation' })).status, 200);
+    const redacted = await admin.query(`SELECT body,original_body,moderation_status FROM "${schema}".messages WHERE id=$1`, [messageId]);
+    assert.equal(redacted.rows[0].moderation_status, 'REDACTED');
+    assert.equal(redacted.rows[0].original_body, messageRow.rows[0].original_body);
+    assert.ok(!redacted.rows[0].body.includes('0901234567'));
+    assert.equal((await api(`/admin/messages/${messageId}/redact`, adminToken, 'POST', { reason: 'Test reason for moderation' })).status, 409);
+    const audit = await admin.query(`SELECT metadata FROM "${schema}".chat_audit_logs WHERE target_id=$1 AND action='MESSAGE_REDACTED'`, [messageId]);
+    assert.equal(audit.rows[0].metadata.reason, 'Test reason for moderation');
   } finally {
     if (appServer) await new Promise(resolve => appServer.close(resolve));
     if (dependencyServer) await new Promise(resolve => dependencyServer.close(resolve));
