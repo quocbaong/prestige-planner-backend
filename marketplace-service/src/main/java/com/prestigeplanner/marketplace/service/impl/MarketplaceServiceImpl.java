@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -33,6 +34,16 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     private final ServicePackageRepository serviceRepository;
     private final ServiceBookingRepository bookingRepository;
     private final VendorChatMetricsRepository vendorMetrics;
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ServicePackage> getRankedServices(String status, String categoryId, String search, String vendorId, Long minPrice, Long maxPrice) {
+        List<ServicePackage> services = new ArrayList<>(getServices(status, categoryId, search, vendorId, minPrice, maxPrice));
+        services.sort(Comparator.comparingDouble((ServicePackage service) -> service.getRankScore() == null ? 0.0 : service.getRankScore())
+                .reversed().thenComparing(ServicePackage::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(ServicePackage::getId));
+        return services;
+    }
 
     @Override
     @Transactional(readOnly = true)

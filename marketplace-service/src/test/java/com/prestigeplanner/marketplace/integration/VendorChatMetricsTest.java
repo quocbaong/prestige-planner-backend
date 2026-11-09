@@ -44,6 +44,8 @@ class VendorChatMetricsTest {
         when(packages.findAll(any(Specification.class))).thenReturn(List.of(low, high));
         when(metrics.findAllById(anyIterable())).thenReturn(List.of(slow));
         var service = new MarketplaceServiceImpl(packages, bookings, metrics);
+        assertEquals(List.of("low", "high"), service.getServices("ACTIVE", null, null, null, null, null).stream().map(ServicePackage::getId).toList());
+        assertEquals(List.of("high", "low"), service.getRankedServices("ACTIVE", null, null, null, null, null).stream().map(ServicePackage::getId).toList());
         var controller = new MarketplaceController(service, null, null);
         var result = controller.getServices("ACTIVE", null, null, null, null, null).getBody();
         assertNotNull(result);
