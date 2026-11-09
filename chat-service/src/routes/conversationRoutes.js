@@ -3,6 +3,7 @@ const { database } = require('../config/dependencies');
 const { randomUUID } = require('node:crypto');
 const { emitConversation, emitConversationUpdated } = require('../realtime/realtime');
 const { log } = require('../observability/logger');
+const { participantsProjection } = require('../domain/conversationProjection');
 
 function publish(id, event, payload, except) {
   emitConversation(id, event, payload, except).catch(error => log('error', 'realtime.emit.failed', { error: error.message }));
@@ -266,9 +267,10 @@ router.get('/conversations', asyncRoute(async (req, res) => {
     } catch (_) { throw fail(400, 'INVALID_REQUEST', 'Invalid cursor'); }
   }
   const result = await database.query(`SELECT c.id, c.type, c.kind, c.context_type, c.context_id, c.stage,
-      c.handling_status, c.topic, c.title, c.last_message_seq, c.last_message_at, c.last_message_preview,
+      c.handling_status, c.topic, c.title, c.vendor_id, c.organizer_id, c.last_message_seq, c.last_message_at, c.last_message_preview,
       c.created_at, to_char(COALESCE(c.last_message_at, c.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at,
       p.last_read_seq, p.pinned_at, p.muted,
+      ${participantsProjection},
       (SELECT count(*)::int FROM messages m WHERE m.conversation_id = c.id AND m.seq > p.last_read_seq AND m.sender_id <> p.user_id) AS unread_count
     FROM conversations c JOIN conversation_participants p ON p.conversation_id = c.id
     WHERE p.user_id = $1 AND p.left_at IS NULL

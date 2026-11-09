@@ -112,7 +112,17 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
     assert.equal((await api(`/conversations/${conversationId}/read`, vendor, 'POST', { seq: 1 })).status, 200);
     assert.equal((await api('/unread-count', vendor)).body.unreadCount, 0);
     assert.equal((await api(`/conversations/${conversationId}/participants/me`, vendor, 'PATCH', { pinned: true, muted: true })).status, 200);
-    assert.equal((await api('/conversations?filter=pinned', vendor)).body.conversations.length, 1);
+    const vendorList = (await api('/conversations?filter=pinned', vendor)).body.conversations;
+    assert.equal(vendorList.length, 1);
+    assert.equal(vendorList[0].vendor_id, 'vendor-1');
+    assert.equal(vendorList[0].organizer_id, 'organizer-1');
+    assert.deepEqual(vendorList[0].participants.map(p => p.user_id), ['organizer-1', 'vendor-1']);
+    assert.equal(vendorList[0].participants.find(p => p.user_id === 'vendor-1').role, 'VENDOR');
+    assert.ok(vendorList[0].pinned_at);
+    const organizerList = (await api('/conversations', organizer)).body.conversations;
+    assert.equal(organizerList[0].pinned_at, null, 'pin is specific to the caller');
+    assert.deepEqual(organizerList[0].participants, vendorList[0].participants);
+    assert.equal((await api('/conversations', outsider)).body.conversations.length, 0);
     for (const [clientMessageId, body] of [['message-2', 'test@example.com'], ['message-3', 'không qua sàn']]) {
       result = await api(`/conversations/${conversationId}/messages`, organizer, 'POST', { clientMessageId, kind: 'TEXT', body });
       assert.equal(result.status, 201);
@@ -289,6 +299,10 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
     rows = await admin.query(`SELECT id FROM "${schema}".messages WHERE conversation_id=$1 AND kind='SYSTEM'`, [eventConversationId]);
     assert.equal(rows.rowCount, 1);
     assert.equal((await api('/conversations?filter=ticket_holder', eventOrganizer)).body.conversations.length, 2);
+    const eventList = (await api('/conversations?filter=ticket_holder', eventOrganizer)).body.conversations;
+    const upgradedAttendee = eventList.find(item => item.id === eventConversationId).participants.find(p => p.user_id === attendeeId);
+    assert.equal(upgradedAttendee.participant_badge, 'TICKET_HOLDER');
+    assert.equal(upgradedAttendee.registration_code, 'ORDER-1');
     let tracker = await admin.query(`SELECT status FROM "${schema}".vendor_sla_trackers WHERE conversation_id=$1`, [conversationId]);
     assert.equal(tracker.rows[0].status, 'PENDING', 'masked inquiry must create an SLA tracker');
     result = await api(`/conversations/${conversationId}/messages`, vendor, 'POST',

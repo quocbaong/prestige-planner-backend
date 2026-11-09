@@ -6,6 +6,7 @@ const { redis: redisConfig } = require('../config/environment');
 const { database } = require('../config/dependencies');
 const { verifyToken } = require('../middleware/auth');
 const { log } = require('../observability/logger');
+const { participantsProjection } = require('../domain/conversationProjection');
 
 let io;
 let pub;
@@ -35,8 +36,9 @@ async function requestSync(conversationId) {
 async function emitConversationUpdated(conversationId) {
   if (!io) return;
   const result = await database.query(`SELECT c.id, c.type, c.kind, c.context_type, c.context_id,
-    c.stage, c.handling_status, c.topic, c.title, c.last_message_seq, c.last_message_at,
+    c.stage, c.handling_status, c.topic, c.title, c.vendor_id, c.organizer_id, c.last_message_seq, c.last_message_at,
     c.last_message_preview, c.created_at, p.user_id, p.last_read_seq, p.pinned_at, p.muted,
+    ${participantsProjection},
     (SELECT count(*)::int FROM messages m WHERE m.conversation_id=c.id AND m.seq>p.last_read_seq AND m.sender_id<>p.user_id) AS unread_count
     FROM conversations c JOIN conversation_participants p ON p.conversation_id=c.id
     WHERE c.id=$1 AND p.left_at IS NULL`, [conversationId]);
