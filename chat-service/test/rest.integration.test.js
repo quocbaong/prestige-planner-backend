@@ -30,6 +30,9 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
     const publicJwk = { ...await exportJWK(publicKey), kid: 'integration-key', alg: 'RS256', use: 'sig' };
     let marketplaceAvailable = true;
     let bookingUnlocked = false;
+    let bookingStatus = 'REQUESTED';
+    let bookingCancelledAt = null;
+    let eventEndDate = null;
     let orderAvailable = true;
     let confirmedTicket = false;
     let publishedEvent = true;
@@ -41,7 +44,7 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
       res.setHeader('Content-Type', 'application/json');
       if (url.pathname === '/jwks') return res.end(JSON.stringify({ keys: [publicJwk] }));
       const eventMatch = url.pathname.match(/^\/api\/v1\/internal\/events\/([^/]+)\/ownership$/);
-      if (eventMatch) return res.end(JSON.stringify({ eventId: eventMatch[1], organizerId, title: 'Event', status: publishedEvent ? 'PUBLISHED' : 'DRAFT', isApproved: true }));
+      if (eventMatch) return res.end(JSON.stringify({ eventId: eventMatch[1], organizerId, title: 'Event', endDate: eventEndDate, status: publishedEvent ? 'PUBLISHED' : 'DRAFT', isApproved: true }));
       if (url.pathname.startsWith('/api/v1/internal/orders/events/')) {
         if (!orderAvailable) { res.statusCode = 503; return res.end('{}'); }
         return res.end(JSON.stringify({ hasConfirmedTicket: confirmedTicket, registrationCode: confirmedTicket ? 'ORDER-1' : null }));
@@ -54,7 +57,8 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
       const type = url.searchParams.get('contextType');
       if (type === 'SERVICE' && actor !== 'organizer-1') { res.statusCode = 403; return res.end('{}'); }
       res.end(JSON.stringify({ organizerId: 'organizer-1', vendorId: 'vendor-1', title: 'Example',
-        organizerName: 'Organizer', vendorName: 'Vendor', contactUnlocked: type === 'BOOKING' && bookingUnlocked }));
+        organizerName: 'Organizer', vendorName: 'Vendor', bookingStatus, cancelledAt: bookingCancelledAt,
+        contactUnlocked: type === 'BOOKING' && bookingUnlocked }));
     });
     await new Promise(resolve => dependencyServer.listen(0, '127.0.0.1', resolve));
     const dependencyUrl = `http://127.0.0.1:${dependencyServer.address().port}`;
@@ -166,6 +170,14 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
     assert.deepEqual(concurrent.map(x => x.status).sort(), [200, 201]);
     rows = await admin.query(`SELECT id FROM "${schema}".messages WHERE sender_id='organizer-1' AND client_message_id='concurrent-1'`);
     assert.equal(rows.rowCount, 1);
+    const messageEvents = await admin.query(`SELECT payload FROM "${schema}".outbox_events
+      WHERE event_type='MessageReceived' AND payload->'payload'->>'messageId'=$1`, [rows.rows[0].id]);
+    assert.equal(messageEvents.rowCount, 1, 'idempotent retry must not create a duplicate message event');
+    const bookingEvents = await admin.query(`SELECT payload FROM "${schema}".outbox_events
+      WHERE event_type='MessageReceived' AND aggregate_id=$1`, [booking.body.id]);
+    assert.ok(bookingEvents.rowCount >= 2);
+    assert.ok(bookingEvents.rows.every(row => !JSON.stringify(row.payload).includes('0901234567')),
+      'outbox events must not contain contact information even after booking unlocks');
     marketplaceAvailable = false;
     result = await api(`/conversations/${booking.body.id}/messages`, organizer, 'POST',
       { clientMessageId: 'booking-2', kind: 'TEXT', body: '0901234567' });
@@ -200,6 +212,9 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
     assert.equal((await api(`/conversations/${eventConversationId}/handling-status`, attendee, 'PATCH', { handlingStatus: 'OPEN' })).status, 403);
     await admin.query(`UPDATE "${schema}".conversations SET stage='CLOSED',previous_stage='INQUIRY',closed_at=NOW() WHERE id=$1`, [eventConversationId]);
     assert.equal((await api('/conversations', attendee, 'POST', eventPayload)).status, 200);
+    rows = await admin.query(`SELECT stage,closed_at FROM "${schema}".conversations WHERE id=$1`, [eventConversationId]);
+    assert.equal(rows.rows[0].stage, 'INQUIRY');
+    assert.equal(rows.rows[0].closed_at, null);
     assert.equal((await sendEvent(eventOrganizer, 'organizer-after-reopen')).status, 403);
     assert.equal((await sendEvent(attendee, 'attendee-after-reopen')).status, 201);
     assert.equal((await sendEvent(eventOrganizer, 'organizer-after-reopen')).status, 201);
@@ -357,6 +372,131 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
     assert.equal((await api(`/admin/messages/${messageId}/redact`, adminToken, 'POST', { reason: 'Test reason for moderation' })).status, 409);
     const audit = await admin.query(`SELECT metadata FROM "${schema}".chat_audit_logs WHERE target_id=$1 AND action='MESSAGE_REDACTED'`, [messageId]);
     assert.equal(audit.rows[0].metadata.reason, 'Test reason for moderation');
+    const { sweepInquiryLifecycle } = require('../src/integration/lifecycleWorker');
+    await admin.query(`UPDATE "${schema}".conversations SET last_message_at=NOW()-INTERVAL '15 days',is_disputed=true WHERE id=$1`, [newConversation.body.id]);
+    await sweepInquiryLifecycle();
+    rows = await admin.query(`SELECT stage FROM "${schema}".conversations WHERE id=$1`, [newConversation.body.id]);
+    assert.equal(rows.rows[0].stage, 'INQUIRY');
+    await admin.query(`UPDATE "${schema}".conversations SET is_disputed=false WHERE id=$1`, [newConversation.body.id]);
+    await sweepInquiryLifecycle();
+    rows = await admin.query(`SELECT stage,previous_stage FROM "${schema}".conversations WHERE id=$1`, [newConversation.body.id]);
+    assert.equal(rows.rows[0].stage, 'CLOSED');
+    assert.equal(rows.rows[0].previous_stage, 'INQUIRY');
+    assert.equal((await api(`/conversations/${newConversation.body.id}/messages`, vendor, 'POST',
+      { clientMessageId: 'reopen-inquiry', kind: 'TEXT', body: 'Follow up' })).status, 201);
+    rows = await admin.query(`SELECT stage,closed_at FROM "${schema}".conversations WHERE id=$1`, [newConversation.body.id]);
+    assert.equal(rows.rows[0].stage, 'INQUIRY');
+    assert.equal(rows.rows[0].closed_at, null);
+    await admin.query(`UPDATE "${schema}".conversations SET stage='CLOSED',previous_stage='INQUIRY',closed_at=NOW()-INTERVAL '31 days' WHERE id=$1`, [newConversation.body.id]);
+    await sweepInquiryLifecycle();
+    rows = await admin.query(`SELECT stage,archived_at FROM "${schema}".conversations WHERE id=$1`, [newConversation.body.id]);
+    assert.equal(rows.rows[0].stage, 'ARCHIVED');
+    assert.ok(rows.rows[0].archived_at);
+    assert.equal((await api(`/conversations/${newConversation.body.id}/messages`, vendor, 'POST',
+      { clientMessageId: 'archived-inquiry', kind: 'TEXT', body: 'Blocked' })).status, 409);
+    const { sweepDatedLifecycle } = require('../src/integration/lifecycleWorker');
+    eventEndDate = new Date(Date.now() + 30 * 86400000).toISOString();
+    await sweepDatedLifecycle();
+    rows = await admin.query(`SELECT updated_at::text,archive_after_at::text FROM "${schema}".conversations WHERE id=$1`, [eventConversationId]);
+    const unchanged = rows.rows[0];
+    await sweepDatedLifecycle();
+    rows = await admin.query(`SELECT updated_at::text,archive_after_at::text FROM "${schema}".conversations WHERE id=$1`, [eventConversationId]);
+    assert.deepEqual(rows.rows[0], unchanged, 'unchanged lifecycle state must not update the conversation');
+    eventEndDate = new Date(Date.now() + 31 * 86400000).toISOString();
+    await sweepDatedLifecycle();
+    rows = await admin.query(`SELECT archive_after_at::text FROM "${schema}".conversations WHERE id=$1`, [eventConversationId]);
+    assert.notEqual(rows.rows[0].archive_after_at, unchanged.archive_after_at, 'changed event end date must update archive deadline');
+    bookingStatus = 'CANCELLED';
+    bookingCancelledAt = new Date(Date.now() - 15 * 86400000).toISOString();
+    eventEndDate = new Date(Date.now() - 8 * 86400000).toISOString();
+    await sweepDatedLifecycle();
+    rows = await admin.query(`SELECT stage FROM "${schema}".conversations WHERE id=$1`, [booking.body.id]);
+    assert.equal(rows.rows[0].stage, 'ARCHIVED');
+    rows = await admin.query(`SELECT stage FROM "${schema}".conversations WHERE id=$1`, [eventConversationId]);
+    assert.equal(rows.rows[0].stage, 'ARCHIVED');
+    publishedEvent = false;
+    const archivedEvent = await api('/conversations', attendee, 'POST', eventPayload);
+    assert.equal(archivedEvent.status, 200);
+    assert.equal(archivedEvent.body.id, eventConversationId);
+    assert.equal((await api(`/conversations/${eventConversationId}/messages`, attendee)).status, 200);
+    publishedEvent = true;
+    const archivedWithMessage = await api('/conversations', attendee, 'POST', { ...eventPayload,
+      initialMessage: { clientMessageId: 'archived-event-initial', kind: 'TEXT', body: 'New message' } });
+    assert.equal(archivedWithMessage.status, 409);
+    assert.equal(archivedWithMessage.body.code, 'CONVERSATION_ARCHIVED');
+    const rejected = await sendEvent(attendee, 'archived-event-new-message');
+    assert.equal(rejected.status, 409);
+    assert.equal(rejected.body.code, 'CONVERSATION_ARCHIVED');
+    const retry = await sendEvent(attendee, 'attendee-after-reopen');
+    assert.equal(retry.status, 200, 'retrying an existing message must not create a new message');
+    rows = await admin.query(`SELECT count(*)::int AS count FROM "${schema}".messages WHERE sender_id=$1 AND client_message_id='attendee-after-reopen'`, [attendeeId]);
+    assert.equal(rows.rows[0].count, 1);
+
+    const { publishPending } = require('../src/integration/outboxPublisher');
+    await admin.query(`DELETE FROM "${schema}".outbox_events`);
+    const outboxId = randomUUID();
+    await admin.query(`INSERT INTO "${schema}".outbox_events (id,aggregate_type,aggregate_id,event_type,payload)
+      VALUES ($1,'CONVERSATION','test','MessageReceived','{}')`, [outboxId]);
+    const failingProducer = { connect: async () => {}, send: async () => { throw new Error('Kafka unavailable'); } };
+    await assert.rejects(publishPending({ runOnce: true, producer: failingProducer }), /Kafka unavailable/);
+    rows = await admin.query(`SELECT status,retry_count FROM "${schema}".outbox_events WHERE id=$1`, [outboxId]);
+    assert.equal(rows.rows[0].status, 'PENDING');
+    assert.equal(rows.rows[0].retry_count, 1);
+    let releaseSend, enteredSend;
+    const entered = new Promise(resolve => { enteredSend = resolve; });
+    const release = new Promise(resolve => { releaseSend = resolve; });
+    let sends = 0;
+    const producer1 = { connect: async () => {}, send: async () => { sends++; enteredSend(); await release; } };
+    const producer2 = { connect: async () => {}, send: async () => { sends++; } };
+    const firstPublish = publishPending({ runOnce: true, producer: producer1 });
+    await entered;
+    try { await publishPending({ runOnce: true, producer: producer2 }); }
+    finally { releaseSend(); await firstPublish; }
+    assert.equal(sends, 1, 'another instance must skip the locked event');
+    rows = await admin.query(`SELECT status,retry_count FROM "${schema}".outbox_events WHERE id=$1`, [outboxId]);
+    assert.equal(rows.rows[0].status, 'PUBLISHED');
+    assert.equal(rows.rows[0].retry_count, 1);
+    if (process.env.CHAT_TEST_KAFKA_BROKERS) {
+      const { Kafka } = require('kafkajs');
+      const kafka = new Kafka({ clientId: 'chat-outbox-acceptance', brokers: process.env.CHAT_TEST_KAFKA_BROKERS.split(',') });
+      const adminKafka = kafka.admin();
+      const producer = kafka.producer();
+      const group = `chat-outbox-test-${randomUUID()}`;
+      const consumer = kafka.consumer({ groupId: group });
+      const topic = `chat-outbox-test-${randomUUID()}`;
+      const previousTopic = process.env.CHAT_EVENTS_TOPIC;
+      await adminKafka.connect();
+      try {
+        await adminKafka.createTopics({ topics: [{ topic, numPartitions: 1, replicationFactor: 1 }], waitForLeaders: true });
+        await consumer.connect();
+        await consumer.subscribe({ topic, fromBeginning: true });
+        let received;
+        const message = new Promise(resolve => { received = resolve; });
+        await consumer.run({ eachMessage: async ({ message: item }) => received(JSON.parse(item.value.toString())) });
+        const eventId = randomUUID();
+        const payload = { eventId, eventType: 'MessageReceived', payload: { body: 'safe message' } };
+        await admin.query(`INSERT INTO "${schema}".outbox_events(id,aggregate_type,aggregate_id,event_type,payload)
+          VALUES ($1,'CONVERSATION','kafka-test','MessageReceived',$2::jsonb)`, [eventId, JSON.stringify(payload)]);
+        process.env.CHAT_EVENTS_TOPIC = topic;
+        await publishPending({ runOnce: true, producer });
+        let timeout;
+        try {
+          const observed = await Promise.race([message, new Promise((_, reject) => {
+            timeout = setTimeout(() => reject(new Error('Kafka test did not receive outbox event')), 15000);
+          })]);
+          assert.deepEqual(observed, payload);
+        } finally { clearTimeout(timeout); }
+        rows = await admin.query(`SELECT status FROM "${schema}".outbox_events WHERE id=$1`, [eventId]);
+        assert.equal(rows.rows[0].status, 'PUBLISHED');
+      } finally {
+        if (previousTopic === undefined) delete process.env.CHAT_EVENTS_TOPIC; else process.env.CHAT_EVENTS_TOPIC = previousTopic;
+        await consumer.disconnect().catch(() => {});
+        await producer.disconnect().catch(() => {});
+        if (group) await adminKafka.deleteGroups([group]).catch(() => {});
+        await adminKafka.deleteTopics({ topics: [topic] }).catch(() => {});
+        await adminKafka.disconnect();
+      }
+    }
   } finally {
     if (appServer) await new Promise(resolve => appServer.close(resolve));
     if (dependencyServer) await new Promise(resolve => dependencyServer.close(resolve));

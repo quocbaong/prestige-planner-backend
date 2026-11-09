@@ -195,7 +195,7 @@ async function createEventConversation(req, res, actor, eventId, topic, initialM
   if (String(req.auth.role || '').toUpperCase() !== 'ATTENDEE') throw fail(403, 'FORBIDDEN', 'Only attendees can open event conversations');
   if (initialMessage !== undefined) validateMessage(initialMessage);
   const { verifyEvent, getAttendeeStatus } = require('../integration/attendeeContextClient');
-  const event = await verifyEvent(eventId);
+  const event = await verifyEvent(eventId, { allowUnavailable: true });
   if (event.organizerId === actor) throw fail(403, 'FORBIDDEN', 'Cannot contact yourself');
   const client = await database.connect();
   let id, created = false, firstMessage, reopened = false;
@@ -209,14 +209,18 @@ async function createEventConversation(req, res, actor, eventId, topic, initialM
       const conversation = existing.rows[0];
       if (conversation.organizer_id !== event.organizerId) throw fail(403, 'FORBIDDEN', 'Event organizer has changed');
       id = conversation.id;
+      if ((!event.isApproved || event.status !== 'PUBLISHED') && !(conversation.stage === 'ARCHIVED' && initialMessage === undefined)) {
+        throw fail(403, 'EVENT_UNAVAILABLE_FOR_CHAT', 'Event is not available for chat');
+      }
       if (conversation.stage === 'CLOSED') {
         const result = await client.query(`UPDATE conversations SET stage=COALESCE(previous_stage,'INQUIRY'),
-          event_reply_after_seq=last_message_seq, updated_at=NOW()
+          event_reply_after_seq=last_message_seq, closed_at=NULL, updated_at=NOW()
           WHERE id=$1 AND closed_at IS NOT NULL AND closed_at > NOW() - INTERVAL '30 days' RETURNING id`, [id]);
         if (!result.rowCount) throw fail(409, 'CONVERSATION_CLOSED', 'Conversation cannot be reopened');
         reopened = true;
       }
     } else {
+      if (!event.isApproved || event.status !== 'PUBLISHED') throw fail(403, 'EVENT_UNAVAILABLE_FOR_CHAT', 'Event is not available for chat');
       const status = await getAttendeeStatus(eventId, actor);
       if (!status.hasConfirmedTicket) {
         const daily = await client.query(`SELECT count(*)::int AS count FROM conversations

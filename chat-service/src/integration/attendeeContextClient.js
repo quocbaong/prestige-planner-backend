@@ -14,14 +14,14 @@ async function requestJson(baseUrl, path, token, service) {
   catch (_) { throw fail(503, `${service}_UNAVAILABLE`, `${service} verification is unavailable`); }
 }
 
-async function verifyEvent(eventId) {
+async function verifyEvent(eventId, { allowUnavailable = false } = {}) {
   const event = await requestJson(process.env.EVENT_SERVICE_URL || 'http://localhost:8083',
     `/api/v1/internal/events/${encodeURIComponent(eventId)}/ownership`, process.env.EVENT_COMPATIBILITY_TOKEN, 'EVENT');
   if (event.eventId !== eventId || typeof event.organizerId !== 'string' || !event.organizerId ||
       typeof event.isApproved !== 'boolean' || typeof event.status !== 'string') {
     throw fail(503, 'EVENT_UNAVAILABLE', 'EVENT verification is unavailable');
   }
-  if (!event.isApproved || event.status !== 'PUBLISHED') throw fail(403, 'EVENT_UNAVAILABLE_FOR_CHAT', 'Event is not available for chat');
+  if (!allowUnavailable && (!event.isApproved || event.status !== 'PUBLISHED')) throw fail(403, 'EVENT_UNAVAILABLE_FOR_CHAT', 'Event is not available for chat');
   return event;
 }
 

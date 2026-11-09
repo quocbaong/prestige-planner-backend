@@ -16,11 +16,13 @@ async function sendMessageInTransaction(client, { conversationId, actor, clientM
     const locked = await client.query('SELECT stage, context_type, event_reply_after_seq FROM conversations WHERE id=$1 FOR UPDATE', [conversationId]);
     if (locked.rows[0].stage === 'ARCHIVED') throw fail(409, 'CONVERSATION_ARCHIVED', 'Conversation is archived');
     if (locked.rows[0].stage === 'CLOSED') {
-      if (conversation.context_type !== 'EVENT' || conversation.participant_role !== 'ATTENDEE') {
+      if (conversation.context_type === 'EVENT' && conversation.participant_role !== 'ATTENDEE') {
         throw fail(409, 'CONVERSATION_CLOSED', 'Conversation is closed');
       }
       const reopened = await client.query(`UPDATE conversations SET stage=COALESCE(previous_stage,'INQUIRY'),
-        event_reply_after_seq=last_message_seq, updated_at=NOW() WHERE id=$1 AND closed_at IS NOT NULL
+        event_reply_after_seq=CASE WHEN context_type='EVENT' THEN last_message_seq ELSE event_reply_after_seq END,
+        closed_at=NULL, updated_at=NOW() WHERE id=$1 AND closed_at IS NOT NULL
+        AND (context_type='EVENT' OR previous_stage IN ('INQUIRY','NEGOTIATION'))
         AND closed_at > NOW() - INTERVAL '30 days' RETURNING event_reply_after_seq`, [conversationId]);
       if (!reopened.rowCount) throw fail(409, 'CONVERSATION_CLOSED', 'Conversation cannot be reopened');
       locked.rows[0].event_reply_after_seq = reopened.rows[0].event_reply_after_seq;
@@ -54,6 +56,12 @@ async function sendMessageInTransaction(client, { conversationId, actor, clientM
       VALUES ($1, $2, $3, $4, $5, $6, 'TEXT', $7, $8, $9) RETURNING ${publicColumns}`,
     [messageId, conversationId, seq.rows[0].last_message_seq, actor, conversation.participant_role,
       clientMessageId, filtered.body, filtered.masked ? body : null, filtered.masked ? 'MASKED' : 'CLEAN']);
+    const eventId = randomUUID();
+    const envelope = { eventId, eventType: 'MessageReceived', eventVersion: 'v1', source: 'chat-service',
+      payload: { conversationId, messageId, seq: String(seq.rows[0].last_message_seq), senderId: actor,
+        body: filterContact(filtered.body).body, createdAt: inserted.rows[0].created_at } };
+    await client.query(`INSERT INTO outbox_events (id,aggregate_type,aggregate_id,event_type,payload)
+      VALUES ($1,'CONVERSATION',$2,'MessageReceived',$3::jsonb)`, [eventId, conversationId, JSON.stringify(envelope)]);
     if (conversation.sla_tracking_eligible && ['SERVICE', 'BOOKING', 'RFP'].includes(conversation.context_type)) {
       if (conversation.participant_role === 'ORGANIZER') {
         await client.query(`INSERT INTO vendor_sla_trackers

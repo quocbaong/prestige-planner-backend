@@ -7,6 +7,8 @@ const { closeDependencies } = require('./config/dependencies');
 const { startRealtime, stopRealtime } = require('./realtime/realtime');
 const { startOrderEvents, stopOrderEvents } = require('./integration/orderEvents');
 const { verifyVendorSlaSchema, startVendorSlaWorker, stopVendorSlaWorker } = require('./integration/vendorSlaWorker');
+const { startOutboxPublisher, stopOutboxPublisher } = require('./integration/outboxPublisher');
+const { startLifecycleWorker, stopLifecycleWorker } = require('./integration/lifecycleWorker');
 
 const server = http.createServer(app);
 let shuttingDown = false;
@@ -16,6 +18,8 @@ async function startServer() {
   await startRealtime(server);
   await startOrderEvents();
   startVendorSlaWorker();
+  startOutboxPublisher();
+  startLifecycleWorker();
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, () => {
@@ -33,6 +37,8 @@ async function shutdown(signal) {
 
   try {
     await stopVendorSlaWorker();
+    await stopLifecycleWorker();
+    await stopOutboxPublisher();
     await stopOrderEvents();
     await stopRealtime();
     await closeDependencies();

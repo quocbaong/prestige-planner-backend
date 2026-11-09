@@ -1,15 +1,10 @@
-const { Kafka, logLevel } = require('kafkajs');
 const { database } = require('../config/dependencies');
 const { recordMetrics } = require('../domain/vendorSla');
 const { log } = require('../observability/logger');
 
 let stopped = true;
 let sweepTimer;
-let publishTimer;
 let sweepTask;
-let publishTask;
-let producer;
-let connected = false;
 
 async function verifyVendorSlaSchema() {
   const client = await database.connect();
@@ -60,53 +55,19 @@ async function sweepExpired({ runOnce = false } = {}) {
   }
 }
 
-async function publishPending() {
-  if (!connected) { await producer.connect(); connected = true; }
-  while (!stopped) {
-    const client = await database.connect();
-    let found;
-    try {
-      await client.query('BEGIN');
-      const result = await client.query(`SELECT id, aggregate_id, payload FROM outbox_events
-        WHERE status='PENDING' AND event_type='VendorChatMetricsUpdated'
-        ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1`);
-      found = result.rowCount > 0;
-      if (found) {
-        const row = result.rows[0];
-        await producer.send({ topic: process.env.CHAT_EVENTS_TOPIC || 'prestige-planner.chat.events.v1',
-          messages: [{ key: row.aggregate_id, value: JSON.stringify(row.payload) }] });
-        await client.query("UPDATE outbox_events SET status='PUBLISHED' WHERE id=$1", [row.id]);
-      }
-      await client.query('COMMIT');
-    } catch (error) { await client.query('ROLLBACK'); connected = false; throw error; }
-    finally { client.release(); }
-    if (!found) break;
-  }
-}
-
 function scheduleSweep() {
   if (stopped) return;
   sweepTask = sweepExpired().catch(error => log('error', 'vendor.sla.sweep.failed', { error: error.message }))
     .finally(() => { if (!stopped) sweepTimer = setTimeout(scheduleSweep, 15 * 60 * 1000); });
 }
-function schedulePublish() {
-  if (stopped) return;
-  publishTask = publishPending().catch(error => log('error', 'vendor.sla.publish.failed', { error: error.message }))
-    .finally(() => { if (!stopped) publishTimer = setTimeout(schedulePublish, 2000); });
-}
 function startVendorSlaWorker() {
   stopped = false;
-  const brokers = (process.env.KAFKA_BROKERS || 'localhost:9092').split(',').map(s => s.trim()).filter(Boolean);
-  producer = new Kafka({ clientId: 'chat-service-sla', brokers, logLevel: logLevel.ERROR }).producer({ allowAutoTopicCreation: false });
   scheduleSweep();
-  schedulePublish();
 }
 async function stopVendorSlaWorker() {
   stopped = true;
-  clearTimeout(sweepTimer); clearTimeout(publishTimer);
-  await Promise.allSettled([sweepTask, publishTask].filter(Boolean));
-  if (producer) await producer.disconnect();
-  producer = undefined; connected = false;
+  clearTimeout(sweepTimer);
+  if (sweepTask) await sweepTask;
 }
 
-module.exports = { verifyVendorSlaSchema, startVendorSlaWorker, stopVendorSlaWorker, sweepExpired, publishPending };
+module.exports = { verifyVendorSlaSchema, startVendorSlaWorker, stopVendorSlaWorker, sweepExpired };
