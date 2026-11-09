@@ -19,6 +19,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Comparator;
 
 @Slf4j
 @RestController
@@ -58,7 +60,10 @@ public class MarketplaceController {
             @RequestParam(required = false) Long minPrice,
             @RequestParam(required = false) Long maxPrice
     ) {
-        List<ServicePackage> result = marketplaceService.getServices(status, categoryId, search, vendorId, minPrice, maxPrice);
+        List<ServicePackage> result = new ArrayList<>(marketplaceService.getServices(status, categoryId, search, vendorId, minPrice, maxPrice));
+        result.sort(Comparator.comparingDouble((ServicePackage service) -> service.getRankScore() == null ? 0.0 : service.getRankScore())
+                .reversed().thenComparing(ServicePackage::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(ServicePackage::getId));
         return ResponseEntity.ok(result);
     }
 

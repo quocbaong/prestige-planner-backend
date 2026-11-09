@@ -8,6 +8,8 @@ import com.prestigeplanner.marketplace.entity.ServiceBooking;
 import com.prestigeplanner.marketplace.entity.ServicePackage;
 import com.prestigeplanner.marketplace.repository.ServiceBookingRepository;
 import com.prestigeplanner.marketplace.repository.ServicePackageRepository;
+import com.prestigeplanner.marketplace.repository.VendorChatMetricsRepository;
+import com.prestigeplanner.marketplace.entity.VendorChatMetrics;
 import com.prestigeplanner.marketplace.service.MarketplaceService;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +21,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -27,6 +32,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
 
     private final ServicePackageRepository serviceRepository;
     private final ServiceBookingRepository bookingRepository;
+    private final VendorChatMetricsRepository vendorMetrics;
 
     @Override
     @Transactional(readOnly = true)
@@ -65,14 +71,35 @@ public class MarketplaceServiceImpl implements MarketplaceService {
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        return serviceRepository.findAll(spec);
+        List<ServicePackage> services = serviceRepository.findAll(spec);
+        populateMetrics(services);
+        return services;
     }
 
     @Override
     @Transactional(readOnly = true)
     public ServicePackage getServiceById(String id) {
-        return serviceRepository.findById(id)
+        ServicePackage service = serviceRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy gói dịch vụ: " + id));
+        populateMetrics(List.of(service));
+        return service;
+    }
+
+    private void populateMetrics(List<ServicePackage> services) {
+        List<String> ids = services.stream().map(ServicePackage::getVendorId).filter(Objects::nonNull).distinct().toList();
+        Map<String, VendorChatMetrics> metrics = vendorMetrics.findAllById(ids).stream()
+                .collect(Collectors.toMap(VendorChatMetrics::getVendorId, value -> value));
+        for (ServicePackage service : services) {
+            VendorChatMetrics value = metrics.get(service.getVendorId());
+            double rate = value == null ? 100.0 : value.getResponseRate();
+            service.setVendorResponseRate(rate);
+            service.setVendorAvgResponseMinutes(value == null ? null : value.getAvgResponseMinutes());
+            double rating = service.getRating() == null ? 0 : service.getRating();
+            int bookings = service.getBookingsCount() == null ? 0 : Math.max(0, service.getBookingsCount());
+            double verified = Boolean.TRUE.equals(service.getVendorVerified()) ? 1.0 : 0.0;
+            service.setRankScore(0.45 * (rating / 5.0) + 0.25 * (rate / 100.0)
+                    + 0.20 * Math.min(1.0, Math.log1p(bookings) / Math.log(51.0)) + 0.10 * verified);
+        }
     }
 
     @Override
@@ -118,7 +145,9 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .build();
 
         log.info("Vendor created new service package: id={}, name={}", newId, entity.getName());
-        return serviceRepository.save(entity);
+        ServicePackage saved = serviceRepository.save(entity);
+        populateMetrics(List.of(saved));
+        return saved;
     }
 
     @Override

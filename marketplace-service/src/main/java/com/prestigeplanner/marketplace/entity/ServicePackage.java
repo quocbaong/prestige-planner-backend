@@ -52,6 +52,16 @@ public class ServicePackage {
     @Builder.Default
     private Boolean vendorVerified = true;
 
+    @Transient
+    @Builder.Default
+    private Double vendorResponseRate = 100.0;
+
+    @Transient
+    private Integer vendorAvgResponseMinutes;
+
+    @Transient
+    private Double rankScore;
+
     @Column(nullable = false)
     private Long price;
 
