@@ -31,8 +31,8 @@ async function verifyVendorSlaSchema() {
   finally { client.release(); }
 }
 
-async function sweepExpired() {
-  while (!stopped) {
+async function sweepExpired({ runOnce = false } = {}) {
+  while (!stopped || runOnce) {
     const client = await database.connect();
     let count;
     try {
@@ -52,7 +52,7 @@ async function sweepExpired() {
   // Aging can change the 30-day window even when no new messages arrive.
   const vendors = await database.query('SELECT DISTINCT vendor_id FROM vendor_sla_trackers ORDER BY vendor_id');
   for (const { vendor_id: vendorId } of vendors.rows) {
-    if (stopped) break;
+    if (stopped && !runOnce) break;
     const client = await database.connect();
     try { await client.query('BEGIN'); await recordMetrics(client, vendorId); await client.query('COMMIT'); }
     catch (error) { await client.query('ROLLBACK'); throw error; }

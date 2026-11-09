@@ -78,6 +78,7 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
       .setExpirationTime('5m').sign(privateKey);
     const organizer = await token('organizer-1', 'ORGANIZER');
     const vendor = await token('vendor-1', 'VENDOR');
+    const adminToken = await token('admin-1', 'ADMIN');
     const outsider = await token('outsider', 'ORGANIZER');
     async function api(route, auth, method = 'GET', payload) {
       const response = await fetch(base + route, { method, headers: { Authorization: `Bearer ${auth}`,
@@ -273,6 +274,77 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
     rows = await admin.query(`SELECT id FROM "${schema}".messages WHERE conversation_id=$1 AND kind='SYSTEM'`, [eventConversationId]);
     assert.equal(rows.rowCount, 1);
     assert.equal((await api('/conversations?filter=ticket_holder', eventOrganizer)).body.conversations.length, 2);
+    let tracker = await admin.query(`SELECT status FROM "${schema}".vendor_sla_trackers WHERE conversation_id=$1`, [conversationId]);
+    assert.equal(tracker.rows[0].status, 'PENDING', 'masked inquiry must create an SLA tracker');
+    result = await api(`/conversations/${conversationId}/messages`, vendor, 'POST',
+      { clientMessageId: 'sla-on-time', kind: 'TEXT', body: 'Hello' });
+    assert.equal(result.status, 201);
+    tracker = await admin.query(`SELECT status FROM "${schema}".vendor_sla_trackers WHERE conversation_id=$1`, [conversationId]);
+    assert.equal(tracker.rows[0].status, 'WITHIN_SLA');
+    assert.equal((await api('/vendors/vendor-1/sla-metrics', organizer)).body.vendorResponseRate, 100);
+    assert.equal((await api(`/admin/conversations/${conversationId}/sla/cancel-spam`, organizer, 'POST')).status, 403);
+    assert.equal((await api(`/admin/conversations/${conversationId}/sla/cancel-spam`, adminToken, 'POST')).status, 200);
+    tracker = await admin.query(`SELECT status FROM "${schema}".vendor_sla_trackers WHERE conversation_id=$1`, [conversationId]);
+    assert.equal(tracker.rows[0].status, 'CANCELLED_SPAM');
+    assert.equal((await api('/vendors/vendor-1/sla-metrics', organizer)).body.vendorResponseRate, 100);
+    await admin.query(`UPDATE "${schema}".vendor_sla_trackers SET first_inquiry_at=NOW()-INTERVAL '25 hours',
+      deadline_at=NOW()-INTERVAL '1 hour' WHERE conversation_id=$1`, [booking.body.id]);
+    const worker = require('../src/integration/vendorSlaWorker');
+    await worker.sweepExpired({ runOnce: true });
+    tracker = await admin.query(`SELECT status FROM "${schema}".vendor_sla_trackers WHERE conversation_id=$1`, [booking.body.id]);
+    assert.equal(tracker.rows[0].status, 'EXPIRED_UNANSWERED');
+    result = await api(`/conversations/${booking.body.id}/messages`, vendor, 'POST',
+      { clientMessageId: 'sla-late', kind: 'TEXT', body: 'Late reply' });
+    assert.equal(result.status, 201);
+    tracker = await admin.query(`SELECT status FROM "${schema}".vendor_sla_trackers WHERE conversation_id=$1`, [booking.body.id]);
+    assert.equal(tracker.rows[0].status, 'RESPONDED_LATE');
+    assert.equal((await api('/vendors/vendor-1/sla-metrics', organizer)).body.vendorResponseRate, 0);
+
+    const slaClient = await dependencies.database.connect();
+    try {
+      await slaClient.query('BEGIN');
+      const { recordMetrics } = require('../src/domain/vendorSla');
+      const vendorId = 'window-test-vendor';
+      for (let i = 0; i < 12; i++) {
+        const id = randomUUID();
+        await slaClient.query(`INSERT INTO conversations (id,context_type,context_id,stage,initiator_id,vendor_id,organizer_id,pair_key)
+          VALUES ($1,'SERVICE',$2::text,'INQUIRY','organizer',$3,'organizer',$2::text)`, [id, `window-${id}`, vendorId]);
+        await slaClient.query(`INSERT INTO vendor_sla_trackers
+          (conversation_id,vendor_id,organizer_id,first_inquiry_at,deadline_at,status,response_seconds)
+          VALUES ($1,$2,'organizer',NOW()-($3 * INTERVAL '1 day'),NOW(),$4,60)`,
+        [id, vendorId, i < 3 ? i + 1 : i + 30, i < 5 ? 'WITHIN_SLA' : 'RESPONDED_LATE']);
+      }
+      let metric = await recordMetrics(slaClient, vendorId);
+      assert.equal(metric.responseRate, 50, 'three recent and seven older inquiries should be selected');
+      await slaClient.query(`UPDATE vendor_sla_trackers SET first_inquiry_at=NOW()-INTERVAL '1 day'
+        WHERE vendor_id=$1`, [vendorId]);
+      metric = await recordMetrics(slaClient, vendorId);
+      assert.ok(Math.abs(metric.responseRate - 100 * 5 / 12) < 0.000001, 'all twelve recent inquiries should be selected');
+      const outbox = await slaClient.query(`SELECT count(*)::int AS count FROM outbox_events WHERE aggregate_id=$1`, [vendorId]);
+      assert.equal(outbox.rows[0].count, 2);
+    } finally { await slaClient.query('ROLLBACK'); slaClient.release(); }
+
+    marketplaceAvailable = true;
+    const oldConversation = await api('/conversations', organizer, 'POST', {
+      contextType: 'SERVICE', contextId: 'before-sla-activation',
+      initialMessage: { clientMessageId: 'pre-activation', kind: 'TEXT', body: 'Old inquiry' }
+    });
+    assert.equal(oldConversation.status, 201);
+    // Simulate a message written by the old service before 4B activation.
+    await admin.query(`DELETE FROM "${schema}".vendor_sla_trackers WHERE conversation_id=$1`, [oldConversation.body.id]);
+    await worker.verifyVendorSlaSchema();
+    result = await api(`/conversations/${oldConversation.body.id}/messages`, organizer, 'POST',
+      { clientMessageId: 'after-activation-old-conversation', kind: 'TEXT', body: 'Follow up' });
+    assert.equal(result.status, 201);
+    tracker = await admin.query(`SELECT status FROM "${schema}".vendor_sla_trackers WHERE conversation_id=$1`, [oldConversation.body.id]);
+    assert.equal(tracker.rowCount, 0, 'conversation with pre-activation messages must not gain a tracker');
+    const newConversation = await api('/conversations', organizer, 'POST', {
+      contextType: 'SERVICE', contextId: 'after-sla-activation',
+      initialMessage: { clientMessageId: 'post-activation', kind: 'TEXT', body: 'New inquiry' }
+    });
+    assert.equal(newConversation.status, 201);
+    tracker = await admin.query(`SELECT status FROM "${schema}".vendor_sla_trackers WHERE conversation_id=$1`, [newConversation.body.id]);
+    assert.equal(tracker.rows[0].status, 'PENDING');
   } finally {
     if (appServer) await new Promise(resolve => appServer.close(resolve));
     if (dependencyServer) await new Promise(resolve => dependencyServer.close(resolve));
