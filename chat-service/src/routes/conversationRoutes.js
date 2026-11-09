@@ -63,6 +63,38 @@ router.get('/unread-count', asyncRoute(async (req, res) => {
   res.json({ unreadCount: result.rows[0].count });
 }));
 
+router.get('/vendors/:vendorId/sla-metrics', asyncRoute(async (req, res) => {
+  userId(req);
+  const vendorId = req.params.vendorId;
+  if (!vendorId || vendorId.length > 64) throw fail(400, 'INVALID_REQUEST', 'Invalid vendor id');
+  const result = await database.query('SELECT response_rate,avg_response_minutes FROM vendor_sla_metrics WHERE vendor_id=$1', [vendorId]);
+  res.json({ vendorId, vendorResponseRate: result.rows[0]?.response_rate ?? 100,
+    vendorAvgResponseMinutes: result.rows[0]?.avg_response_minutes ?? null });
+}));
+
+router.post('/admin/conversations/:id/sla/cancel-spam', asyncRoute(async (req, res) => {
+  const actor = userId(req);
+  if (!['ADMIN', 'ROLE_ADMIN'].includes(String(req.auth.role || '').toUpperCase())) throw fail(403, 'FORBIDDEN', 'Admin role required');
+  const id = conversationId(req);
+  const client = await database.connect();
+  let changed;
+  try {
+    await client.query('BEGIN');
+    const tracker = await client.query('SELECT vendor_id,status FROM vendor_sla_trackers WHERE conversation_id=$1 FOR UPDATE', [id]);
+    if (!tracker.rowCount) throw fail(404, 'SLA_TRACKER_NOT_FOUND', 'SLA tracker not found');
+    changed = tracker.rows[0].status !== 'CANCELLED_SPAM';
+    if (changed) {
+      await client.query("UPDATE vendor_sla_trackers SET status='CANCELLED_SPAM' WHERE conversation_id=$1", [id]);
+      await client.query(`INSERT INTO chat_audit_logs (id,actor_id,actor_role,action,target_type,target_id,correlation_id)
+        VALUES ($1,$2,'ADMIN','SLA_CANCELLED_SPAM','CONVERSATION',$3,$4)`, [randomUUID(), actor, id, req.correlationId]);
+      await require('../domain/vendorSla').recordMetrics(client, tracker.rows[0].vendor_id);
+    }
+    await client.query('COMMIT');
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
+  res.json({ conversationId: id, status: 'CANCELLED_SPAM', changed });
+}));
+
 router.post('/conversations', asyncRoute(async (req, res) => {
   const actor = userId(req);
   const { contextType, contextId, initialMessage, topic } = req.body || {};

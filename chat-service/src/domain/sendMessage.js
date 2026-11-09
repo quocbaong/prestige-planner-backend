@@ -54,6 +54,20 @@ async function sendMessageInTransaction(client, { conversationId, actor, clientM
       VALUES ($1, $2, $3, $4, $5, $6, 'TEXT', $7, $8, $9) RETURNING ${publicColumns}`,
     [messageId, conversationId, seq.rows[0].last_message_seq, actor, conversation.participant_role,
       clientMessageId, filtered.body, filtered.masked ? body : null, filtered.masked ? 'MASKED' : 'CLEAN']);
+    if (conversation.sla_tracking_eligible && ['SERVICE', 'BOOKING', 'RFP'].includes(conversation.context_type)) {
+      if (conversation.participant_role === 'ORGANIZER') {
+        await client.query(`INSERT INTO vendor_sla_trackers
+          (conversation_id, vendor_id, organizer_id, first_inquiry_at, deadline_at)
+          VALUES ($1, $2, $3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '24 hours')
+          ON CONFLICT (conversation_id) DO NOTHING`, [conversationId, conversation.vendor_id, conversation.organizer_id]);
+      } else if (conversation.participant_role === 'VENDOR') {
+        const response = await client.query(`UPDATE vendor_sla_trackers SET first_response_at = CURRENT_TIMESTAMP,
+          response_seconds = EXTRACT(EPOCH FROM (CURRENT_TIMESTAMP - first_inquiry_at))::integer,
+          status = CASE WHEN CURRENT_TIMESTAMP <= deadline_at THEN 'WITHIN_SLA' ELSE 'RESPONDED_LATE' END
+          WHERE conversation_id = $1 AND status IN ('PENDING', 'EXPIRED_UNANSWERED') RETURNING vendor_id`, [conversationId]);
+        if (response.rowCount) await require('./vendorSla').recordMetrics(client, response.rows[0].vendor_id);
+      }
+    }
     if (filtered.masked) {
       const count = await client.query(`SELECT count(*)::int AS count FROM messages WHERE sender_id=$1
         AND moderation_status='MASKED' AND created_at >= NOW() - INTERVAL '24 hours'`, [actor]);
