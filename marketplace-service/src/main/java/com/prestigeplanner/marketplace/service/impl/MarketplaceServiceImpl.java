@@ -122,7 +122,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         String effectiveVendorId = vendorId;
         String effectiveVendorName = vendorName;
         String effectiveVendorEmail = vendorEmail;
-        String effectiveVendorPhone = request.getVendorPhone() != null ? request.getVendorPhone() : (vendorPhone != null ? vendorPhone : "0901 234 567");
+        String effectiveVendorPhone = request.getVendorPhone() != null ? request.getVendorPhone() : vendorPhone;
 
         ServicePackage entity = ServicePackage.builder()
                 .id(newId)
