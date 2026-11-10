@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @Data
@@ -18,4 +19,6 @@ public class EventSummaryResponse {
     private Instant startDate, endDate, publishedAt, createdAt;
     private Integer currentAttendees, maxAttendees;
     private BigDecimal revenue;
+    private BigDecimal minPrice, maxPrice;
+    private List<TicketTypeResponse> ticketTypes;
 }
