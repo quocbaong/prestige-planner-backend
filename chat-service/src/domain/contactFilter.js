@@ -4,6 +4,97 @@ const numberWords = new Map(Object.entries({
   sau: '6', bay: '7', tam: '8', chin: '9'
 }));
 
+const DEFAULT_ALLOWED_PLATFORM_HOSTS = [
+  'prestigeplanner.vn',
+  'prestigeplanner.com',
+  'prestige-planner.vn',
+  'prestige-planner.com',
+  'localhost',
+  '127.0.0.1',
+];
+
+const SAFE_FILE_EXTENSIONS = new Set([
+  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'csv', 'txt', 'rtf',
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico',
+  'mp3', 'wav', 'ogg', 'mp4', 'mov', 'avi', 'mkv', 'webm',
+  'zip', 'rar', '7z', 'tar', 'gz', 'json', 'xml',
+]);
+
+const EXTERNAL_URL_PATTERN = /(?:https?:\/\/|www\.)[^\s<>"'()]+|(?<![\p{L}\p{N}_.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,24})(?![a-z0-9_-]|\.[a-z0-9])(?:\/[^\s<>"'()]*)?/giu;
+
+function normalizeHostEntry(rawEntry) {
+  const trimmed = String(rawEntry || '').trim().toLowerCase().replace(/^\*\./, '');
+  if (!trimmed) return null;
+  try {
+    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const parsed = new URL(withScheme);
+    return parsed.hostname ? parsed.hostname.toLowerCase() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function getAllowedPlatformHosts() {
+  const rawEnv = [
+    process.env.CHAT_ALLOWED_PLATFORM_HOSTS,
+    process.env.PUBLIC_APP_URL,
+    process.env.FRONTEND_URL,
+    process.env.CORS_ALLOWED_ORIGINS,
+  ]
+    .filter(Boolean)
+    .join(',');
+
+  if (!rawEnv) return DEFAULT_ALLOWED_PLATFORM_HOSTS;
+
+  const hosts = new Set(DEFAULT_ALLOWED_PLATFORM_HOSTS);
+  for (const part of rawEnv.split(/[,\s;]+/)) {
+    const normalizedHost = normalizeHostEntry(part);
+    if (normalizedHost) hosts.add(normalizedHost);
+  }
+  return [...hosts];
+}
+
+function isSafeFilenameToken(candidate) {
+  if (/^(?:https?:\/\/|www\.)/i.test(candidate)) return false;
+  if (candidate.includes('/')) return false;
+  const parts = candidate.toLowerCase().split('.');
+  if (parts.length !== 2) return false;
+  const ext = parts[1];
+  return SAFE_FILE_EXTENSIONS.has(ext);
+}
+
+function isAllowedPlatformUrl(rawCandidate) {
+  const candidate = String(rawCandidate || '').trim();
+  if (!candidate) return false;
+  const withScheme = /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.username || parsed.password) return false;
+    const restOfUrl = `${parsed.pathname || ''}${parsed.search || ''}${parsed.hash || ''}`;
+    if (/(?:https?:\/\/|www\.)/i.test(restOfUrl)) return false;
+    const hostname = parsed.hostname.toLowerCase();
+    const allowedHosts = getAllowedPlatformHosts();
+    return allowedHosts.some(
+      allowed => hostname === allowed || hostname.endsWith(`.${allowed}`)
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+function addExternalUrlMatches(body, spans) {
+  for (const match of body.matchAll(EXTERNAL_URL_PATTERN)) {
+    const raw = match[0];
+    const trimmed = raw.replace(/[.,;:!?)}\]]+$/u, '');
+    if (!trimmed) continue;
+    if (isSafeFilenameToken(trimmed)) continue;
+    if (isAllowedPlatformUrl(trimmed)) continue;
+    const start = match.index;
+    const end = start + trimmed.length;
+    spans.push({ start, end });
+  }
+}
+
 function ascii(value) {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
 }
@@ -39,6 +130,7 @@ function filterContact(body) {
   const direct = (start, end) => ({ start, end });
   addMatches(body, /[\p{L}\p{N}._%+-]+\s*(?:@|a\s*còng|a\s*cong)\s*[\p{L}\p{N}.-]+\s*(?:\.|\s+chấm\s+|\s+cham\s+)[\p{L}]{2,}/giu, direct);
   addMatches(body, /(?:https?:\/\/)?(?:zalo\.me|fb\.com|facebook\.com|t\.me|telegram\.me|wa\.me)(?:\/[\w./?=&%-]*)?/gi, direct);
+  addExternalUrlMatches(body, spans);
   const units = normalized(body).filter(unit => !/[\s.()\-+]/.test(unit.character));
   const compact = units.map(unit => unit.character).join('');
   const mapped = (start, end) => ({ start: units[start].start, end: units[end - 1].end });
@@ -66,4 +158,4 @@ function filterContact(body) {
   return { body: result + body.slice(offset), masked: true };
 }
 
-module.exports = { filterContact, MASK };
+module.exports = { filterContact, MASK, isAllowedPlatformUrl, getAllowedPlatformHosts };

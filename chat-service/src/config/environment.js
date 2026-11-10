@@ -41,4 +41,5 @@ module.exports = {
     forcePathStyle: String(process.env.STORAGE_S3_FORCE_PATH_STYLE || 'true').toLowerCase() !== 'false',
     bucketName: process.env.STORAGE_S3_BUCKET_NAME || 'prestige-chat-attachments',
   },
+  allowedPlatformHosts: process.env.CHAT_ALLOWED_PLATFORM_HOSTS || '',
 };
