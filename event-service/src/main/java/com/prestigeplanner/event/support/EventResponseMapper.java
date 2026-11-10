@@ -22,6 +22,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -210,13 +211,32 @@ public class EventResponseMapper {
     }
 
     private void applyTicketTotals(EventSummaryResponse event, List<TicketTypeResponse> tickets) {
+        event.setTicketTypes(tickets != null ? tickets : List.of());
+        if (tickets != null && !tickets.isEmpty()) {
+            List<BigDecimal> validPrices = tickets.stream()
+                    .map(TicketTypeResponse::getPrice)
+                    .filter(Objects::nonNull)
+                    .toList();
+            if (!validPrices.isEmpty()) {
+                event.setMinPrice(validPrices.stream().min(BigDecimal::compareTo).orElse(BigDecimal.ZERO));
+                event.setMaxPrice(validPrices.stream().max(BigDecimal::compareTo).orElse(BigDecimal.ZERO));
+            } else {
+                event.setMinPrice(BigDecimal.ZERO);
+                event.setMaxPrice(BigDecimal.ZERO);
+            }
+        } else {
+            event.setMinPrice(null);
+            event.setMaxPrice(null);
+        }
         event.setCurrentAttendees(
+                tickets == null ? events.acceptedInvitationCount(event.getId()) :
                 tickets.stream()
                                 .filter(t -> t.getSoldQuantity() != null)
                                 .mapToInt(t -> t.getSoldQuantity())
                                 .sum()
                         + events.acceptedInvitationCount(event.getId()));
         event.setRevenue(
+                tickets == null ? BigDecimal.ZERO :
                 tickets.stream()
                         .filter(t -> t.getPrice() != null && t.getSoldQuantity() != null)
                         .map(t -> t.getPrice().multiply(BigDecimal.valueOf(t.getSoldQuantity())))
