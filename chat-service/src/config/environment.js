@@ -28,5 +28,17 @@ module.exports = {
     enableOfflineQueue: false
   },
   jwksUri: process.env.AUTH_JWKS_URI || 'http://localhost:8081/.well-known/jwks.json',
-  issuer: process.env.AUTH_ISSUER || 'http://localhost:8081'
+  issuer: process.env.AUTH_ISSUER || 'http://localhost:8081',
+  storage: {
+    endpoint: process.env.STORAGE_S3_ENDPOINT || 'http://localhost:9000',
+    publicEndpoint:
+      process.env.STORAGE_S3_PUBLIC_ENDPOINT ||
+      process.env.STORAGE_S3_ENDPOINT ||
+      'http://localhost:9000',
+    region: process.env.STORAGE_S3_REGION || 'us-east-1',
+    accessKey: process.env.STORAGE_S3_ACCESS_KEY || 'prestige_storage_key',
+    secretKey: process.env.STORAGE_S3_SECRET_KEY || 'prestige_storage_secret',
+    forcePathStyle: String(process.env.STORAGE_S3_FORCE_PATH_STYLE || 'true').toLowerCase() !== 'false',
+    bucketName: process.env.STORAGE_S3_BUCKET_NAME || 'prestige-chat-attachments',
+  },
 };

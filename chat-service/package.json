@@ -14,6 +14,8 @@
     "lint": "node scripts/lint.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.750.0",
+    "@aws-sdk/s3-request-presigner": "^3.750.0",
     "@socket.io/redis-adapter": "^8.3.0",
     "express": "4.22.2",
     "ioredis": "^5.0.0",
