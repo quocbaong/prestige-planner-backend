@@ -353,13 +353,15 @@ test('REST endpoints: attachments presign/complete, user blocks, message reports
       }
       return { rowCount: rows.length, rows };
     }
-    if (normalized.startsWith('UPDATE message_reports SET status = $2')) {
+    if (normalized.startsWith('UPDATE message_reports SET status = $2, resolved_by = $3')) {
       const [rid, status, actor] = params;
       const r = reports.get(rid);
       if (!r) return { rowCount: 0, rows: [] };
       r.status = status;
-      r.reviewed_by = actor;
-      r.reviewed_at = new Date().toISOString();
+      r.resolved_by = actor;
+      r.resolved_at = new Date().toISOString();
+      r.reviewed_by = r.resolved_by;
+      r.reviewed_at = r.resolved_at;
       return { rowCount: 1, rows: [r] };
     }
     if (normalized.startsWith('SELECT 1 FROM message_reports WHERE message_id = $1 AND status = \'OPEN\'')) {
@@ -382,12 +384,15 @@ test('REST endpoints: attachments presign/complete, user blocks, message reports
     if (normalized.startsWith('UPDATE conversations SET last_message_preview=$3')) {
       return { rowCount: 1, rows: [] };
     }
-    if (normalized.startsWith('UPDATE message_reports SET status=\'RESOLVED\'')) {
+    if (normalized.startsWith('UPDATE message_reports SET status=\'RESOLVED\', resolved_by=$2')) {
       const [mid, actor] = params;
       for (const r of reports.values()) {
         if (r.message_id === mid && r.status === 'OPEN') {
           r.status = 'RESOLVED';
-          r.reviewed_by = actor;
+          r.resolved_by = actor;
+          r.resolved_at = new Date().toISOString();
+          r.reviewed_by = r.resolved_by;
+          r.reviewed_at = r.resolved_at;
         }
       }
       return { rowCount: 1, rows: [] };

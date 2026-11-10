@@ -185,9 +185,18 @@ function registerAttachmentAndModerationRoutes(router, {
           if (existing.rows[0].client_message_id !== normalizedClientMessageId) {
             throw fail(409, 'INVALID_ATTACHMENT_STATE', 'Attachment has already been completed');
           }
+          const existingAutoAway = await client.query(
+            `SELECT id, conversation_id, seq, sender_id, sender_role, client_message_id,
+                    kind, body, payload, moderation_status, created_at
+             FROM messages WHERE conversation_id = $1 AND client_message_id = $2 LIMIT 1`,
+            [id, `auto-away:${existing.rows[0].id}`]
+          );
           await client.query('COMMIT');
           committed = true;
-          return res.status(200).json({ message: await enrichAttachmentMessage(existing.rows[0]) });
+          return res.status(200).json({
+            message: await enrichAttachmentMessage(existing.rows[0]),
+            ...(existingAutoAway.rowCount ? { autoAwayMessage: existingAutoAway.rows[0] } : {}),
+          });
         }
       }
       if (attachment.status !== 'PENDING') {
@@ -303,10 +312,14 @@ function registerAttachmentAndModerationRoutes(router, {
     const enrichedMessage = await enrichAttachmentMessage(result.message);
     if (result.created) {
       publish(id, 'message:new', { message: enrichedMessage }, actor);
+      if (result.autoAwayMessage) {
+        publish(id, 'message:new', { message: result.autoAwayMessage });
+      }
       publishUpdate(id);
     }
     res.status(result.created ? 201 : 200).json({
       message: enrichedMessage,
+      ...(result.autoAwayMessage ? { autoAwayMessage: result.autoAwayMessage } : {}),
       ...(result.warningCode ? { warningCode: result.warningCode } : {}),
     });
   }));
@@ -502,8 +515,10 @@ function registerAttachmentAndModerationRoutes(router, {
         r.source,
         r.reason,
         r.status,
-        r.reviewed_by,
-        r.reviewed_at,
+        r.resolved_by,
+        r.resolved_at,
+        r.resolved_by AS reviewed_by,
+        r.resolved_at AS reviewed_at,
         r.created_at,
         m.seq AS message_seq,
         m.sender_id,
@@ -633,9 +648,9 @@ function registerAttachmentAndModerationRoutes(router, {
     try {
       await client.query('BEGIN');
       const result = await client.query(`UPDATE message_reports
-        SET status = $2, reviewed_by = $3, reviewed_at = NOW()
+        SET status = $2, resolved_by = $3, resolved_at = NOW()
         WHERE id = $1
-        RETURNING id, conversation_id, message_id, reporter_id, source, reason, status, reviewed_by, reviewed_at, created_at`,
+        RETURNING id, conversation_id, message_id, reporter_id, source, reason, status, resolved_by, resolved_at, resolved_by AS reviewed_by, resolved_at AS reviewed_at, created_at`,
       [reportId, status, actor]);
       if (!result.rowCount) {
         throw fail(404, 'REPORT_NOT_FOUND', 'Moderation report not found');
