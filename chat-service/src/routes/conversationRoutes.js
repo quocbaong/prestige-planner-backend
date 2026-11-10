@@ -3,7 +3,7 @@ const { database } = require('../config/dependencies');
 const { randomUUID } = require('node:crypto');
 const { emitConversation, emitConversationUpdated } = require('../realtime/realtime');
 const { log } = require('../observability/logger');
-const { participantsProjection } = require('../domain/conversationProjection');
+const { participantsProjection, slaProjection } = require('../domain/conversationProjection');
 
 function publish(id, event, payload, except) {
   emitConversation(id, event, payload, except).catch(error => log('error', 'realtime.emit.failed', { error: error.message }));
@@ -50,7 +50,8 @@ function validateMessage(value) {
   return value;
 }
 async function requireParticipant(client, id, actor) {
-  const result = await client.query(`SELECT c.*, p.role AS participant_role, p.participant_badge, p.last_read_seq, p.muted, p.pinned_at
+  const result = await client.query(`SELECT c.*, p.role AS participant_role, p.participant_badge, p.last_read_seq, p.muted, p.pinned_at,
+    ${slaProjection}
     FROM conversations c JOIN conversation_participants p ON p.conversation_id = c.id
     WHERE c.id = $1 AND p.user_id = $2 AND p.left_at IS NULL`, [id, actor]);
   if (!result.rowCount) throw fail(403, 'FORBIDDEN', 'Not a participant of this conversation');
@@ -133,6 +134,7 @@ router.post('/admin/conversations/:id/sla/cancel-spam', asyncRoute(async (req, r
     await client.query('COMMIT');
   } catch (error) { await client.query('ROLLBACK'); throw error; }
   finally { client.release(); }
+  if (changed) publishUpdate(id);
   res.json({ conversationId: id, status: 'CANCELLED_SPAM', changed });
 }));
 
