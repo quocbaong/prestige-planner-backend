@@ -18,6 +18,8 @@ Conversation, participant and message database fields use snake_case. PostgreSQL
 | PATCH | `/conversations/{id}/handling-status` | `{ "handlingStatus": "OPEN" \| "ANSWERED" \| "RESOLVED" }` | `{ handlingStatus }`; Event organizer only |
 | GET | `/unread-count` | — | `{ unreadCount }`, counting unread messages across active conversations |
 
+Each item in `conversations` includes `vendor_id`, `organizer_id`, and `participants`, an array of active participants including the caller. Each participant has `user_id`, `role`, `display_name`, `avatar_url`, `participant_badge`, and `registration_code`. Fields without a value are `null`. Participant names and avatars are stored snapshots; the current service can use fallback names and does not synchronize profile changes. The caller's `last_read_seq`, `pinned_at`, `muted`, and `unread_count` remain specific to the caller. Only active participants can retrieve a conversation's data.
+
 ### Create a conversation
 
 For a service or booking, `contextType` is `SERVICE` or `BOOKING` and `contextId` is the corresponding Marketplace identifier. Marketplace verifies the participants. The organizer starts a service inquiry; either verified booking participant may open a booking conversation.
@@ -81,7 +83,7 @@ Use WebSocket transport and `path: "/api/v1/chat/socket"`. The preferred browser
 | Server → client | `message:new` | `{ message }` |
 | Server → client | `message:redacted` | `{ messageId, body }` |
 | Server → client | `conversation:read` | `{ conversationId, userId, seq }` |
-| Server → client | `conversation:updated` | `{ conversation }` |
+| Server → client | `conversation:updated` | `{ conversation }`, including `participants`, `vendor_id`, and `organizer_id`; read and preference fields are specific to the recipient |
 | Server → client | `typing` | `{ conversationId, userId, isTyping }` |
 | Server → client | `user:presence` | `{ userId, online, lastSeenAt }` |
 | Server → client | `sync:required` | `{ conversationId }` |

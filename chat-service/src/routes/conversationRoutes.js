@@ -58,10 +58,16 @@ async function requireParticipant(client, id, actor) {
 }
 
 router.get('/unread-count', asyncRoute(async (req, res) => {
-  const result = await database.query(`SELECT count(*)::int AS count FROM messages m
+  const result = await database.query(`SELECT
+      count(*)::int AS count,
+      count(DISTINCT m.conversation_id)::int AS conversation_count
+    FROM messages m
     JOIN conversation_participants p ON p.conversation_id = m.conversation_id
     WHERE p.user_id = $1 AND p.left_at IS NULL AND m.seq > p.last_read_seq AND m.sender_id <> p.user_id`, [userId(req)]);
-  res.json({ unreadCount: result.rows[0].count });
+  res.json({
+    unreadCount: result.rows[0].count,
+    unreadConversationCount: result.rows[0].conversation_count,
+  });
 }));
 
 router.get('/vendors/:vendorId/sla-metrics', asyncRoute(async (req, res) => {
