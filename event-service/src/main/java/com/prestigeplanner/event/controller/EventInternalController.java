@@ -63,6 +63,8 @@ public class EventInternalController {
         x.setAddress(e.getAddress());
         x.setCity(e.getCity());
         x.setTimezone(e.getTimezone());
+        x.setBannerUrl(e.getBannerUrl() != null && !e.getBannerUrl().isBlank() ? e.getBannerUrl() : e.getThumbnailUrl());
+        x.setThumbnailUrl(e.getThumbnailUrl() != null && !e.getThumbnailUrl().isBlank() ? e.getThumbnailUrl() : e.getBannerUrl());
         x.setLatitude(e.getLatitude());
         x.setLongitude(e.getLongitude());
         x.setStartDate(e.getStartDate());

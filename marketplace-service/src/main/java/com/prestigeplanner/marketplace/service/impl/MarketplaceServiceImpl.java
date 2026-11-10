@@ -1,5 +1,6 @@
 package com.prestigeplanner.marketplace.service.impl;
 
+import com.prestigeplanner.marketplace.client.NotificationClient;
 import com.prestigeplanner.marketplace.dto.request.CreateBookingRequest;
 import com.prestigeplanner.marketplace.dto.request.CreateServiceRequest;
 import com.prestigeplanner.marketplace.dto.request.UpdateServiceRequest;
@@ -18,7 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -27,6 +30,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
 
     private final ServicePackageRepository serviceRepository;
     private final ServiceBookingRepository bookingRepository;
+    private final NotificationClient notificationClient;
 
     @Override
     @Transactional(readOnly = true)
@@ -118,7 +122,17 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .build();
 
         log.info("Vendor created new service package: id={}, name={}", newId, entity.getName());
-        return serviceRepository.save(entity);
+        ServicePackage saved = serviceRepository.save(entity);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("serviceId", saved.getId());
+        payload.put("serviceName", saved.getName());
+        payload.put("vendorId", saved.getVendorId());
+        payload.put("vendorName", saved.getVendorName());
+        payload.put("categoryName", saved.getCategoryName());
+        notificationClient.sendEvent("service.submitted", payload);
+
+        return saved;
     }
 
     @Override
@@ -153,7 +167,16 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         existing.setRevisionReason(null);
         existing.setRejectionReason(null);
         log.info("Admin approved service: id={}, note={}", id, adminNote);
-        return serviceRepository.save(existing);
+        ServicePackage saved = serviceRepository.save(existing);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("serviceId", saved.getId());
+        payload.put("serviceName", saved.getName());
+        payload.put("vendorId", saved.getVendorId());
+        payload.put("adminNote", saved.getAdminNote());
+        notificationClient.sendEvent("service.approved", payload);
+
+        return saved;
     }
 
     @Override
@@ -163,7 +186,16 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         existing.setStatus("REJECTED");
         existing.setRejectionReason(reason != null && !reason.trim().isEmpty() ? reason : "Dịch vụ không đáp ứng tiêu chuẩn của sàn.");
         log.info("Admin rejected service: id={}, reason={}", id, reason);
-        return serviceRepository.save(existing);
+        ServicePackage saved = serviceRepository.save(existing);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("serviceId", saved.getId());
+        payload.put("serviceName", saved.getName());
+        payload.put("vendorId", saved.getVendorId());
+        payload.put("reason", saved.getRejectionReason());
+        notificationClient.sendEvent("service.rejected", payload);
+
+        return saved;
     }
 
     @Override
@@ -173,7 +205,16 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         existing.setStatus("REVISION");
         existing.setRevisionReason(reason != null && !reason.trim().isEmpty() ? reason : "Vui lòng bổ sung thêm thông số kỹ thuật và giấy tờ kiểm định.");
         log.info("Admin requested revision for service: id={}, reason={}", id, reason);
-        return serviceRepository.save(existing);
+        ServicePackage saved = serviceRepository.save(existing);
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("serviceId", saved.getId());
+        payload.put("serviceName", saved.getName());
+        payload.put("vendorId", saved.getVendorId());
+        payload.put("reason", saved.getRevisionReason());
+        notificationClient.sendEvent("service.revision", payload);
+
+        return saved;
     }
 
     @Override
@@ -188,7 +229,15 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 s.setAdminNote(note);
                 s.setRevisionReason(null);
                 s.setRejectionReason(null);
-                approved.add(serviceRepository.save(s));
+                ServicePackage saved = serviceRepository.save(s);
+                approved.add(saved);
+
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("serviceId", saved.getId());
+                payload.put("serviceName", saved.getName());
+                payload.put("vendorId", saved.getVendorId());
+                payload.put("adminNote", saved.getAdminNote());
+                notificationClient.sendEvent("service.approved", payload);
             });
         }
         return approved;

@@ -17,3 +17,7 @@ management:
   otlp:
     tracing:
       endpoint: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:http://otel-collector:4318/v1/traces}
+
+prestigeplanner:
+  notification-service-url: ${NOTIFICATION_SERVICE_URL:http://notification-service:8080}
+  notification-internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-token}

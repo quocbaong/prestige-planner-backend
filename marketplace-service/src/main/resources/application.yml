@@ -42,3 +42,5 @@ management:
 prestigeplanner:
   phase: 9
   service: marketplace-service
+  notification-service-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+  notification-internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-token}
