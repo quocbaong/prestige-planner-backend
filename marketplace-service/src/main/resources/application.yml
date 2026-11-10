@@ -14,6 +14,12 @@ spring:
       hibernate:
         format_sql: false
         dialect: org.hibernate.dialect.PostgreSQLDialect
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 server:
   port: 8087
@@ -42,3 +48,7 @@ management:
 prestigeplanner:
   phase: 9
   service: marketplace-service
+  marketplace:
+    chat-metrics:
+      enabled: ${MARKETPLACE_CHAT_METRICS_ENABLED:false}
+      topic: ${CHAT_EVENTS_TOPIC:prestige-planner.chat.events.v1}

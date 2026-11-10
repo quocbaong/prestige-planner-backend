@@ -41,10 +41,13 @@ class GatewayOptionalServiceRoutingTest {
     }
 
     @Test
-    void chatHasNoWebSocketOrCatchAllRoute() throws Exception {
+    void chatHasExplicitWebSocketRouteAndNoLegacyCatchAll() throws Exception {
         String config = Files.readString(Path.of("src", "main", "java", "com", "prestigeplanner", "gateway", "config", "GatewayConfiguration.java"));
-        assertThat(config).doesNotContain("chat-service:8080", "ws://chat");
         assertThat(config).doesNotContain("legacy-api-v1", ".path(\"/api/v1/**\")");
+        String yaml = Files.readString(Path.of("src", "main", "resources", "application.yml"));
+        assertThat(yaml).contains("id: chat-service-websocket", "path: /api/v1/chat/socket/**",
+                "target: ${CHAT_WEBSOCKET_URL:ws://localhost:8089}");
+        assertThat(yaml.indexOf("id: chat-service-websocket")).isLessThan(yaml.indexOf("id: chat-service-skeleton"));
     }
 
     private static GatewayRouteProperties.RouteFlag flag(String id, boolean enabled) {

@@ -39,6 +39,10 @@ class OrderSecurityBoundaryTest {
                         get("/api/v1/internal/tickets")
                                 .param("registrationId", "00000000-0000-0000-0000-000000000001"))
                 .andExpect(status().isForbidden());
+        String attendeeStatus = "/api/v1/internal/orders/events/00000000-0000-0000-0000-000000000001"
+                + "/attendees/00000000-0000-0000-0000-000000000002/status";
+        mvc.perform(get(attendeeStatus)).andExpect(status().isForbidden());
+        mvc.perform(get(attendeeStatus).header("X-Service-Token", "wrong")).andExpect(status().isForbidden());
         mvc.perform(
                         get("/api/v1/internal/tickets")
                                 .param("registrationId", "00000000-0000-0000-0000-000000000001")

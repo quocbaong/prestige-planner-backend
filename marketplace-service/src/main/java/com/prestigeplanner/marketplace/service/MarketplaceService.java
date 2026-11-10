@@ -13,6 +13,8 @@ public interface MarketplaceService {
 
     List<ServicePackage> getServices(String status, String categoryId, String search, String vendorId, Long minPrice, Long maxPrice);
 
+    List<ServicePackage> getRankedServices(String status, String categoryId, String search, String vendorId, Long minPrice, Long maxPrice);
+
     ServicePackage getServiceById(String id);
 
     ServicePackage createService(CreateServiceRequest request, String vendorId, String vendorName, String vendorEmail, String vendorPhone);
@@ -37,5 +39,4 @@ public interface MarketplaceService {
 
     List<ServiceBooking> getBookings(String organizerId, String vendorId, String eventId, String status);
 
-    ServiceBooking updateBookingStatus(String bookingId, String status);
 }

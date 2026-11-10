@@ -9,5 +9,37 @@ module.exports = {
   nodeEnvironment,
   port,
   logLevel: process.env.LOG_LEVEL || 'info',
-  serviceName: 'chat-service'
+  serviceName: 'chat-service',
+  database: {
+    host: process.env.CHAT_DB_HOST || 'localhost',
+    port: Number(process.env.CHAT_DB_PORT || 55432),
+    database: process.env.CHAT_DB_NAME || 'chat_db',
+    user: process.env.CHAT_DB_USER || 'chat_owner',
+    password: process.env.CHAT_DB_PASSWORD || 'local-chat-only',
+    connectionTimeoutMillis: 3000
+  },
+  redis: {
+    host: process.env.REDIS_HOST || 'localhost',
+    port: Number(process.env.REDIS_PORT || 6379),
+    password: process.env.REDIS_PASSWORD || 'local-redis-only',
+    lazyConnect: true,
+    connectTimeout: 3000,
+    maxRetriesPerRequest: 1,
+    enableOfflineQueue: false
+  },
+  jwksUri: process.env.AUTH_JWKS_URI || 'http://localhost:8081/.well-known/jwks.json',
+  issuer: process.env.AUTH_ISSUER || 'http://localhost:8081',
+  storage: {
+    endpoint: process.env.STORAGE_S3_ENDPOINT || 'http://localhost:9000',
+    publicEndpoint:
+      process.env.STORAGE_S3_PUBLIC_ENDPOINT ||
+      process.env.STORAGE_S3_ENDPOINT ||
+      'http://localhost:9000',
+    region: process.env.STORAGE_S3_REGION || 'us-east-1',
+    accessKey: process.env.STORAGE_S3_ACCESS_KEY || 'prestige_storage_key',
+    secretKey: process.env.STORAGE_S3_SECRET_KEY || 'prestige_storage_secret',
+    forcePathStyle: String(process.env.STORAGE_S3_FORCE_PATH_STYLE || 'true').toLowerCase() !== 'false',
+    bucketName: process.env.STORAGE_S3_BUCKET_NAME || 'prestige-chat-attachments',
+  },
+  allowedPlatformHosts: process.env.CHAT_ALLOWED_PLATFORM_HOSTS || '',
 };

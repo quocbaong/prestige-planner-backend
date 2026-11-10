@@ -42,6 +42,7 @@ class GatewayProductionRoutingTest {
         assertThat(routes).isNotNull();
         assertThat(routes).noneMatch(route -> route.getId().equals("marketplace-service-skeleton"));
         assertThat(routes).noneMatch(route -> route.getId().equals("chat-service-skeleton"));
+        assertThat(routes).noneMatch(route -> route.getId().equals("chat-service-websocket"));
         assertThat(routes).noneMatch(route -> route.getId().equals("ai-service-skeleton"));
     }
 
