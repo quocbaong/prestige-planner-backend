@@ -146,6 +146,13 @@ public class InvitationServiceImpl implements InvitationService {
         return response(stored, eventTitle(stored.getEventId()));
     }
 
+    @Override
+    public InvitationResponse getByToken(String token) {
+        Invitation invitation = invitations.findByToken(token)
+                .orElseThrow(() -> notFound("Invitation not found"));
+        return response(invitation, eventTitle(invitation.getEventId()));
+    }
+
     /** The owner scope: an event that exists but belongs to someone else reads as missing. */
     private Event ownedEvent(UUID eventId, UUID owner) {
         return events.findByIdAndOrganizerId(eventId, owner)
