@@ -5,6 +5,7 @@ const { emitConversation, emitConversationUpdated } = require('../realtime/realt
 const { log } = require('../observability/logger');
 const { participantsProjection, slaProjection } = require('../domain/conversationProjection');
 const { enrichAttachmentMessage, registerAttachmentAndModerationRoutes } = require('./moderationAndAttachmentRoutes');
+const { registerProductivityRoutes } = require('./productivityRoutes');
 
 function publish(id, event, payload, except) {
   emitConversation(id, event, payload, except).catch(error => log('error', 'realtime.emit.failed', { error: error.message }));
@@ -104,7 +105,7 @@ router.post('/admin/messages/:id/redact', asyncRoute(async (req, res) => {
     message = result.rows[0];
     await client.query(`UPDATE conversations SET last_message_preview=$3 WHERE id=$1 AND last_message_seq=$2`,
       [message.conversation_id, message.seq, replacement]);
-    await client.query(`UPDATE message_reports SET status='RESOLVED', reviewed_by=$2, reviewed_at=NOW()
+    await client.query(`UPDATE message_reports SET status='RESOLVED', resolved_by=$2, resolved_at=NOW()
       WHERE message_id=$1 AND status='OPEN'`, [id, actor]);
     await client.query(`INSERT INTO chat_audit_logs (id,actor_id,actor_role,action,target_type,target_id,metadata,correlation_id)
       VALUES ($1,$2,'ADMIN','MESSAGE_REDACTED','MESSAGE',$3,$4,$5)`,
@@ -189,9 +190,18 @@ router.post('/conversations', asyncRoute(async (req, res) => {
     }
     await client.query('COMMIT');
     if (created.rowCount || firstMessage?.created) publishUpdate(actualId);
-    if (firstMessage?.created) publish(actualId, 'message:new', { message: firstMessage.message }, actor);
+    if (firstMessage?.created) {
+      publish(actualId, 'message:new', { message: firstMessage.message }, actor);
+      if (firstMessage.autoAwayMessage) {
+        publish(actualId, 'message:new', { message: firstMessage.autoAwayMessage });
+      }
+    }
     res.status(created.rowCount ? 201 : 200).json({ id: actualId,
-      ...(firstMessage ? { message: firstMessage.message, ...(firstMessage.warningCode ? { warningCode: firstMessage.warningCode } : {}) } : {}) });
+      ...(firstMessage ? {
+        message: firstMessage.message,
+        ...(firstMessage.autoAwayMessage ? { autoAwayMessage: firstMessage.autoAwayMessage } : {}),
+        ...(firstMessage.warningCode ? { warningCode: firstMessage.warningCode } : {})
+      } : {}) });
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -260,9 +270,18 @@ async function createEventConversation(req, res, actor, eventId, topic, initialM
     throw error;
   } finally { client.release(); }
   if (created || reopened || firstMessage?.created) publishUpdate(id);
-  if (firstMessage?.created) publish(id, 'message:new', { message: firstMessage.message }, actor);
+  if (firstMessage?.created) {
+    publish(id, 'message:new', { message: firstMessage.message }, actor);
+    if (firstMessage.autoAwayMessage) {
+      publish(id, 'message:new', { message: firstMessage.autoAwayMessage });
+    }
+  }
   return res.status(created ? 201 : 200).json({ id,
-    ...(firstMessage ? { message: firstMessage.message, ...(firstMessage.warningCode ? { warningCode: firstMessage.warningCode } : {}) } : {}) });
+    ...(firstMessage ? {
+      message: firstMessage.message,
+      ...(firstMessage.autoAwayMessage ? { autoAwayMessage: firstMessage.autoAwayMessage } : {}),
+      ...(firstMessage.warningCode ? { warningCode: firstMessage.warningCode } : {})
+    } : {}) });
 }
 
 router.get('/conversations', asyncRoute(async (req, res) => {
@@ -369,9 +388,16 @@ router.post('/conversations/:id/messages', asyncRoute(async (req, res) => {
   const result = await sendMessage(database, { conversationId: id, actor, clientMessageId, body, shouldMask, correlationId: req.correlationId });
   if (result.created) {
     publish(id, 'message:new', { message: result.message }, actor);
+    if (result.autoAwayMessage) {
+      publish(id, 'message:new', { message: result.autoAwayMessage });
+    }
     publishUpdate(id);
   }
-  res.status(result.created ? 201 : 200).json({ message: result.message, ...(result.warningCode ? { warningCode: result.warningCode } : {}) });
+  res.status(result.created ? 201 : 200).json({
+    message: result.message,
+    ...(result.autoAwayMessage ? { autoAwayMessage: result.autoAwayMessage } : {}),
+    ...(result.warningCode ? { warningCode: result.warningCode } : {}),
+  });
 }));
 
 router.post('/conversations/:id/read', asyncRoute(async (req, res) => {
@@ -432,6 +458,13 @@ registerAttachmentAndModerationRoutes(router, {
   fail,
   publish,
   publishUpdate,
+});
+
+registerProductivityRoutes(router, {
+  asyncRoute,
+  userId,
+  uuidPattern,
+  fail,
 });
 
 module.exports = { router, userId, conversationId, requireParticipant, asyncRoute, fail };
