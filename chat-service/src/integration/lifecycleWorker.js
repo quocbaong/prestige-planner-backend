@@ -1,6 +1,7 @@
 const { database } = require('../config/dependencies');
 const { emitConversationUpdated } = require('../realtime/realtime');
 const { log } = require('../observability/logger');
+const { getStorageAdapter, toStagingObjectKey } = require('../storage/s3Storage');
 
 let timer;
 let task;
@@ -68,12 +69,46 @@ async function sweepInquiryLifecycle() {
   }
   return { closed: closed.rowCount, archived: archived.rowCount };
 }
+
+async function sweepPendingAttachments() {
+  const stale = await database.query(`SELECT id FROM message_attachments
+    WHERE storage_cleaned_at IS NULL AND (
+      status = 'DELETED' OR (status IN ('PENDING', 'ATTACHED')
+        AND created_at < CURRENT_TIMESTAMP - INTERVAL '24 hours'))
+    ORDER BY created_at ASC LIMIT 100`);
+  const storage = getStorageAdapter();
+  let deleted = 0;
+  for (const row of stale.rows) {
+    try {
+      const claimed = await database.query(
+        `UPDATE message_attachments SET status = CASE WHEN status = 'PENDING' THEN 'DELETED' ELSE status END
+         WHERE id = $1 AND storage_cleaned_at IS NULL AND (status = 'DELETED' OR
+           (status IN ('PENDING', 'ATTACHED') AND created_at < CURRENT_TIMESTAMP - INTERVAL '24 hours'))
+         RETURNING object_key, status`,
+        [row.id]
+      );
+      if (!claimed.rowCount) {
+        continue;
+      }
+      const stagingKey = toStagingObjectKey(claimed.rows[0].object_key);
+      await storage.deleteObject(stagingKey);
+      if (claimed.rows[0].status === 'DELETED') await storage.deleteObject(claimed.rows[0].object_key);
+      await database.query('UPDATE message_attachments SET storage_cleaned_at = NOW() WHERE id = $1 AND status = $2',
+        [row.id, claimed.rows[0].status]);
+      deleted++;
+    } catch (error) {
+      log('error', 'lifecycle.attachment_sweep.failed', { attachmentId: row.id, error: error.message });
+    }
+  }
+  return { deleted };
+}
+
 function schedule() {
   if (stopped) return;
-  task = (async () => { await sweepInquiryLifecycle(); await sweepDatedLifecycle(); })()
+  task = (async () => { await sweepInquiryLifecycle(); await sweepDatedLifecycle(); await sweepPendingAttachments(); })()
     .catch(error => log('error', 'lifecycle.sweep.failed', { error: error.message }))
     .finally(() => { if (!stopped) timer = setTimeout(schedule, 15 * 60 * 1000); });
 }
 function startLifecycleWorker() { stopped = false; schedule(); }
 async function stopLifecycleWorker() { stopped = true; clearTimeout(timer); if (task) await task; }
-module.exports = { sweepInquiryLifecycle, sweepDatedLifecycle, startLifecycleWorker, stopLifecycleWorker };
+module.exports = { sweepInquiryLifecycle, sweepDatedLifecycle, sweepPendingAttachments, startLifecycleWorker, stopLifecycleWorker };

@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { emitConversation, emitConversationUpdated } = require('../realtime/realtime');
 const { log } = require('../observability/logger');
 const { participantsProjection, slaProjection } = require('../domain/conversationProjection');
+const { enrichAttachmentMessage, registerAttachmentAndModerationRoutes } = require('./moderationAndAttachmentRoutes');
 
 function publish(id, event, payload, except) {
   emitConversation(id, event, payload, except).catch(error => log('error', 'realtime.emit.failed', { error: error.message }));
@@ -103,6 +104,8 @@ router.post('/admin/messages/:id/redact', asyncRoute(async (req, res) => {
     message = result.rows[0];
     await client.query(`UPDATE conversations SET last_message_preview=$3 WHERE id=$1 AND last_message_seq=$2`,
       [message.conversation_id, message.seq, replacement]);
+    await client.query(`UPDATE message_reports SET status='RESOLVED', reviewed_by=$2, reviewed_at=NOW()
+      WHERE message_id=$1 AND status='OPEN'`, [id, actor]);
     await client.query(`INSERT INTO chat_audit_logs (id,actor_id,actor_role,action,target_type,target_id,metadata,correlation_id)
       VALUES ($1,$2,'ADMIN','MESSAGE_REDACTED','MESSAGE',$3,$4,$5)`,
     [randomUUID(), actor, id, JSON.stringify({ reason: reason.trim() }), req.correlationId]);
@@ -301,10 +304,19 @@ router.get('/conversations', asyncRoute(async (req, res) => {
 
 router.get('/conversations/:id', asyncRoute(async (req, res) => {
   const id = conversationId(req);
-  const conversation = await requireParticipant(database, id, userId(req));
+  const actor = userId(req);
+  const conversation = await requireParticipant(database, id, actor);
   const participants = await database.query(`SELECT user_id, role, participant_badge, registration_code, display_name, avatar_url,
     last_read_seq, last_delivered_seq, joined_at FROM conversation_participants WHERE conversation_id = $1 AND left_at IS NULL`, [id]);
-  res.json({ conversation, participants: participants.rows });
+  const blocks = await database.query(`SELECT b.blocker_id, b.blocked_id FROM user_blocks b
+    JOIN conversation_participants p ON p.conversation_id = $1 AND p.left_at IS NULL AND p.user_id <> $2
+    WHERE (b.blocker_id = $2 AND b.blocked_id = p.user_id)
+       OR (b.blocker_id = p.user_id AND b.blocked_id = $2)`, [id, actor]);
+  const blockStatus = {
+    blockedByMe: blocks.rows.some(row => row.blocker_id === actor),
+    blockedByPartner: blocks.rows.some(row => row.blocked_id === actor),
+  };
+  res.json({ conversation, participants: participants.rows, blockStatus });
 }));
 
 router.get('/conversations/:id/messages', asyncRoute(async (req, res) => {
@@ -321,7 +333,7 @@ router.get('/conversations/:id/messages', asyncRoute(async (req, res) => {
       WHERE conversation_id = $1 AND seq > $2::bigint ORDER BY seq ASC LIMIT $3`,
     [id, req.query.sinceSeq, limit + 1]);
     const hasMore = result.rows.length > limit;
-    const messages = result.rows.slice(0, limit);
+    const messages = await Promise.all(result.rows.slice(0, limit).map(enrichAttachmentMessage));
     return res.json({ messages, hasMore, nextSinceSeq: hasMore ? messages[messages.length - 1].seq : null });
   }
   const before = positiveInteger(req.query.beforeSeq, 'beforeSeq', null, Number.MAX_SAFE_INTEGER);
@@ -329,7 +341,7 @@ router.get('/conversations/:id/messages', asyncRoute(async (req, res) => {
     kind, body, payload, moderation_status, created_at FROM messages
     WHERE conversation_id = $1 AND ($2::bigint IS NULL OR seq < $2) ORDER BY seq DESC LIMIT $3`, [id, before, limit + 1]);
   const hasMore = result.rows.length > limit;
-  const messages = result.rows.slice(0, limit);
+  const messages = await Promise.all(result.rows.slice(0, limit).map(enrichAttachmentMessage));
   res.json({ messages, hasMore, nextBeforeSeq: hasMore ? messages[messages.length - 1].seq : null });
 }));
 
@@ -409,5 +421,17 @@ router.patch('/conversations/:id/handling-status', asyncRoute(async (req, res) =
   publishUpdate(id);
   res.json({ handlingStatus: result.rows[0].handling_status });
 }));
+
+registerAttachmentAndModerationRoutes(router, {
+  asyncRoute,
+  userId,
+  conversationId,
+  requireParticipant,
+  positiveInteger,
+  uuidPattern,
+  fail,
+  publish,
+  publishUpdate,
+});
 
 module.exports = { router, userId, conversationId, requireParticipant, asyncRoute, fail };

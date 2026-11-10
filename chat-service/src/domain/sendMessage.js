@@ -5,13 +5,26 @@ const { requireParticipant, fail } = require('../routes/conversationRoutes');
 const publicColumns = `id, conversation_id, seq, sender_id, sender_role, client_message_id,
   kind, body, payload, moderation_status, created_at`;
 
-async function sendMessageInTransaction(client, { conversationId, actor, clientMessageId, body, shouldMask, correlationId }) {
+async function sendMessageInTransaction(client, { conversationId, actor, clientMessageId, body, kind = 'TEXT', payload = null, shouldMask, correlationId }) {
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`chat-sender:${actor}`]);
     const conversation = await requireParticipant(client, conversationId, actor);
+    const blocked = await client.query(`SELECT 1 FROM user_blocks b
+      JOIN conversation_participants p ON p.conversation_id = $1 AND p.left_at IS NULL AND p.user_id <> $2
+      WHERE (b.blocker_id = $2 AND b.blocked_id = p.user_id)
+         OR (b.blocker_id = p.user_id AND b.blocked_id = $2)
+      LIMIT 1`, [conversationId, actor]);
+    if (blocked.rowCount) throw fail(403, 'USER_BLOCKED', 'Cannot send message because a block is active between participants');
     const previous = await client.query(`SELECT ${publicColumns} FROM messages WHERE sender_id=$1 AND client_message_id=$2`, [actor, clientMessageId]);
     if (previous.rowCount) {
-      if (previous.rows[0].conversation_id !== conversationId) throw fail(409, 'IDEMPOTENCY_CONFLICT', 'Client message id is already in use');
-      return { created: false, message: previous.rows[0] };
+      const existingMsg = previous.rows[0];
+      if (
+        existingMsg.conversation_id !== conversationId ||
+        existingMsg.kind !== kind ||
+        (kind === 'ATTACHMENT' && existingMsg.payload?.attachmentId !== payload?.attachmentId)
+      ) {
+        throw fail(409, 'IDEMPOTENCY_CONFLICT', 'Client message id is already in use');
+      }
+      return { created: false, message: existingMsg };
     }
     const locked = await client.query('SELECT stage, context_type, event_reply_after_seq FROM conversations WHERE id=$1 FOR UPDATE', [conversationId]);
     if (locked.rows[0].stage === 'ARCHIVED') throw fail(409, 'CONVERSATION_ARCHIVED', 'Conversation is archived');
@@ -42,24 +55,31 @@ async function sendMessageInTransaction(client, { conversationId, actor, clientM
       if (unanswered.rows[0].count >= 3) throw fail(429, 'PRE_SALE_MESSAGE_LIMIT', 'Too many unanswered messages');
       }
     }
-    const filtered = shouldMask ? filterContact(body) : { body, masked: false };
+    const rawBody = typeof body === 'string' ? body : '';
+    const filtered = shouldMask && rawBody ? filterContact(rawBody) : { body: rawBody, masked: false };
+    const previewText = filtered.body && filtered.body.trim()
+      ? filtered.body
+      : kind === 'ATTACHMENT'
+        ? `[Tệp đính kèm: ${payload?.fileName || 'File'}]`
+        : filtered.body;
     const seq = await client.query(`UPDATE conversations SET last_message_seq = last_message_seq + 1,
       last_message_at = NOW(), last_message_preview = LEFT($2, 255), updated_at = NOW(),
       stage = CASE WHEN $3::boolean AND context_type = 'BOOKING' AND stage IN ('INQUIRY', 'NEGOTIATION')
         THEN 'BOOKED' ELSE stage END,
       handling_status = CASE WHEN context_type='EVENT' AND $4='ATTENDEE' THEN 'OPEN'
         WHEN context_type='EVENT' AND $4='ORGANIZER' THEN 'ANSWERED' ELSE handling_status END
-      WHERE id = $1 RETURNING last_message_seq`, [conversationId, filtered.body, !shouldMask, conversation.participant_role]);
+      WHERE id = $1 RETURNING last_message_seq`, [conversationId, previewText, !shouldMask, conversation.participant_role]);
     const messageId = randomUUID();
     const inserted = await client.query(`INSERT INTO messages
-      (id, conversation_id, seq, sender_id, sender_role, client_message_id, kind, body, original_body, moderation_status)
-      VALUES ($1, $2, $3, $4, $5, $6, 'TEXT', $7, $8, $9) RETURNING ${publicColumns}`,
+      (id, conversation_id, seq, sender_id, sender_role, client_message_id, kind, body, payload, original_body, moderation_status)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11) RETURNING ${publicColumns}`,
     [messageId, conversationId, seq.rows[0].last_message_seq, actor, conversation.participant_role,
-      clientMessageId, filtered.body, filtered.masked ? body : null, filtered.masked ? 'MASKED' : 'CLEAN']);
+      clientMessageId, kind, filtered.body || null, payload ? JSON.stringify(payload) : null,
+      filtered.masked ? rawBody : null, filtered.masked ? 'MASKED' : 'CLEAN']);
     const eventId = randomUUID();
     const envelope = { eventId, eventType: 'MessageReceived', eventVersion: 'v1', source: 'chat-service',
       payload: { conversationId, messageId, seq: String(seq.rows[0].last_message_seq), senderId: actor,
-        body: filterContact(filtered.body).body, createdAt: inserted.rows[0].created_at } };
+        kind, body: filterContact(previewText).body, createdAt: inserted.rows[0].created_at } };
     await client.query(`INSERT INTO outbox_events (id,aggregate_type,aggregate_id,event_type,payload)
       VALUES ($1,'CONVERSATION',$2,'MessageReceived',$3::jsonb)`, [eventId, conversationId, JSON.stringify(envelope)]);
     if (conversation.sla_tracking_eligible && ['SERVICE', 'BOOKING', 'RFP'].includes(conversation.context_type)) {
