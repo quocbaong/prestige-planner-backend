@@ -1,11 +1,13 @@
 package com.prestigeplanner.marketplace.service;
 
 import com.prestigeplanner.marketplace.dto.request.CreateBookingRequest;
+import com.prestigeplanner.marketplace.dto.request.CreateReviewRequest;
 import com.prestigeplanner.marketplace.dto.request.CreateServiceRequest;
 import com.prestigeplanner.marketplace.dto.request.UpdateServiceRequest;
 import com.prestigeplanner.marketplace.dto.response.MarketplaceStatsResponse;
 import com.prestigeplanner.marketplace.entity.ServiceBooking;
 import com.prestigeplanner.marketplace.entity.ServicePackage;
+import com.prestigeplanner.marketplace.entity.ServiceReview;
 
 import java.util.List;
 
@@ -38,5 +40,11 @@ public interface MarketplaceService {
     ServiceBooking createBooking(CreateBookingRequest request, String organizerId, String organizerName, String organizerEmail, String organizerPhone);
 
     List<ServiceBooking> getBookings(String organizerId, String vendorId, String eventId, String status);
+
+    ServiceReview createReview(CreateReviewRequest request, String organizerId, String organizerName);
+
+    List<ServiceReview> getServiceReviews(String serviceId);
+
+    List<ServiceReview> getReviews(String serviceId, String vendorId);
 
 }

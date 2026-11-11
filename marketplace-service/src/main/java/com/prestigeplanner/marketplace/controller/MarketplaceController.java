@@ -4,6 +4,7 @@ import com.prestigeplanner.marketplace.dto.request.*;
 import com.prestigeplanner.marketplace.dto.response.MarketplaceStatsResponse;
 import com.prestigeplanner.marketplace.entity.ServiceBooking;
 import com.prestigeplanner.marketplace.entity.ServicePackage;
+import com.prestigeplanner.marketplace.entity.ServiceReview;
 import com.prestigeplanner.marketplace.service.MarketplaceService;
 import com.prestigeplanner.marketplace.service.BookingCommandService;
 import com.prestigeplanner.marketplace.security.TrustedIdentity;
@@ -239,5 +240,34 @@ public class MarketplaceController {
     @PostMapping("/admin/bookings/{id}/verify-deposit")
     public ResponseEntity<ServiceBooking> verifyDeposit(@PathVariable String id, HttpServletRequest httpRequest) {
         return ResponseEntity.ok(bookingCommands.verifyDeposit(id, identity.require(httpRequest)));
+    }
+
+    // ==========================================
+    // REVIEWS (ORGANIZER & PUBLIC)
+    // ==========================================
+
+    @PostMapping("/reviews")
+    public ResponseEntity<ServiceReview> createReview(
+            HttpServletRequest httpRequest,
+            @Valid @RequestBody CreateReviewRequest request
+    ) {
+        Jwt jwt = identity.require(httpRequest);
+        String organizerId = jwt.getClaimAsString("userId");
+        String organizerName = jwt.getClaimAsString("fullName");
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(marketplaceService.createReview(request, organizerId, organizerName));
+    }
+
+    @GetMapping("/services/{id}/reviews")
+    public ResponseEntity<List<ServiceReview>> getServiceReviews(@PathVariable String id) {
+        return ResponseEntity.ok(marketplaceService.getServiceReviews(id));
+    }
+
+    @GetMapping("/reviews")
+    public ResponseEntity<List<ServiceReview>> getReviews(
+            @RequestParam(required = false) String serviceId,
+            @RequestParam(required = false) String vendorId
+    ) {
+        return ResponseEntity.ok(marketplaceService.getReviews(serviceId, vendorId));
     }
 }

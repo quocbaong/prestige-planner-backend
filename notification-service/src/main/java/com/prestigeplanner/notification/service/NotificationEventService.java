@@ -61,6 +61,11 @@ public class NotificationEventService {
         else if (type.equals("withdrawal.processed") || type.equals("withdrawalprocessedevent")) withdrawalProcessed(request.getEventId(), payload);
         else if (type.equals("auth.otp.requested")) authOtpRequested(request.getEventId(), payload);
         else if (type.equals("eventapproved") || type.equals("event.approved") || type.equals("eventapprovedevent")) eventApproved(request.getEventId(), payload);
+        else if (type.equals("service.submitted") || type.equals("servicesubmitted")) serviceSubmitted(request.getEventId(), payload);
+        else if (type.equals("service.approved") || type.equals("serviceapproved")) serviceApproved(request.getEventId(), payload);
+        else if (type.equals("service.revision") || type.equals("servicerevision")) serviceRevision(request.getEventId(), payload);
+        else if (type.equals("service.rejected") || type.equals("servicerejected")) serviceRejected(request.getEventId(), payload);
+        else if (type.equals("direct.notification") || type.equals("notification.direct")) directNotification(request.getEventId(), payload);
         else log.info("notification event accepted without side effect eventType={}", request.getEventType());
     }
 
@@ -203,6 +208,234 @@ public class NotificationEventService {
         }
     }
 
+    private void serviceSubmitted(UUID eventId, Map<String, Object> p) {
+        String serviceId = text(p, "serviceId", "");
+        String serviceName = text(p, "serviceName", text(p, "name", "Gói dịch vụ mới"));
+        String vendorName = text(p, "vendorName", "Đối tác Vendor");
+        UUID vendorId = uuid(p, "vendorId");
+
+        Map<String, Object> adminData = new LinkedHashMap<>();
+        adminData.put("serviceId", serviceId);
+        adminData.put("vendorName", vendorName);
+        adminData.put("serviceName", serviceName);
+        adminData.put("actionLabel", "KIỂM DUYỆT");
+
+        // Gửi thông báo tới Ban Quản Trị Sàn (Admin)
+        List<UUID> adminIds = List.of(
+                UUID.fromString("11111111-1111-1111-1111-111111111111"),
+                UUID.fromString("85e0cbfd-8c28-4e05-9eb8-1752e675dd7e")
+        );
+        for (UUID adminId : adminIds) {
+            notifications.save(NotificationEntity.builder()
+                    .id(UUID.randomUUID())
+                    .userId(adminId)
+                    .type("SERVICE_SUBMITTED")
+                    .title("Yêu cầu duyệt dịch vụ mới")
+                    .body("Đối tác " + vendorName + " vừa gửi yêu cầu xét duyệt gói dịch vụ '" + serviceName + "'. Vui lòng kiểm tra và phê duyệt.")
+                    .data(adminData)
+                    .isRead(false)
+                    .createdAt(Instant.now())
+                    .sourceEventId(eventId)
+                    .build());
+        }
+
+        // Gửi thông báo xác nhận tới Vendor
+        if (vendorId != null) {
+            Map<String, Object> vendorData = new LinkedHashMap<>(adminData);
+            vendorData.put("actionLabel", "XEM DỊCH VỤ");
+            notifications.save(NotificationEntity.builder()
+                    .id(UUID.randomUUID())
+                    .userId(vendorId)
+                    .type("SERVICE_SUBMITTED")
+                    .title("Đã gửi hồ sơ duyệt dịch vụ")
+                    .body("Gói dịch vụ '" + serviceName + "' đã được gửi tới Ban Quản Trị sàn Prestige Planner và đang chờ kiểm duyệt.")
+                    .data(vendorData)
+                    .isRead(false)
+                    .createdAt(Instant.now())
+                    .sourceEventId(eventId)
+                    .build());
+        }
+    }
+
+    private void serviceApproved(UUID eventId, Map<String, Object> p) {
+        String serviceId = text(p, "serviceId", "");
+        String serviceName = text(p, "serviceName", text(p, "name", "Dịch vụ của bạn"));
+        UUID vendorId = uuid(p, "vendorId");
+        String adminNote = text(p, "adminNote", text(p, "note", ""));
+
+        // Thông báo tới Vendor
+        if (vendorId != null) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("serviceId", serviceId);
+            data.put("serviceName", serviceName);
+            data.put("status", "ACTIVE");
+            data.put("actionLabel", "XEM DỊCH VỤ");
+            if (!adminNote.isBlank()) data.put("adminNote", adminNote);
+
+            String body = "Chúc mừng! Gói dịch vụ '" + serviceName + "' của bạn đã được Ban Quản Trị sàn phê duyệt và hiện đang hoạt động trên Sàn Dịch Vụ.";
+            if (!adminNote.isBlank()) {
+                body += " Ghi chú: " + adminNote;
+            }
+
+            notifications.save(NotificationEntity.builder()
+                    .id(UUID.randomUUID())
+                    .userId(vendorId)
+                    .type("SERVICE_APPROVED")
+                    .title("Gói dịch vụ đã được phê duyệt")
+                    .body(body)
+                    .data(data)
+                    .isRead(false)
+                    .createdAt(Instant.now())
+                    .sourceEventId(eventId)
+                    .build());
+        }
+
+        // Thông báo tới Admin
+        List<UUID> adminIds = List.of(
+                UUID.fromString("11111111-1111-1111-1111-111111111111"),
+                UUID.fromString("85e0cbfd-8c28-4e05-9eb8-1752e675dd7e")
+        );
+        for (UUID adminId : adminIds) {
+            Map<String, Object> adminData = new LinkedHashMap<>();
+            adminData.put("serviceId", serviceId);
+            adminData.put("actionLabel", "KIỂM DUYỆT");
+            notifications.save(NotificationEntity.builder()
+                    .id(UUID.randomUUID())
+                    .userId(adminId)
+                    .type("SERVICE_APPROVED")
+                    .title("Đã phê duyệt gói dịch vụ")
+                    .body("Gói dịch vụ '" + serviceName + "' (" + serviceId + ") đã được phê duyệt và kích hoạt trên Sàn.")
+                    .data(adminData)
+                    .isRead(false)
+                    .createdAt(Instant.now())
+                    .sourceEventId(eventId)
+                    .build());
+        }
+    }
+
+    private void serviceRevision(UUID eventId, Map<String, Object> p) {
+        String serviceId = text(p, "serviceId", "");
+        String serviceName = text(p, "serviceName", text(p, "name", "Dịch vụ của bạn"));
+        UUID vendorId = uuid(p, "vendorId");
+        String reason = text(p, "reason", text(p, "adminNote", "Vui lòng cập nhật bổ sung thêm tài liệu và thông tin chi tiết."));
+
+        // Thông báo tới Vendor
+        if (vendorId != null) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("serviceId", serviceId);
+            data.put("serviceName", serviceName);
+            data.put("status", "REVISION");
+            data.put("reason", reason);
+            data.put("actionLabel", "BỔ SUNG THÔNG TIN");
+
+            notifications.save(NotificationEntity.builder()
+                    .id(UUID.randomUUID())
+                    .userId(vendorId)
+                    .type("SERVICE_REVISION")
+                    .title("Yêu cầu bổ sung thông tin dịch vụ")
+                    .body("Gói dịch vụ '" + serviceName + "' cần được chỉnh sửa/bổ sung thông tin. Lý do: " + reason)
+                    .data(data)
+                    .isRead(false)
+                    .createdAt(Instant.now())
+                    .sourceEventId(eventId)
+                    .build());
+        }
+
+        // Thông báo tới Admin
+        List<UUID> adminIds = List.of(
+                UUID.fromString("11111111-1111-1111-1111-111111111111"),
+                UUID.fromString("85e0cbfd-8c28-4e05-9eb8-1752e675dd7e")
+        );
+        for (UUID adminId : adminIds) {
+            Map<String, Object> adminData = new LinkedHashMap<>();
+            adminData.put("serviceId", serviceId);
+            adminData.put("actionLabel", "KIỂM DUYỆT");
+            notifications.save(NotificationEntity.builder()
+                    .id(UUID.randomUUID())
+                    .userId(adminId)
+                    .type("SERVICE_REVISION")
+                    .title("Đã gửi yêu cầu bổ sung thông tin")
+                    .body("Đã gửi yêu cầu bổ sung cho gói dịch vụ '" + serviceName + "' (" + serviceId + "). Lý do: " + reason)
+                    .data(adminData)
+                    .isRead(false)
+                    .createdAt(Instant.now())
+                    .sourceEventId(eventId)
+                    .build());
+        }
+    }
+
+    private void serviceRejected(UUID eventId, Map<String, Object> p) {
+        String serviceId = text(p, "serviceId", "");
+        String serviceName = text(p, "serviceName", text(p, "name", "Dịch vụ của bạn"));
+        UUID vendorId = uuid(p, "vendorId");
+        String reason = text(p, "reason", text(p, "adminNote", "Dịch vụ chưa đáp ứng tiêu chuẩn chất lượng của sàn."));
+
+        // Thông báo tới Vendor
+        if (vendorId != null) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("serviceId", serviceId);
+            data.put("serviceName", serviceName);
+            data.put("status", "REJECTED");
+            data.put("reason", reason);
+            data.put("actionLabel", "CHI TIẾT");
+
+            notifications.save(NotificationEntity.builder()
+                    .id(UUID.randomUUID())
+                    .userId(vendorId)
+                    .type("SERVICE_REJECTED")
+                    .title("Gói dịch vụ không được phê duyệt")
+                    .body("Gói dịch vụ '" + serviceName + "' đã bị từ chối kiểm duyệt. Lý do: " + reason)
+                    .data(data)
+                    .isRead(false)
+                    .createdAt(Instant.now())
+                    .sourceEventId(eventId)
+                    .build());
+        }
+
+        // Thông báo tới Admin
+        List<UUID> adminIds = List.of(
+                UUID.fromString("11111111-1111-1111-1111-111111111111"),
+                UUID.fromString("85e0cbfd-8c28-4e05-9eb8-1752e675dd7e")
+        );
+        for (UUID adminId : adminIds) {
+            Map<String, Object> adminData = new LinkedHashMap<>();
+            adminData.put("serviceId", serviceId);
+            adminData.put("actionLabel", "KIỂM DUYỆT");
+            notifications.save(NotificationEntity.builder()
+                    .id(UUID.randomUUID())
+                    .userId(adminId)
+                    .type("SERVICE_REJECTED")
+                    .title("Đã từ chối kiểm duyệt dịch vụ")
+                    .body("Đã từ chối duyệt gói dịch vụ '" + serviceName + "' (" + serviceId + "). Lý do: " + reason)
+                    .data(adminData)
+                    .isRead(false)
+                    .createdAt(Instant.now())
+                    .sourceEventId(eventId)
+                    .build());
+        }
+    }
+
+    private void directNotification(UUID eventId, Map<String, Object> p) {
+        UUID userId = uuid(p, "userId");
+        if (userId == null) return;
+        String notifType = text(p, "type", "SYSTEM");
+        String title = text(p, "title", "Thông báo mới");
+        String body = text(p, "body", "");
+        Map<String, Object> data = map(p.get("data"));
+
+        notifications.save(NotificationEntity.builder()
+                .id(UUID.randomUUID())
+                .userId(userId)
+                .type(notifType)
+                .title(title)
+                .body(body)
+                .data(data)
+                .isRead(false)
+                .createdAt(Instant.now())
+                .sourceEventId(eventId)
+                .build());
+    }
+
     private Map<String, Object> ticketVariables(Map<String, Object> p) {
         String attendeeEmail = text(p, "attendeeEmail", "Người dùng"), organizerEmail = text(p, "organizerEmail", null);
         TicketConfirmationEmailPayload payload = new TicketConfirmationEmailPayload(
@@ -264,7 +497,12 @@ public class NotificationEventService {
         if (!invitee.isEmpty()) p.putIfAbsent("inviteeEmail", invitee.get("email")); if (!event.isEmpty()) p.putIfAbsent("eventTitle", event.get("title")); return p;
     }
     @SuppressWarnings("unchecked") private static Map<String, Object> map(Object value) { return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of(); }
-    private static UUID uuid(Map<String, Object> p, String key) { try { return UUID.fromString(text(p, key, null)); } catch (Exception ignored) { return null; } }
+    private static UUID uuid(Map<String, Object> p, String key) {
+        String val = text(p, key, null);
+        if (val == null) return null;
+        if ("VND-001".equalsIgnoreCase(val)) return UUID.fromString("44444444-4444-4444-4444-444444444444");
+        try { return UUID.fromString(val); } catch (Exception ignored) { return null; }
+    }
     private static Number number(Map<String, Object> p, String key, Number fallback) { Object value = p.get(key); if (value instanceof Number n) return n; try { return new BigDecimal(String.valueOf(value)); } catch (Exception ignored) { return fallback; } }
     private static BigDecimal decimal(Map<String, Object> p, String key, BigDecimal fallback) { Number value = number(p, key, fallback); return value instanceof BigDecimal d ? d : new BigDecimal(value.toString()); }
     private static Instant instant(Object value) { if (value instanceof Instant i) return i; if (value == null || String.valueOf(value).isBlank()) return null; try { return Instant.parse(String.valueOf(value)); } catch (Exception ignored) { return null; } }

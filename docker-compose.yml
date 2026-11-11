@@ -361,7 +361,9 @@ services:
       MARKETPLACE_DB_PASSWORD: ${CORE_DB_PASSWORD:-123456789}
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
-      CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:-}
+      CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:-local-chat-marketplace-token}
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       MARKETPLACE_CHAT_METRICS_ENABLED: "true"
       CHAT_EVENTS_TOPIC: ${CHAT_EVENTS_TOPIC:-prestige-planner.chat.events.v1}

@@ -22,7 +22,9 @@ public class EventOwnershipResponse {
             venue,
             address,
             city,
-            timezone;
+            timezone,
+            bannerUrl,
+            thumbnailUrl;
     private Double latitude, longitude;
     private Instant startDate, endDate, registrationDeadline, publishedAt;
     private Integer maxAttendees, currentAttendees;

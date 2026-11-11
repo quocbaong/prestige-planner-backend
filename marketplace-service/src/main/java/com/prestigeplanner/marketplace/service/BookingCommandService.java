@@ -23,9 +23,20 @@ public class BookingCommandService {
         String role = jwt.getClaimAsString("role");
         boolean vendor = "VENDOR".equals(role) && userId.equals(booking.getVendorId());
         boolean organizer = "ORGANIZER".equals(role) && userId.equals(booking.getOrganizerId());
-        if ("ACCEPTED".equals(next)) {
+        if ("ACCEPTED".equals(next) || "CONFIRMED".equals(next)) {
             if (!vendor) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             if (!"REQUESTED".equals(booking.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid booking transition");
+            next = "ACCEPTED";
+        } else if ("IN_PROGRESS".equals(next)) {
+            if (!vendor) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            if (!"ACCEPTED".equals(booking.getStatus()) && !"CONFIRMED".equals(booking.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid booking transition");
+            }
+        } else if ("COMPLETED".equals(next)) {
+            if (!vendor) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            if (!"IN_PROGRESS".equals(booking.getStatus()) && !"ACCEPTED".equals(booking.getStatus()) && !"CONFIRMED".equals(booking.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid booking transition");
+            }
         } else if ("CANCELLED".equals(next)) {
             if (!vendor && !organizer) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             if ("CANCELLED".equals(booking.getStatus())) return booking;

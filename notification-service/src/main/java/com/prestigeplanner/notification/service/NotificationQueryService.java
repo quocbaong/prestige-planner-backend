@@ -22,12 +22,19 @@ public class NotificationQueryService {
         return notifications.findByUserIdOrderByCreatedAtDesc(userId).stream().map(n -> {
             String uiType = switch (n.getType()) {
                 case "EVENT_UPDATE", "WITHDRAWAL_UPDATE" -> "update";
-                case "TICKET_CONFIRMED", "PAYMENT_SUCCESS" -> "approval";
+                case "TICKET_CONFIRMED", "PAYMENT_SUCCESS", "SERVICE_APPROVED", "EVENT_APPROVED" -> "approval";
+                case "SERVICE_REVISION" -> "revision";
+                case "SERVICE_REJECTED" -> "reject";
+                case "SERVICE_SUBMITTED" -> "service";
                 default -> "reminder";
             };
             String location = null;
             String action = null;
             if ("TICKET_CONFIRMED".equals(n.getType())) action = "CHI TIẾT VÉ";
+            else if ("SERVICE_APPROVED".equals(n.getType())) action = "XEM DỊCH VỤ";
+            else if ("SERVICE_REVISION".equals(n.getType())) action = "BỔ SUNG THÔNG TIN";
+            else if ("SERVICE_REJECTED".equals(n.getType())) action = "CHI TIẾT";
+            else if ("SERVICE_SUBMITTED".equals(n.getType())) action = "KIỂM DUYỆT";
             if (n.getData() != null) {
                 if (n.getData().containsKey("location")) { location = String.valueOf(n.getData().get("location")); uiType = "location"; action = "XEM BẢN ĐỒ"; }
                 if (n.getData().containsKey("actionLabel")) action = String.valueOf(n.getData().get("actionLabel"));
