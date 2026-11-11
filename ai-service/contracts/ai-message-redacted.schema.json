@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "conversationId",
+    "messageId",
+    "contentStatus"
+  ],
+  "properties": {
+    "conversationId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "messageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "contentStatus": {
+      "const": "REDACTED"
+    }
+  },
+  "description": "AI variant of message:redacted; notify current participant only, no answer/preview/source content; client clears visible content and caches. Human Chat event stays compatible.",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:prestige-planner:ai:message-redacted:v1"
+}

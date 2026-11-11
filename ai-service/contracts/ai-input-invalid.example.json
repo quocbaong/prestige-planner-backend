@@ -1,0 +1,6 @@
+﻿{
+  "code": "AI_INPUT_INVALID",
+  "message": "Nội dung câu hỏi phải từ 1 đến 4000 ký tự.",
+  "correlationId": "ai-example-02",
+  "details": [{"field": "body", "reason": "LENGTH_OUT_OF_RANGE"}]
+}

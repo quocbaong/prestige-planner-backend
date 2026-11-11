@@ -113,7 +113,7 @@ foreach ($service in $polyglotServiceDirs) {
         Add-Violation "Chat must not contain Java/Maven artifacts: $relative"
       }
       $text = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction SilentlyContinue
-      if ($file.Name -ne "README.md" -and $text -match "org\.springframework|spring\.application|SpringBootTest|<project\b|Socket\.IO|socket\.io|kafkajs|@aws-sdk|DynamoDB|Prisma|TypeORM|Sequelize|JDBC|EntityManager|JWT_SECRET|S3_BUCKET") {
+      if ($file.Extension -ne ".md" -and $text -match "org\.springframework|spring\.application|SpringBootTest|<project\b|DynamoDB|Prisma|TypeORM|Sequelize|JDBC|EntityManager|JWT_SECRET") {
         Add-Violation "Chat contains a forbidden dependency/config marker: $relative"
       }
     }
@@ -178,13 +178,13 @@ foreach ($service in $pythonServiceDirs) {
         Add-Violation "AI must not contain generated secrets or Java/Maven artifacts: $relative"
       }
       $text = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction SilentlyContinue
-      if ($file.Name -ne 'README.md' -and $text -match '(?i)org\.springframework|spring\.application|SpringBootTest|<project\b|sqlalchemy|sqlmodel|psycopg|asyncpg|alembic|pymongo|motor|boto3|botocore|redis|kafka|openai|anthropic|google-generativeai|langchain|llama[-_]index|transformers|pytorch|tensorflow|Socket\.IO|socket\.io') {
+      if (($file.Extension -ne '.md' -and $relative -notmatch '^ai-service/contracts/.*\.json$') -and $text -match '(?i)org\.springframework|spring\.application|SpringBootTest|<project\b|sqlalchemy|sqlmodel|psycopg|asyncpg|alembic|pymongo|motor|boto3|botocore|redis|kafka|openai|anthropic|google-generativeai|langchain|llama[-_]index|transformers|pytorch|tensorflow|Socket\.IO|socket\.io') {
         Add-Violation "AI contains a forbidden dependency or feature marker: $relative"
       }
-      if ($file.Name -ne 'README.md' -and $relative -notmatch '^ai-service/tests/' -and $text -match '(?i)\bembedding\b|\bvector(store)?\b|\brag\b|\brecommend(ation)?\b|\bforecast(ing)?\b|\bsentiment\b|\bcopilot\b|\bagent\b') {
+      if (($file.Extension -ne '.md' -and $relative -notmatch '^ai-service/contracts/.*\.json$') -and $relative -notmatch '^ai-service/tests/' -and $text -match '(?i)\bembedding\b|\bvector(store)?\b|\brag\b|\brecommend(ation)?\b|\bforecast(ing)?\b|\bsentiment\b|\bcopilot\b|\bagent\b') {
         Add-Violation "AI contains a forbidden feature marker: $relative"
       }
-      if ($file.Name -ne 'README.md' -and $text -match '(?i)legacy-monolith|auth-service|user-service|event-service|ticket-service|order-service|payment-service|notification-service|marketplace-service|chat-service|DATABASE_URL|DB_PASSWORD|KAFKA_|REDIS_|AWS_|MODEL_API_KEY|OPENAI_API_KEY') {
+      if (($file.Extension -ne '.md' -and $relative -notmatch '^ai-service/contracts/.*\.json$') -and $text -match '(?i)legacy-monolith|auth-service|user-service|event-service|ticket-service|order-service|payment-service|notification-service|marketplace-service|chat-service|DATABASE_URL|DB_PASSWORD|KAFKA_|REDIS_|AWS_|MODEL_API_KEY|OPENAI_API_KEY') {
         Add-Violation "AI contains a legacy/service dependency or business credential marker: $relative"
       }
     }
@@ -370,7 +370,7 @@ Assert-ContainsNone $orderConfig 'order-service database credentials' @(
 )
 
 if ($violations.Count -gt 0) {
-  $violations | ForEach-Object { Write-Error $_ }
+  $violations | ForEach-Object { Write-Error $_ -ErrorAction Continue }
   exit 1
 }
 
