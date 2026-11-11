@@ -2,13 +2,16 @@ package com.prestigeplanner.marketplace.service.impl;
 
 import com.prestigeplanner.marketplace.client.NotificationClient;
 import com.prestigeplanner.marketplace.dto.request.CreateBookingRequest;
+import com.prestigeplanner.marketplace.dto.request.CreateReviewRequest;
 import com.prestigeplanner.marketplace.dto.request.CreateServiceRequest;
 import com.prestigeplanner.marketplace.dto.request.UpdateServiceRequest;
 import com.prestigeplanner.marketplace.dto.response.MarketplaceStatsResponse;
 import com.prestigeplanner.marketplace.entity.ServiceBooking;
 import com.prestigeplanner.marketplace.entity.ServicePackage;
+import com.prestigeplanner.marketplace.entity.ServiceReview;
 import com.prestigeplanner.marketplace.repository.ServiceBookingRepository;
 import com.prestigeplanner.marketplace.repository.ServicePackageRepository;
+import com.prestigeplanner.marketplace.repository.ServiceReviewRepository;
 import com.prestigeplanner.marketplace.repository.VendorChatMetricsRepository;
 import com.prestigeplanner.marketplace.entity.VendorChatMetrics;
 import com.prestigeplanner.marketplace.service.MarketplaceService;
@@ -37,6 +40,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     private final ServiceBookingRepository bookingRepository;
     private final NotificationClient notificationClient;
     private final VendorChatMetricsRepository vendorMetrics;
+    private final ServiceReviewRepository reviewRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -390,6 +394,73 @@ public class MarketplaceServiceImpl implements MarketplaceService {
             return bookingRepository.findByStatusOrderByCreatedAtDesc(status);
         }
         return bookingRepository.findAllByOrderByCreatedAtDesc();
+    }
+
+    @Override
+    @Transactional
+    public ServiceReview createReview(CreateReviewRequest request, String organizerId, String organizerName) {
+        String reviewId = "REV-" + System.currentTimeMillis();
+
+        ServiceBooking booking = bookingRepository.findById(request.getBookingId()).orElse(null);
+        ServicePackage service = serviceRepository.findById(request.getServiceId()).orElse(null);
+
+        String sName = (service != null && service.getName() != null) ? service.getName() : request.getServiceName();
+        String vId = (service != null && service.getVendorId() != null) ? service.getVendorId() : request.getVendorId();
+        String vName = (service != null && service.getVendorName() != null) ? service.getVendorName() : request.getVendorName();
+        String oName = (organizerName != null && !organizerName.isBlank()) ? organizerName :
+                (booking != null && booking.getOrganizerName() != null ? booking.getOrganizerName() :
+                (request.getOrganizerName() != null ? request.getOrganizerName() : "Organizer"));
+        String oId = (organizerId != null && !organizerId.isBlank()) ? organizerId :
+                (booking != null && booking.getOrganizerId() != null ? booking.getOrganizerId() :
+                (request.getOrganizerId() != null ? request.getOrganizerId() : "anonymous"));
+
+        ServiceReview review = ServiceReview.builder()
+                .id(reviewId)
+                .bookingId(request.getBookingId())
+                .serviceId(request.getServiceId())
+                .serviceName(sName)
+                .vendorId(vId)
+                .vendorName(vName)
+                .organizerId(oId)
+                .organizerName(oName)
+                .rating(request.getRating())
+                .tags(request.getTags())
+                .comment(request.getComment())
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        review = reviewRepository.save(review);
+
+        // Recalculate and update ServicePackage rating & reviewCount
+        if (service != null) {
+            List<ServiceReview> allReviews = reviewRepository.findByServiceIdOrderByCreatedAtDesc(request.getServiceId());
+            double avgRating = allReviews.stream().mapToInt(ServiceReview::getRating).average().orElse(5.0);
+            service.setRating(Math.round(avgRating * 10.0) / 10.0);
+            service.setReviewCount(allReviews.size());
+            serviceRepository.save(service);
+            log.info("Updated service package after review: serviceId={}, newRating={}, totalReviews={}",
+                    service.getId(), service.getRating(), service.getReviewCount());
+        }
+
+        return review;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ServiceReview> getServiceReviews(String serviceId) {
+        return reviewRepository.findByServiceIdOrderByCreatedAtDesc(serviceId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ServiceReview> getReviews(String serviceId, String vendorId) {
+        if (serviceId != null && !serviceId.isBlank()) {
+            return reviewRepository.findByServiceIdOrderByCreatedAtDesc(serviceId);
+        }
+        if (vendorId != null && !vendorId.isBlank()) {
+            return reviewRepository.findByVendorIdOrderByCreatedAtDesc(vendorId);
+        }
+        return reviewRepository.findAll();
     }
 
     private String resolveCategoryName(String categoryId) {
