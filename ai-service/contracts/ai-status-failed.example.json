@@ -1,0 +1,12 @@
+﻿{
+  "conversationId": "cae3638c-ac8b-40df-9a64-f51d6ef81303",
+  "turnId": "0d7fb654-a630-41b9-a2b9-6744b07d8df5",
+  "runId": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "attempt": 1,
+  "status": "FAILED",
+  "deliveryStatus": "FAILED",
+  "version": 3,
+  "updatedAt": "2026-11-10T10:00:50Z",
+  "errorCode": "AI_PROVIDER_UNAVAILABLE",
+  "retryable": true
+}

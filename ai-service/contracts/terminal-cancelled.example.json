@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "eventId": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "runId": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "turnId": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "attempt": 1,
+  "sourceMessageId": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "status": "CANCELLED",
+  "errorCode": "AI_CANCELLED",
+  "retryable": false,
+  "completedAt": "2026-11-10T10:00:00Z",
+  "version": 1,
+  "correlationId": "example",
+  "causationId": "example"
+}

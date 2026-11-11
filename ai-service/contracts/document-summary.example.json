@@ -1,0 +1,17 @@
+{
+  "id": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "title": "FAQ",
+  "sourceType": "PLATFORM_FAQ",
+  "scope": "PLATFORM_PUBLIC",
+  "eventId": null,
+  "documentVersion": 1,
+  "version": 1,
+  "approvalStatus": "APPROVED",
+  "indexStatus": "READY",
+  "isActive": true,
+  "effectiveFrom": null,
+  "effectiveTo": null,
+  "locale": "vi-VN",
+  "createdAt": "2026-11-10T10:00:00Z",
+  "updatedAt": "2026-11-10T10:00:00Z"
+}

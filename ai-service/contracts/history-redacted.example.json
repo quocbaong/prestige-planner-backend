@@ -1,0 +1,14 @@
+{
+  "id": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "conversation_id": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "seq": "12",
+  "sender_id": "ai-assistant",
+  "sender_role": "AI_ASSISTANT",
+  "client_message_id": "assistant-result",
+  "kind": "TEXT",
+  "body": null,
+  "payload": null,
+  "moderation_status": "CLEAN",
+  "created_at": "2026-11-10T10:00:00Z",
+  "contentStatus": "REDACTED"
+}
