@@ -416,7 +416,8 @@ services:
   minio:
     <<: *default-logging
     profiles: [core, commerce, communication, all]
-    image: minio/minio:RELEASE.2024-03-05T04-48-44Z
+    image: cgr.dev/chainguard/minio:latest
+    user: "0:0"
     ports:
       - "9000:9000"
       - "9001:9001"
