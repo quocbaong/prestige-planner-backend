@@ -14,10 +14,15 @@ import java.util.UUID;
 @AllArgsConstructor
 public class PaymentAuthorizationRequest {
     @NotNull private UUID registrationId;
-    private UUID userId;
+    @NotNull private UUID userId;
     private UUID eventId;
     private UUID organizerId;
     @NotNull private BigDecimal amount;
     private String description;
+    /**
+     * Which gateway to charge through. Required: the service no longer falls back to the sandbox when it
+     * is absent, because that fallback put real bookings through a gateway that does not exist.
+     */
+    @NotNull 
     private String provider;
 }

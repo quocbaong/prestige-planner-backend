@@ -31,12 +31,16 @@ prestigeplanner:
     ticket-compatibility-token: ${TICKET_COMPATIBILITY_TOKEN:local-ticket-token}
     event-service-url: ${EVENT_SERVICE_URL:http://localhost:8083}
     event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-event-token}
-    payment-mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL:http://localhost:8080}
-    payment-provider: ${PAYMENT_PROVIDER:MOCK}
+    payment-provider: ${PAYMENT_PROVIDER:PAYOS}
     payment-service-url: ${PAYMENT_SERVICE_URL:http://localhost:8086}
-    payment-remote-enabled: ${PAYMENT_PROVIDER_REMOTE:false}
     payment-service-token: ${PAYMENT_SERVICE_TOKEN:local-payment-token}
+    # Every outbound service call is bounded. Several of them run while order-service holds a
+    # database transaction, so a hung peer must not pin a connection and a row lock indefinitely.
+    connect-timeout-ms: ${ORDER_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${ORDER_READ_TIMEOUT_MS:2000}
     events-topic: ${ORDER_EVENTS_TOPIC:prestige-planner.order.events.v1}
+    payment-events-topic: ${PAYMENT_EVENTS_TOPIC:prestige-planner.payment.events.v1}
+    payment-events-group: ${PAYMENT_EVENTS_GROUP:order-service-payments}
     notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
     outbox-publisher-delay-ms: ${ORDER_OUTBOX_PUBLISHER_DELAY_MS:1000}
     pending-registration-ttl-minutes: ${ORDER_PENDING_REGISTRATION_TTL_MINUTES:30}

@@ -16,7 +16,7 @@ public class EventLifecycleJob {
     private final EventRepository events;
 
     @Scheduled(
-            fixedDelayString = "${prestigeplanner.event.lifecycle.poll-delay-ms:60000}",
+            fixedDelayString = "${prestigeplanner.event.lifecycle.poll-delay-ms:3600000}",
             initialDelayString = "${prestigeplanner.event.lifecycle.initial-delay-ms:10000}")
     @Transactional
     public void completeElapsedEvents() {

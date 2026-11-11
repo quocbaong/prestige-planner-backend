@@ -39,10 +39,27 @@ class OrderSecurityBoundaryTest {
                         get("/api/v1/internal/tickets")
                                 .param("registrationId", "00000000-0000-0000-0000-000000000001"))
                 .andExpect(status().isForbidden());
+        String attendeeStatus = "/api/v1/internal/orders/events/00000000-0000-0000-0000-000000000001"
+                + "/attendees/00000000-0000-0000-0000-000000000002/status";
+        mvc.perform(get(attendeeStatus)).andExpect(status().isForbidden());
+        mvc.perform(get(attendeeStatus).header("X-Service-Token", "wrong")).andExpect(status().isForbidden());
         mvc.perform(
                         get("/api/v1/internal/tickets")
                                 .param("registrationId", "00000000-0000-0000-0000-000000000001")
                                 .header("X-Service-Token", "wrong"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void adminRefundQueueRequiresAnAdmin() throws Exception {
+        mvc.perform(get("/api/v1/admin/refunds")).andExpect(status().isUnauthorized());
+        mvc.perform(
+                        get("/api/v1/admin/refunds")
+                                .with(jwt().jwt(j -> j.claim("role", "ATTENDEE"))))
+                .andExpect(status().isForbidden());
+        mvc.perform(
+                        get("/api/v1/admin/refunds")
+                                .with(jwt().jwt(j -> j.claim("role", "ORGANIZER"))))
                 .andExpect(status().isForbidden());
     }
 }

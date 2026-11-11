@@ -37,7 +37,7 @@ import java.util.UUID;
 class OrderIdempotencyRecoveryTest {
     private static final String KEY = "idem-race-key";
     private static final String PAYMENT_URL =
-            "http://localhost:8080/api/v1/test/payment-mock-ui?regId=winner";
+            "https://pay.payos.vn/web/winner-checkout";
 
     private final UUID eventId = UUID.randomUUID();
     private final UUID attendeeId = UUID.randomUUID();

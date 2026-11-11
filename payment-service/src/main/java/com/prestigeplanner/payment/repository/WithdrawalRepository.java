@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,19 +36,55 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
                 w.getBankName(), w.getBankAccount(), w.getAccountOwner(), w.getStatus()));
     }
 
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM withdrawal_proofs WHERE withdrawal_id = :id)", nativeQuery = true)
+    boolean hasProof(@Param("id") UUID id);
+
     @Modifying
     @Transactional
     @Query(value = """
             UPDATE withdrawal_requests
-            SET status=:status,admin_note=:adminNote,note=:adminNote,processed_by=:processorId,
+            SET status='PROCESSING',admin_note=:adminNote,note=:adminNote,
+                processing_by=:processorId,processing_started_at=now(),updated_at=now()
+            WHERE id=:id AND status='PENDING'
+            """, nativeQuery = true)
+    int startProcessingRow(@Param("id") UUID id, @Param("processorId") UUID processorId,
+                           @Param("adminNote") String adminNote);
+
+    default boolean startProcessing(UUID id, UUID processorId, String adminNote) {
+        return startProcessingRow(id, processorId, adminNote) == 1;
+    }
+
+    @Modifying
+    @Transactional
+    @Query(value = """
+            UPDATE withdrawal_requests
+            SET status='COMPLETED',admin_note=:adminNote,note=:adminNote,processed_by=:processorId,
+                processed_at=now(),transfer_reference=:transferReference,paid_at=:paidAt,updated_at=now()
+            WHERE id=:id AND status='PROCESSING'
+              AND EXISTS (SELECT 1 FROM withdrawal_proofs p WHERE p.withdrawal_id = :id)
+            """, nativeQuery = true)
+    int completeRow(@Param("id") UUID id, @Param("processorId") UUID processorId,
+                    @Param("adminNote") String adminNote, @Param("transferReference") String transferReference,
+                    @Param("paidAt") Instant paidAt);
+
+    default boolean complete(UUID id, UUID processorId, String adminNote, String transferReference,
+                             Instant paidAt) {
+        return completeRow(id, processorId, adminNote, transferReference, paidAt) == 1;
+    }
+
+    @Modifying
+    @Transactional
+    @Query(value = """
+            UPDATE withdrawal_requests
+            SET status='REJECTED',admin_note=:adminNote,note=:adminNote,processed_by=:processorId,
                 processed_at=now(),updated_at=now()
             WHERE id=:id AND status IN ('PENDING','PROCESSING')
             """, nativeQuery = true)
-    int processRow(@Param("id") UUID id, @Param("processorId") UUID processorId,
-                   @Param("status") String status, @Param("adminNote") String adminNote);
+    int rejectRow(@Param("id") UUID id, @Param("processorId") UUID processorId,
+                  @Param("adminNote") String adminNote);
 
-    default boolean process(UUID id, UUID processorId, String status, String adminNote) {
-        return processRow(id, processorId, status, adminNote) == 1;
+    default boolean reject(UUID id, UUID processorId, String adminNote) {
+        return rejectRow(id, processorId, adminNote) == 1;
     }
 
     default List<WithdrawalResponse> findByOrganizer(UUID organizerId) {
@@ -71,7 +108,9 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
     private static WithdrawalResponse response(Withdrawal w) {
         return WithdrawalResponse.builder().id(w.getId()).amount(w.getAmount()).bankName(w.getBankName())
                 .bankAccount(w.getBankAccount()).accountOwner(w.getAccountOwner()).status(w.getStatus())
-                .note(w.getNote()).requestedAt(w.getRequestedAt()).processedAt(w.getProcessedAt())
+                .note(w.getNote()).transferReference(w.getTransferReference()).hasProof(w.isHasProof())
+                .requestedAt(w.getRequestedAt()).processingStartedAt(w.getProcessingStartedAt())
+                .processedAt(w.getProcessedAt()).paidAt(w.getPaidAt())
                 .createdAt(w.getCreatedAt()).build();
     }
 

@@ -27,6 +27,9 @@ public class Registration {
     @Column(name = "id")
     private UUID id;
 
+    @Column(name = "order_number")
+    private String orderNumber;
+
     @Column(name = "event_id")
     private UUID eventId;
 

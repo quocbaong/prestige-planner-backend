@@ -113,8 +113,23 @@ public class NotificationEventService {
     private void withdrawalProcessed(UUID eventId, Map<String, Object> source) {
         Map<String, Object> p = normalizeWithdrawal(source);
         String email = text(p, "organizerEmail", null), requestId = text(p, "requestId", eventId.toString());
-        if (email == null) return;
         boolean approved = "COMPLETED".equalsIgnoreCase(text(p, "status", ""));
+        UUID organizerId = uuid(p, "organizerId");
+        if (organizerId != null) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("withdrawalId", requestId);
+            data.put("status", text(p, "status", ""));
+            BigDecimal amount = decimal(p, "amount", BigDecimal.ZERO);
+            data.put("amount", amount);
+            notifications.save(NotificationEntity.builder().id(UUID.randomUUID()).userId(organizerId)
+                    .type("WITHDRAWAL_UPDATE")
+                    .title(approved ? "Yêu cầu rút tiền đã hoàn tất" : "Yêu cầu rút tiền bị từ chối")
+                    .body(approved
+                            ? "Yêu cầu rút " + amount.toPlainString() + " VND đã được xác nhận chuyển khoản."
+                            : "Yêu cầu rút " + amount.toPlainString() + " VND đã bị từ chối. Vui lòng xem lịch sử rút tiền.")
+                    .data(data).isRead(false).createdAt(Instant.now()).sourceEventId(eventId).build());
+        }
+        if (email == null) return;
         emails.queue(EmailRequest.builder()
                 .idempotencyKey("withdrawal-processed:" + requestId).to(email)
                 .subject(approved ? "Yêu cầu rút tiền đã được xử lý thành công" : "Yêu cầu rút tiền đã bị từ chối")
@@ -473,7 +488,7 @@ public class NotificationEventService {
     }
     private static Map<String, Object> normalizeWithdrawal(Map<String, Object> source) {
         Map<String, Object> p = new LinkedHashMap<>(source), organizer = map(source.get("organizer")), request = map(source.get("request"));
-        if (!organizer.isEmpty()) { p.putIfAbsent("organizerEmail", organizer.get("email")); p.putIfAbsent("organizerCompanyName", organizer.get("companyName")); }
+        if (!organizer.isEmpty()) { p.putIfAbsent("organizerId", organizer.get("id")); p.putIfAbsent("organizerEmail", organizer.get("email")); p.putIfAbsent("organizerCompanyName", organizer.get("companyName")); }
         if (!request.isEmpty()) { p.putIfAbsent("requestId", request.get("id")); p.putIfAbsent("amount", request.get("amount")); p.putIfAbsent("bankName", request.get("bankName")); p.putIfAbsent("bankAccount", request.get("bankAccount")); p.putIfAbsent("accountOwner", request.get("accountOwner")); p.putIfAbsent("adminNote", request.get("adminNote")); }
         return p;
     }

@@ -12,7 +12,7 @@ class PaymentJpaPersistenceContractTest {
     void paymentPersistenceUsesJpaAndKeepsNativeSqlInRepositories() throws Exception {
         Path main = Path.of("src/main/java/com/prestigeplanner/payment");
         String[] entities = {"PaymentTransaction", "PaymentAuthorization", "Withdrawal",
-                "OrganizerFinanceBalance", "PaymentSetting", "PaymentOutboxEvent"};
+                "OrganizerFinanceBalance", "PaymentSetting", "PaymentOutboxEvent", "WebhookEvent"};
         for (String entity : entities) {
             String source = Files.readString(main.resolve("entity/" + entity + ".java"));
             assertThat(source).contains("@Entity", "@Table");
@@ -20,7 +20,7 @@ class PaymentJpaPersistenceContractTest {
         Path repository = main.resolve("repository");
         for (String name : new String[]{"PaymentTransactionRepository", "PaymentAuthorizationRepository",
                 "WithdrawalRepository", "OrganizerFinanceBalanceRepository", "PaymentSettingsRepository",
-                "PaymentOutboxRepository"}) {
+                "PaymentOutboxRepository", "PaymentWebhookRepository"}) {
             String source = Files.readString(repository.resolve(name + ".java"));
             assertThat(source).contains("JpaRepository");
             assertThat(source).doesNotContain("JdbcTemplate", "NamedParameterJdbcTemplate", "EntityManager");

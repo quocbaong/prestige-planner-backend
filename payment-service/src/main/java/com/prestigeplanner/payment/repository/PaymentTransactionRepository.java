@@ -32,6 +32,30 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
                     @Param("eventId") UUID eventId, @Param("registrationId") UUID registrationId,
                     @Param("amount") BigDecimal amount, @Param("description") String description);
 
+    @Modifying
+    @Transactional
+    @Query(value = """
+            INSERT INTO transactions(id,user_id,organizer_id,event_id,type,status,amount,description,reference)
+            VALUES (:id,:userId,:organizerId,:eventId,'PLATFORM_FEE','SUCCESS',:amount,:description,:reference)
+            ON CONFLICT (id) DO NOTHING
+            """, nativeQuery = true)
+    int insertPlatformFee(@Param("id") UUID id, @Param("userId") UUID userId,
+                          @Param("organizerId") UUID organizerId, @Param("eventId") UUID eventId,
+                          @Param("amount") BigDecimal amount, @Param("description") String description,
+                          @Param("reference") String reference);
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO transactions(id,user_id,organizer_id,withdrawal_id,type,status,amount,
+                                     payment_method,description,reference,created_at,updated_at)
+            VALUES (:withdrawalId,:organizerId,:organizerId,:withdrawalId,'WITHDRAWAL','SUCCESS',:amount,
+                    'BANK_TRANSFER','Withdrawal to bank account',:reference,:paidAt,:paidAt)
+            ON CONFLICT (withdrawal_id) WHERE withdrawal_id IS NOT NULL DO NOTHING
+            """, nativeQuery = true)
+    int insertWithdrawal(@Param("withdrawalId") UUID withdrawalId, @Param("organizerId") UUID organizerId,
+                         @Param("amount") BigDecimal amount, @Param("reference") String reference,
+                         @Param("paidAt") java.time.Instant paidAt);
+
     @Query("select new com.prestigeplanner.payment.entity.PendingTransaction(t.organizerId, t.amount) "
             + "from PaymentTransaction t where t.registrationId = :registrationId "
             + "and t.type = 'TICKET_SALE' and t.status = 'PENDING'")
@@ -53,7 +77,7 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     @Query("select new com.prestigeplanner.payment.dto.response.TransactionResponse("
             + "t.id,t.eventId,t.eventTitle,t.userName,t.userEmail,t.amount,t.fee,t.type,t.status,t.paymentMethod,t.description,t.createdAt) "
-            + "from PaymentTransaction t where t.organizerId = :organizerId order by t.createdAt desc")
+            + "from PaymentTransaction t where t.organizerId = :organizerId and t.status = 'SUCCESS' order by t.createdAt desc")
     List<TransactionResponse> findByOrganizer(@Param("organizerId") UUID organizerId);
 
     @Query("select new com.prestigeplanner.payment.dto.response.TransactionResponse("

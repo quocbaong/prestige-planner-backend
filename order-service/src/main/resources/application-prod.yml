@@ -27,4 +27,3 @@ prestigeplanner:
     ticket-compatibility-token: ${TICKET_COMPATIBILITY_TOKEN}
     event-service-url: ${EVENT_SERVICE_URL}
     event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN}
-    payment-mock-public-url: ${PAYMENT_MOCK_PUBLIC_URL}

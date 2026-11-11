@@ -13,6 +13,15 @@ import java.math.BigDecimal;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * The projection the finance screens read. Since the ledger arrived it is a copy, not the authority:
+ * every method here mirrors a posting that {@link com.prestigeplanner.payment.service.JournalService}
+ * already wrote, in the same transaction, and the whole table can be rebuilt by replaying the journal.
+ *
+ * <p>{@code decrementIfSufficient} is the one method that does real work beyond mirroring: its
+ * conditional UPDATE takes the row lock that keeps two concurrent withdrawal requests from both
+ * passing the balance check. Do not turn it into a plain read.
+ */
 @Repository
 @ConditionalOnProperty(name = "prestigeplanner.payment.persistence-enabled", havingValue = "true")
 public interface OrganizerFinanceBalanceRepository extends JpaRepository<OrganizerFinanceBalance, UUID> {
@@ -39,6 +48,23 @@ public interface OrganizerFinanceBalanceRepository extends JpaRepository<Organiz
 
     default void increment(UUID organizerId, BigDecimal amount) {
         if (incrementRow(organizerId, amount) != 1) {
+            throw new IllegalStateException("Balance projection missing for organizer " + organizerId);
+        }
+    }
+
+    /**
+     * Revenue that has been taken but is still escrowed: the all-time counter moves, the withdrawable
+     * balance does not. This is the whole point of the hold -- the organizer can see the sale and cannot
+     * spend it until an admin releases it.
+     */
+    @Modifying
+    @Transactional
+    @Query(value = "UPDATE organizer_finance_balances SET total_revenue=total_revenue+:amount,calculated_at=now() "
+            + "WHERE organizer_id=:organizerId", nativeQuery = true)
+    int recordRevenueRow(@Param("organizerId") UUID organizerId, @Param("amount") BigDecimal amount);
+
+    default void recordRevenue(UUID organizerId, BigDecimal amount) {
+        if (recordRevenueRow(organizerId, amount) != 1) {
             throw new IllegalStateException("Balance projection missing for organizer " + organizerId);
         }
     }

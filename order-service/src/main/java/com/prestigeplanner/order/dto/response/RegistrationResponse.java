@@ -15,6 +15,8 @@ import java.util.UUID;
 @AllArgsConstructor
 public class RegistrationResponse {
     private UUID id;
+    private String orderNumber;
+
 
     private UUID eventId;
 
@@ -33,4 +35,18 @@ public class RegistrationResponse {
     private BigDecimal finalAmount;
 
     private Instant createdAt;
+
+    public RegistrationResponse(
+            UUID id,
+            UUID eventId,
+            String eventTitle,
+            UUID attendeeId,
+            String attendeeName,
+            String attendeeEmail,
+            String status,
+            BigDecimal totalAmount,
+            BigDecimal finalAmount,
+            Instant createdAt) {
+        this(id, null, eventId, eventTitle, attendeeId, attendeeName, attendeeEmail, status, totalAmount, finalAmount, createdAt);
+    }
 }

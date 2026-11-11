@@ -9,10 +9,21 @@
   },
   "scripts": {
     "start": "node src/server.js",
+    "migrate": "node scripts/migrate.js",
     "test": "node --test",
     "lint": "node scripts/lint.js"
   },
   "dependencies": {
-    "express": "4.22.2"
+    "@aws-sdk/client-s3": "^3.750.0",
+    "@aws-sdk/s3-request-presigner": "^3.750.0",
+    "@socket.io/redis-adapter": "^8.3.0",
+    "express": "4.22.2",
+    "ioredis": "^5.0.0",
+    "jose": "^5.0.0",
+    "kafkajs": "^2.2.4",
+    "node-pg-migrate": "^7.0.0",
+    "pg": "^8.0.0",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4"
   }
 }

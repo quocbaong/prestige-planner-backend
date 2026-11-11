@@ -57,6 +57,7 @@ class OrderServicePostgresIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired RegistrationRepository store;
+    @Autowired RefundAdminService refundAdmin;
     @Autowired OrderOutboxClaimService outboxClaims;
     @Autowired OutboxEventRepository outboxEvents;
     @MockBean KafkaTemplate<String, String> kafkaTemplate;
@@ -77,12 +78,13 @@ class OrderServicePostgresIntegrationTest {
                         order by table_name
                         """,
                         String.class);
-        assertThat(history).isEqualTo(7);
+        assertThat(history).isEqualTo(9);
         assertThat(tables)
                 .containsExactly(
                         "inbox_event",
                         "order_idempotency",
                         "outbox_event",
+                        "refund_requests",
                         "registration_items",
                         "registrations");
         assertThat(
@@ -93,7 +95,7 @@ class OrderServicePostgresIntegrationTest {
                                   and table_schema = 'public'
                                 """,
                                 Integer.class))
-                .isEqualTo(2);
+                .isEqualTo(3);
         assertThat(
                         jdbc.queryForObject(
                                 """
@@ -185,6 +187,70 @@ class OrderServicePostgresIntegrationTest {
         assertThat(confirmed.getCompletedAmount()).isEqualByComparingTo("50.00");
         assertThat(confirmed.getAverageOrderValue()).isEqualByComparingTo("50.00");
         assertThat(store.reportItems(eventId).get(0).getUnitPrice()).isEqualByComparingTo("25.00");
+    }
+
+    @Test
+    void refundRequiredIsRecordedOnceForALatePayment() {
+        UUID eventId = UUID.randomUUID();
+        UUID attendeeId = UUID.randomUUID();
+        RegisterEventRequest request = new RegisterEventRequest(
+                List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, "late-payment");
+        UUID registrationId = store.insert(
+                eventId, attendeeId, request, new BigDecimal("50.00"), "PENDING");
+
+        store.refundRequired(registrationId, new BigDecimal("50.00"), "late payment");
+        store.refundRequired(registrationId, new BigDecimal("50.00"), "late payment");
+
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from refund_requests where registration_id = ?",
+                        Integer.class, registrationId))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                        "select amount from refund_requests where registration_id = ?",
+                        BigDecimal.class, registrationId))
+                .isEqualByComparingTo("50.00");
+        assertThat(jdbc.queryForObject(
+                        "select status from refund_requests where registration_id = ?",
+                        String.class, registrationId))
+                .isEqualTo("REQUIRED");
+    }
+
+    @Test
+    void adminQueueListsAndResolvesARefundRequest() {
+        UUID eventId = UUID.randomUUID();
+        UUID attendeeId = UUID.randomUUID();
+        RegisterEventRequest request = new RegisterEventRequest(
+                List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, "refund-queue");
+        UUID registrationId = store.insert(
+                eventId, attendeeId, "Alice", "alice@example.com", request,
+                new BigDecimal("50.00"), "CANCELLED", null);
+        store.refundRequired(registrationId, new BigDecimal("50.00"), "late payment");
+
+        RefundRequestResponse row = refundAdmin.queue("REQUIRED").stream()
+                .filter(candidate -> registrationId.equals(candidate.getRegistrationId()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(row.getEventId()).isEqualTo(eventId);
+        assertThat(row.getAttendeeEmail()).isEqualTo("alice@example.com");
+        assertThat(row.getRegistrationStatus()).isEqualTo("CANCELLED");
+        assertThat(row.getStatus()).isEqualTo("REQUIRED");
+        assertThat(row.getAmount()).isEqualByComparingTo("50.00");
+
+        UUID adminId = UUID.randomUUID();
+        RefundRequestResponse resolved = refundAdmin.resolve(row.getId(), adminId, "bank reference 123");
+
+        assertThat(resolved.getStatus()).isEqualTo("RESOLVED");
+        assertThat(resolved.getResolvedBy()).isEqualTo(adminId);
+        assertThat(resolved.getResolutionNote()).isEqualTo("bank reference 123");
+        assertThat(resolved.getResolvedAt()).isNotNull();
+        assertThat(refundAdmin.queue("REQUIRED"))
+                .noneMatch(candidate -> row.getId().equals(candidate.getId()));
+        assertThat(jdbc.queryForObject(
+                        "select status from refund_requests where id = ?", String.class, row.getId()))
+                .isEqualTo("RESOLVED");
+        assertThat(jdbc.queryForObject(
+                        "select resolved_by from refund_requests where id = ?", UUID.class, row.getId()))
+                .isEqualTo(adminId);
     }
 
     @Test

@@ -32,3 +32,8 @@ management:
     health:
       probes:
         enabled: true
+
+prestigeplanner:
+  payment:
+    event-service-url: ${EVENT_SERVICE_URL}
+    event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN}

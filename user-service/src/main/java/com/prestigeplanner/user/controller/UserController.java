@@ -4,7 +4,9 @@ import com.prestigeplanner.user.dto.request.UpdateProfileRequest;
 import com.prestigeplanner.user.dto.response.UserResponse;
 import com.prestigeplanner.user.service.UserService;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -38,6 +40,27 @@ public class UserController {
             @PathVariable UUID id,
             @RequestParam boolean verified) {
         return users.updateVerification(id, verified);
+    }
+
+    @GetMapping("/api/v1/users/me/bank-account")
+    UserService.BankAccount bankAccount(@org.springframework.security.core.annotation.AuthenticationPrincipal Jwt jwt) {
+        return users.findBankAccount(organizerId(jwt));
+    }
+
+    @PutMapping("/api/v1/users/me/bank-account")
+    UserService.BankAccount updateBankAccount(
+            @org.springframework.security.core.annotation.AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody UserService.BankAccount account) {
+        return users.updateBankAccount(organizerId(jwt), account);
+    }
+
+    private static UUID organizerId(Jwt jwt) {
+        if (jwt == null || !"ORGANIZER".equals(jwt.getClaimAsString("role")))
+            throw new AccessDeniedException("Organizer authentication required");
+        String id = jwt.getClaimAsString("userId");
+        if (id == null || id.isBlank()) id = jwt.getSubject();
+        try { return UUID.fromString(id); }
+        catch (IllegalArgumentException | NullPointerException ex) { throw new AccessDeniedException("Invalid user identity"); }
     }
 
     @PutMapping("/api/v1/users/profile")

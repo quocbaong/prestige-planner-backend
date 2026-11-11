@@ -14,6 +14,8 @@ RUN addgroup -S chat && adduser -S chat -G chat
 COPY --from=production-dependencies --chown=chat:chat /app/node_modules ./node_modules
 COPY --chown=chat:chat package.json ./package.json
 COPY --chown=chat:chat src ./src
+COPY --chown=chat:chat scripts ./scripts
+COPY --chown=chat:chat migrations ./migrations
 
 USER chat
 EXPOSE 8080

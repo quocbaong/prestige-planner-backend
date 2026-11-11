@@ -9,6 +9,8 @@ import com.prestigeplanner.marketplace.entity.ServiceBooking;
 import com.prestigeplanner.marketplace.entity.ServicePackage;
 import com.prestigeplanner.marketplace.repository.ServiceBookingRepository;
 import com.prestigeplanner.marketplace.repository.ServicePackageRepository;
+import com.prestigeplanner.marketplace.repository.VendorChatMetricsRepository;
+import com.prestigeplanner.marketplace.entity.VendorChatMetrics;
 import com.prestigeplanner.marketplace.service.MarketplaceService;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -19,9 +21,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -31,6 +36,17 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     private final ServicePackageRepository serviceRepository;
     private final ServiceBookingRepository bookingRepository;
     private final NotificationClient notificationClient;
+    private final VendorChatMetricsRepository vendorMetrics;
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ServicePackage> getRankedServices(String status, String categoryId, String search, String vendorId, Long minPrice, Long maxPrice) {
+        List<ServicePackage> services = new ArrayList<>(getServices(status, categoryId, search, vendorId, minPrice, maxPrice));
+        services.sort(Comparator.comparingDouble((ServicePackage service) -> service.getRankScore() == null ? 0.0 : service.getRankScore())
+                .reversed().thenComparing(ServicePackage::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(ServicePackage::getId));
+        return services;
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -69,14 +85,35 @@ public class MarketplaceServiceImpl implements MarketplaceService {
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        return serviceRepository.findAll(spec);
+        List<ServicePackage> services = serviceRepository.findAll(spec);
+        populateMetrics(services);
+        return services;
     }
 
     @Override
     @Transactional(readOnly = true)
     public ServicePackage getServiceById(String id) {
-        return serviceRepository.findById(id)
+        ServicePackage service = serviceRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy gói dịch vụ: " + id));
+        populateMetrics(List.of(service));
+        return service;
+    }
+
+    private void populateMetrics(List<ServicePackage> services) {
+        List<String> ids = services.stream().map(ServicePackage::getVendorId).filter(Objects::nonNull).distinct().toList();
+        Map<String, VendorChatMetrics> metrics = vendorMetrics.findAllById(ids).stream()
+                .collect(Collectors.toMap(VendorChatMetrics::getVendorId, value -> value));
+        for (ServicePackage service : services) {
+            VendorChatMetrics value = metrics.get(service.getVendorId());
+            double rate = value == null ? 100.0 : value.getResponseRate();
+            service.setVendorResponseRate(rate);
+            service.setVendorAvgResponseMinutes(value == null ? null : value.getAvgResponseMinutes());
+            double rating = service.getRating() == null ? 0 : service.getRating();
+            int bookings = service.getBookingsCount() == null ? 0 : Math.max(0, service.getBookingsCount());
+            double verified = Boolean.TRUE.equals(service.getVendorVerified()) ? 1.0 : 0.0;
+            service.setRankScore(0.45 * (rating / 5.0) + 0.25 * (rate / 100.0)
+                    + 0.20 * Math.min(1.0, Math.log1p(bookings) / Math.log(51.0)) + 0.10 * verified);
+        }
     }
 
     @Override
@@ -85,10 +122,10 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         long count = serviceRepository.count();
         String newId = String.format("SRV-%03d", count + 1);
 
-        String effectiveVendorId = request.getVendorId() != null ? request.getVendorId() : (vendorId != null ? vendorId : "VND-001");
-        String effectiveVendorName = request.getVendorName() != null ? request.getVendorName() : (vendorName != null ? vendorName : "Đối tác Vendor");
-        String effectiveVendorEmail = request.getVendorEmail() != null ? request.getVendorEmail() : (vendorEmail != null ? vendorEmail : "vendor@prestigeplanner.com");
-        String effectiveVendorPhone = request.getVendorPhone() != null ? request.getVendorPhone() : (vendorPhone != null ? vendorPhone : "0901 234 567");
+        String effectiveVendorId = vendorId;
+        String effectiveVendorName = vendorName;
+        String effectiveVendorEmail = vendorEmail;
+        String effectiveVendorPhone = request.getVendorPhone() != null ? request.getVendorPhone() : vendorPhone;
 
         ServicePackage entity = ServicePackage.builder()
                 .id(newId)
@@ -123,6 +160,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
 
         log.info("Vendor created new service package: id={}, name={}", newId, entity.getName());
         ServicePackage saved = serviceRepository.save(entity);
+        populateMetrics(List.of(saved));
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("serviceId", saved.getId());
@@ -131,7 +169,6 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         payload.put("vendorName", saved.getVendorName());
         payload.put("categoryName", saved.getCategoryName());
         notificationClient.sendEvent("service.submitted", payload);
-
         return saved;
     }
 
@@ -290,12 +327,16 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         long count = bookingRepository.count();
         String bookingId = String.format("BKG-2026-%03d", count + 1);
 
-        ServicePackage service = serviceRepository.findById(request.getServiceId()).orElse(null);
+        ServicePackage service = serviceRepository.findById(request.getServiceId())
+                .orElseThrow(() -> new IllegalArgumentException("Service not found"));
+        if (!"ACTIVE".equals(service.getStatus()) || service.getVendorId() == null || service.getVendorId().isBlank()) {
+            throw new IllegalArgumentException("Service is not available for booking");
+        }
         String serviceName = request.getServiceName() != null ? request.getServiceName() : (service != null ? service.getName() : "Dịch vụ sự kiện");
-        String vendorId = request.getVendorId() != null ? request.getVendorId() : (service != null ? service.getVendorId() : "VND-001");
-        String vendorName = request.getVendorName() != null ? request.getVendorName() : (service != null ? service.getVendorName() : "Đối tác Vendor");
-        String vendorPhone = request.getVendorPhone() != null ? request.getVendorPhone() : (service != null ? service.getVendorPhone() : "");
-        String vendorEmail = request.getVendorEmail() != null ? request.getVendorEmail() : (service != null ? service.getVendorEmail() : "");
+        String vendorId = service.getVendorId();
+        String vendorName = service.getVendorName();
+        String vendorPhone = service.getVendorPhone();
+        String vendorEmail = service.getVendorEmail();
 
         long price = request.getQuotedPrice() != null ? request.getQuotedPrice() : (service != null ? service.getPrice() : 0L);
         long deposit = request.getDepositAmount() != null ? request.getDepositAmount() : (service != null ? Math.round(price * (service.getDepositRate() / 100.0)) : 0L);
@@ -308,8 +349,8 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .vendorName(vendorName)
                 .vendorPhone(vendorPhone)
                 .vendorEmail(vendorEmail)
-                .organizerId(request.getOrganizerId() != null ? request.getOrganizerId() : (organizerId != null ? organizerId : "ORG-001"))
-                .organizerName(request.getOrganizerName() != null ? request.getOrganizerName() : (organizerName != null ? organizerName : "Nhà tổ chức sự kiện"))
+                .organizerId(organizerId)
+                .organizerName(organizerName)
                 .organizerPhone(request.getOrganizerPhone() != null ? request.getOrganizerPhone() : organizerPhone)
                 .organizerEmail(request.getOrganizerEmail() != null ? request.getOrganizerEmail() : organizerEmail)
                 .eventId(request.getEventId() != null ? request.getEventId() : "EVT-001")
@@ -349,16 +390,6 @@ public class MarketplaceServiceImpl implements MarketplaceService {
             return bookingRepository.findByStatusOrderByCreatedAtDesc(status);
         }
         return bookingRepository.findAllByOrderByCreatedAtDesc();
-    }
-
-    @Override
-    @Transactional
-    public ServiceBooking updateBookingStatus(String bookingId, String status) {
-        ServiceBooking booking = bookingRepository.findById(bookingId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn thuê: " + bookingId));
-        booking.setStatus(status);
-        log.info("Updated booking status: bookingId={}, status={}", bookingId, status);
-        return bookingRepository.save(booking);
     }
 
     private String resolveCategoryName(String categoryId) {

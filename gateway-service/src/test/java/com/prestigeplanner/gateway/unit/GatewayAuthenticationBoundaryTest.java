@@ -34,6 +34,29 @@ class GatewayAuthenticationBoundaryTest {
     // Nothing listens on port 1, so a JWKS fetch here fails the way an auth-service outage fails.
     private static final String DEAD_JWKS_URI = "http://127.0.0.1:1/.well-known/jwks.json";
 
+    @Test void chatEndpointsRequireAuthentication() {
+        JwtVerificationGlobalFilter filter = new JwtVerificationGlobalFilter(new GatewayRouteProperties());
+        for (String path : new String[]{"/api/v1/chat", "/api/v1/chat/health", "/api/v1/chat/ready",
+                "/api/v1/chat/socket-other"}) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path).build());
+            AtomicBoolean forwarded = new AtomicBoolean();
+            filter.filter(exchange, next -> { forwarded.set(true); return Mono.empty(); }).block();
+            assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+            assertThat(forwarded).isFalse();
+        }
+    }
+
+    @Test void chatWebsocketPathsWithoutBearerAreForwardedToChatForAuthentication() {
+        JwtVerificationGlobalFilter filter = new JwtVerificationGlobalFilter(new GatewayRouteProperties());
+        for (String path : new String[]{"/api/v1/chat/socket", "/api/v1/chat/socket/", "/api/v1/chat/socket/handshake"}) {
+            MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path).build());
+            AtomicBoolean forwarded = new AtomicBoolean();
+            filter.filter(exchange, next -> { forwarded.set(true); return Mono.empty(); }).block();
+            assertThat(forwarded).as(path).isTrue();
+            assertThat(exchange.getResponse().getStatusCode()).as(path).isNull();
+        }
+    }
+
     @Test void protectedRouteWithoutTokenIs401AndNotForwarded() {
         JwtVerificationGlobalFilter filter=new JwtVerificationGlobalFilter(new GatewayRouteProperties());
         MockServerWebExchange exchange=MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/attendee/registrations").build());
@@ -49,6 +72,16 @@ class GatewayAuthenticationBoundaryTest {
     @Test void publicRouteWithoutTokenRemainsForwardable() {
         JwtVerificationGlobalFilter filter=new JwtVerificationGlobalFilter(new GatewayRouteProperties());
         ServerWebExchange exchange=MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/events/public-slug").build());
+        AtomicBoolean forwarded=new AtomicBoolean();
+        filter.filter(exchange,next->{forwarded.set(true);return Mono.empty();}).block();
+        assertThat(forwarded).isTrue();
+        assertThat(exchange.getResponse().getStatusCode()).isNull();
+    }
+
+    /** Chặng 6: the gateway verifies no signature of its own, so a webhook must reach payment-service unauthorised. */
+    @Test void paymentWebhookWithoutTokenIsForwarded() {
+        JwtVerificationGlobalFilter filter=new JwtVerificationGlobalFilter(new GatewayRouteProperties());
+        ServerWebExchange exchange=MockServerWebExchange.from(MockServerHttpRequest.post("/api/v1/payments/webhooks/PAYOS").build());
         AtomicBoolean forwarded=new AtomicBoolean();
         filter.filter(exchange,next->{forwarded.set(true);return Mono.empty();}).block();
         assertThat(forwarded).isTrue();

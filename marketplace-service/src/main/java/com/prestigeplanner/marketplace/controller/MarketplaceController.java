@@ -5,6 +5,11 @@ import com.prestigeplanner.marketplace.dto.response.MarketplaceStatsResponse;
 import com.prestigeplanner.marketplace.entity.ServiceBooking;
 import com.prestigeplanner.marketplace.entity.ServicePackage;
 import com.prestigeplanner.marketplace.service.MarketplaceService;
+import com.prestigeplanner.marketplace.service.BookingCommandService;
+import com.prestigeplanner.marketplace.security.TrustedIdentity;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.server.ResponseStatusException;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +27,23 @@ import java.util.List;
 public class MarketplaceController {
 
     private final MarketplaceService marketplaceService;
+    private final TrustedIdentity identity;
+    private final BookingCommandService bookingCommands;
+
+    private Jwt requireAdmin(HttpServletRequest request) {
+        Jwt jwt = identity.require(request);
+        String role = jwt.getClaimAsString("role");
+        if (!"ADMIN".equals(role) && !"ROLE_ADMIN".equals(role)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return jwt;
+    }
+
+    private void requireServiceOwner(HttpServletRequest request, String serviceId) {
+        Jwt jwt = identity.require(request);
+        ServicePackage service = marketplaceService.getServiceById(serviceId);
+        if (!"VENDOR".equals(jwt.getClaimAsString("role")) || !jwt.getClaimAsString("userId").equals(service.getVendorId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+    }
 
     // ==========================================
     // PUBLIC / ORGANIZER SERVICE MARKETPLACE
@@ -36,7 +58,7 @@ public class MarketplaceController {
             @RequestParam(required = false) Long minPrice,
             @RequestParam(required = false) Long maxPrice
     ) {
-        List<ServicePackage> result = marketplaceService.getServices(status, categoryId, search, vendorId, minPrice, maxPrice);
+        List<ServicePackage> result = marketplaceService.getRankedServices(status, categoryId, search, vendorId, minPrice, maxPrice);
         return ResponseEntity.ok(result);
     }
 
@@ -51,25 +73,30 @@ public class MarketplaceController {
 
     @GetMapping("/admin/services")
     public ResponseEntity<List<ServicePackage>> getAdminServices(
+            HttpServletRequest httpRequest,
             @RequestParam(required = false, defaultValue = "ALL") String status,
             @RequestParam(required = false) String categoryId,
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String vendorId
     ) {
+        requireAdmin(httpRequest);
         List<ServicePackage> result = marketplaceService.getServices(status, categoryId, search, vendorId, null, null);
         return ResponseEntity.ok(result);
     }
 
     @GetMapping("/admin/stats")
-    public ResponseEntity<MarketplaceStatsResponse> getAdminStats() {
+    public ResponseEntity<MarketplaceStatsResponse> getAdminStats(HttpServletRequest httpRequest) {
+        requireAdmin(httpRequest);
         return ResponseEntity.ok(marketplaceService.getStats());
     }
 
     @PostMapping("/admin/services/{id}/approve")
     public ResponseEntity<ServicePackage> approveService(
             @PathVariable String id,
+            HttpServletRequest httpRequest,
             @RequestBody(required = false) AdminReviewRequest request
     ) {
+        requireAdmin(httpRequest);
         String note = request != null ? request.getAdminNote() : null;
         return ResponseEntity.ok(marketplaceService.approveService(id, note));
     }
@@ -77,8 +104,10 @@ public class MarketplaceController {
     @PostMapping("/admin/services/{id}/reject")
     public ResponseEntity<ServicePackage> rejectService(
             @PathVariable String id,
+            HttpServletRequest httpRequest,
             @RequestBody(required = false) AdminReviewRequest request
     ) {
+        requireAdmin(httpRequest);
         String reason = request != null ? request.getReason() : null;
         return ResponseEntity.ok(marketplaceService.rejectService(id, reason));
     }
@@ -86,16 +115,20 @@ public class MarketplaceController {
     @PostMapping("/admin/services/{id}/revision")
     public ResponseEntity<ServicePackage> requestRevision(
             @PathVariable String id,
+            HttpServletRequest httpRequest,
             @RequestBody(required = false) AdminReviewRequest request
     ) {
+        requireAdmin(httpRequest);
         String reason = request != null ? request.getReason() : null;
         return ResponseEntity.ok(marketplaceService.requestRevision(id, reason));
     }
 
     @PostMapping("/admin/services/bulk-approve")
     public ResponseEntity<List<ServicePackage>> bulkApprove(
+            HttpServletRequest httpRequest,
             @Valid @RequestBody BulkApproveRequest request
     ) {
+        requireAdmin(httpRequest);
         return ResponseEntity.ok(marketplaceService.bulkApprove(request.getIds(), request.getAdminNote()));
     }
 
@@ -114,41 +147,47 @@ public class MarketplaceController {
 
     @GetMapping("/vendor/services")
     public ResponseEntity<List<ServicePackage>> getVendorServices(
-            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            HttpServletRequest httpRequest,
             @RequestParam(required = false) String vendorId,
             @RequestParam(required = false) String status
     ) {
-        String effectiveVendorId = (vendorId != null && !vendorId.trim().isEmpty()) ? vendorId : userId;
-        return ResponseEntity.ok(marketplaceService.getServices(status, null, null, effectiveVendorId, null, null));
+        Jwt jwt = identity.require(httpRequest);
+        if (!"VENDOR".equals(jwt.getClaimAsString("role"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return ResponseEntity.ok(marketplaceService.getServices(status, null, null, jwt.getClaimAsString("userId"), null, null));
     }
 
     @PostMapping("/vendor/services")
     public ResponseEntity<ServicePackage> createService(
-            @RequestHeader(value = "X-User-Id", required = false, defaultValue = "VND-001") String userId,
-            @RequestHeader(value = "X-User-Name", required = false, defaultValue = "Đối tác Vendor") String userName,
-            @RequestHeader(value = "X-User-Email", required = false, defaultValue = "vendor@prestigeplanner.com") String userEmail,
+            HttpServletRequest httpRequest,
             @Valid @RequestBody CreateServiceRequest request
     ) {
-        String decodedUserName = decodeHeader(userName);
-        ServicePackage created = marketplaceService.createService(request, userId, decodedUserName, userEmail, request.getVendorPhone());
+        Jwt jwt = identity.require(httpRequest);
+        if (!"VENDOR".equals(jwt.getClaimAsString("role"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        String userName = jwt.getClaimAsString("fullName");
+        if (userName == null || userName.isBlank()) userName = "Vendor";
+        ServicePackage created = marketplaceService.createService(request, jwt.getClaimAsString("userId"), userName, jwt.getSubject(), request.getVendorPhone());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
     @PutMapping("/vendor/services/{id}")
     public ResponseEntity<ServicePackage> updateService(
             @PathVariable String id,
+            HttpServletRequest httpRequest,
             @RequestBody UpdateServiceRequest request
     ) {
+        requireServiceOwner(httpRequest, id);
         return ResponseEntity.ok(marketplaceService.updateService(id, request));
     }
 
     @PatchMapping("/vendor/services/{id}/toggle-status")
-    public ResponseEntity<ServicePackage> toggleStatus(@PathVariable String id) {
+    public ResponseEntity<ServicePackage> toggleStatus(@PathVariable String id, HttpServletRequest httpRequest) {
+        requireServiceOwner(httpRequest, id);
         return ResponseEntity.ok(marketplaceService.toggleStatus(id));
     }
 
     @DeleteMapping("/vendor/services/{id}")
-    public ResponseEntity<Void> deleteService(@PathVariable String id) {
+    public ResponseEntity<Void> deleteService(@PathVariable String id, HttpServletRequest httpRequest) {
+        requireServiceOwner(httpRequest, id);
         marketplaceService.deleteService(id);
         return ResponseEntity.noContent().build();
     }
@@ -159,31 +198,46 @@ public class MarketplaceController {
 
     @PostMapping("/bookings")
     public ResponseEntity<ServiceBooking> createBooking(
-            @RequestHeader(value = "X-User-Id", required = false, defaultValue = "ORG-001") String userId,
-            @RequestHeader(value = "X-User-Name", required = false, defaultValue = "Nhà tổ chức sự kiện") String userName,
-            @RequestHeader(value = "X-User-Email", required = false, defaultValue = "organizer@prestigeplanner.com") String userEmail,
+            HttpServletRequest httpRequest,
             @Valid @RequestBody CreateBookingRequest request
     ) {
-        String decodedUserName = decodeHeader(userName);
-        ServiceBooking booking = marketplaceService.createBooking(request, userId, decodedUserName, userEmail, request.getOrganizerPhone());
+        Jwt jwt = identity.require(httpRequest);
+        if (!"ORGANIZER".equals(jwt.getClaimAsString("role"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        String userId = jwt.getClaimAsString("userId");
+        String userName = jwt.getClaimAsString("fullName");
+        if (userName == null || userName.isBlank()) userName = "Organizer";
+        ServiceBooking booking = marketplaceService.createBooking(request, userId, userName, jwt.getSubject(), request.getOrganizerPhone());
         return ResponseEntity.status(HttpStatus.CREATED).body(booking);
     }
 
     @GetMapping("/bookings")
     public ResponseEntity<List<ServiceBooking>> getBookings(
+            HttpServletRequest httpRequest,
             @RequestParam(required = false) String organizerId,
             @RequestParam(required = false) String vendorId,
             @RequestParam(required = false) String eventId,
             @RequestParam(required = false) String status
     ) {
-        return ResponseEntity.ok(marketplaceService.getBookings(organizerId, vendorId, eventId, status));
+        Jwt jwt = identity.require(httpRequest);
+        String role = jwt.getClaimAsString("role");
+        String actor = jwt.getClaimAsString("userId");
+        if ("ORGANIZER".equals(role)) return ResponseEntity.ok(marketplaceService.getBookings(actor, null, null, null));
+        if ("VENDOR".equals(role)) return ResponseEntity.ok(marketplaceService.getBookings(null, actor, null, null));
+        if ("ADMIN".equals(role) || "ROLE_ADMIN".equals(role)) return ResponseEntity.ok(marketplaceService.getBookings(organizerId, vendorId, eventId, status));
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     }
 
     @PatchMapping("/bookings/{id}/status")
     public ResponseEntity<ServiceBooking> updateBookingStatus(
             @PathVariable String id,
+            HttpServletRequest httpRequest,
             @Valid @RequestBody UpdateBookingStatusRequest request
     ) {
-        return ResponseEntity.ok(marketplaceService.updateBookingStatus(id, request.getStatus()));
+        return ResponseEntity.ok(bookingCommands.updateStatus(id, request.getStatus(), identity.require(httpRequest)));
+    }
+
+    @PostMapping("/admin/bookings/{id}/verify-deposit")
+    public ResponseEntity<ServiceBooking> verifyDeposit(@PathVariable String id, HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(bookingCommands.verifyDeposit(id, identity.require(httpRequest)));
     }
 }

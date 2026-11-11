@@ -1,4 +1,4 @@
-{
+﻿{
   "info": {
     "name": "Prestige Planner API",
     "description": "Team collection for web, mobile, and backend development. Controllers and DTOs are the API source of truth.",
@@ -1845,6 +1845,181 @@
           "response": []
         },
         {
+          "name": "Organizer bank account - read",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/users/me/bank-account",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "bank-account"
+              ]
+            },
+            "description": "Organizer token required. GET returns null fields when no bank account is saved. PUT replaces all three non-blank fields and returns the saved values. Returns 404 if the organizer profile does not exist."
+          },
+          "response": []
+        },
+        {
+          "name": "Organizer bank account - save",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/users/me/bank-account",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "users",
+                "me",
+                "bank-account"
+              ]
+            },
+            "description": "Organizer token required. GET returns null fields when no bank account is saved. PUT replaces all three non-blank fields and returns the saved values. Returns 404 if the organizer profile does not exist.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bankName\": \"Vietcombank\",\n  \"bankAccount\": \"0123456789\",\n  \"bankOwner\": \"NGUYEN VAN A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Admin escrow events - paginated",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/finance/escrow/events?status=HELD&page=0&size=20",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "escrow",
+                "events"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "HELD"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Admin token required. Groups by event before pagination. Returns content, page, totalPages and totalElements. status accepts HELD or RELEASED; page is zero based; size is 1 to 50. A null eventId groups holds with no identifiable event and cannot be released."
+          },
+          "response": []
+        },
+        {
+          "name": "Admin escrow event holds - paginated",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/finance/escrow/events/{{event_id}}/holds?status=HELD&page=0&size=20",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "finance",
+                "escrow",
+                "events",
+                "{{event_id}}",
+                "holds"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "HELD"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Admin token required. Lists one event and status; use unidentified instead of event id for holds with no event. Pagination has the same limits as the event list."
+          },
+          "response": []
+        },
+        {
           "name": "gatewayUpdateUserProfile",
           "request": {
             "method": "PUT",
@@ -3610,30 +3785,6 @@
           "response": []
         },
         {
-          "name": "gatewayPaymentMockUi",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{gateway_service_url}}/api/v1/test/payment-mock-ui",
-              "host": [
-                "{{gateway_service_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "test",
-                "payment-mock-ui"
-              ]
-            },
-            "description": "Generated from gateway-service.yaml. Source of truth is the service controller and DTOs.",
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "response": []
-        },
-        {
           "name": "gatewayListNotifications",
           "request": {
             "method": "GET",
@@ -4388,6 +4539,90 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "adminRefundQueue",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/admin/refunds?status=REQUIRED",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "refunds"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "REQUIRED"
+                }
+              ]
+            },
+            "description": "Lists refund work items. status accepts REQUIRED, RESOLVED or ALL; blank defaults to REQUIRED.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "adminResolveRefund",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"note\":\"bank reference 123\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{order_service_url}}/api/v1/admin/refunds/{{refundId}}/resolve",
+              "host": [
+                "{{order_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "refunds",
+                "{{refundId}}",
+                "resolve"
+              ]
+            },
+            "description": "Closes a refund work item and records the resolving admin and optional note.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
         }
       ]
     },
@@ -4493,73 +4728,6 @@
                   "language": "json"
                 }
               }
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "capturePayment",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{payment_service_url}}/api/v1/internal/payments/{{registrationId}}/capture",
-              "host": [
-                "{{payment_service_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "internal",
-                "payments",
-                "{{registrationId}}",
-                "capture"
-              ]
-            },
-            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
-            "auth": {
-              "type": "apikey",
-              "apikey": [
-                {
-                  "key": "key",
-                  "value": "X-Service-Token",
-                  "type": "string"
-                },
-                {
-                  "key": "value",
-                  "value": "{{service_token}}",
-                  "type": "string"
-                },
-                {
-                  "key": "in",
-                  "value": "header",
-                  "type": "string"
-                }
-              ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "paymentMockUi",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{payment_service_url}}/api/v1/test/payment-mock-ui",
-              "host": [
-                "{{payment_service_url}}"
-              ],
-              "path": [
-                "api",
-                "v1",
-                "test",
-                "payment-mock-ui"
-              ]
-            },
-            "description": "Generated from payment-service.yaml. Source of truth is the service controller and DTOs.",
-            "auth": {
-              "type": "noauth"
             }
           },
           "response": []

@@ -9,6 +9,7 @@ services:
     environment:
       POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:?Set CORE_DB_PASSWORD in .env}
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in .env}
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:?Set CHAT_DB_PASSWORD in .env}
       TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:?Set TICKET_DB_PASSWORD in .env}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env}
       USER_DB_PASSWORD: ${USER_DB_PASSWORD:?Set USER_DB_PASSWORD in .env}
@@ -91,13 +92,26 @@ services:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      EVENT_SERVICE_URL: http://event-service:8080
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:?Set EVENT_COMPATIBILITY_TOKEN in .env}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env}
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:?Set PAYMENT_SERVICE_TOKEN in .env}
+      # Mandatory here, not optional: PayOS is the only gateway and the prod profile runs
+      # ProductionSecretGuard, which refuses to start without these.
+      PAYOS_CLIENT_ID: ${PAYOS_CLIENT_ID:?Set PAYOS_CLIENT_ID in .env}
+      PAYOS_API_KEY: ${PAYOS_API_KEY:?Set PAYOS_API_KEY in .env}
+      PAYOS_CHECKSUM_KEY: ${PAYOS_CHECKSUM_KEY:?Set PAYOS_CHECKSUM_KEY in .env}
+      # The public HTTPS endpoint PayOS calls, and the two browser redirects. All three must be the
+      # deployed domains: the localhost defaults in the base file would send customers nowhere.
+      PAYOS_WEBHOOK_URL: ${PAYOS_WEBHOOK_URL:?Set PAYOS_WEBHOOK_URL in .env}
+      PAYOS_RETURN_URL: ${PAYOS_RETURN_URL:?Set PAYOS_RETURN_URL in .env}
+      PAYOS_CANCEL_URL: ${PAYOS_CANCEL_URL:?Set PAYOS_CANCEL_URL in .env}
 
   marketplace-service:
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:?Set CHAT_MARKETPLACE_INTERNAL_TOKEN in .env}
 
   notification-service:
     restart: unless-stopped
@@ -110,6 +124,8 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:?Set CHAT_DB_PASSWORD in .env}
+      CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:?Set CHAT_MARKETPLACE_INTERNAL_TOKEN in .env}
 
   ai-service:
     restart: unless-stopped

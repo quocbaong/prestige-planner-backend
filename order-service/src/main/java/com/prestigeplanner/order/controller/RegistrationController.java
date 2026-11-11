@@ -2,6 +2,7 @@ package com.prestigeplanner.order.controller;
 
 import com.prestigeplanner.order.config.Identity;
 import com.prestigeplanner.order.dto.request.RegisterEventRequest;
+import com.prestigeplanner.order.dto.response.PaymentAuthorizationResponse;
 import com.prestigeplanner.order.dto.response.RegistrationDetailResponse;
 import com.prestigeplanner.order.service.RegistrationService;
 
@@ -63,5 +64,22 @@ public class RegistrationController {
     @GetMapping("/api/v1/attendee/registrations")
     public List<RegistrationDetailResponse> mine(Authentication authentication) {
         return service.mine(Identity.user(authentication));
+    }
+
+    @GetMapping("/api/v1/attendee/registrations/{registrationId}")
+    public RegistrationDetailResponse detail(
+            @PathVariable UUID registrationId, Authentication authentication) {
+        return service.mineDetail(registrationId, Identity.user(authentication));
+    }
+
+    /**
+     * Returns the link the attendee can pay with, replacing it when the gateway has closed the old one, and
+     * reporting a payment that already arrived instead of minting a second link. A POST because the retry
+     * may create a new link at the gateway.
+     */
+    @PostMapping("/api/v1/attendee/registrations/{registrationId}/payment-link")
+    public PaymentAuthorizationResponse paymentLink(
+            @PathVariable UUID registrationId, Authentication authentication) {
+        return service.paymentLink(registrationId, Identity.user(authentication));
     }
 }

@@ -1,6 +1,7 @@
 package com.prestigeplanner.order.service.impl;
 
 import com.prestigeplanner.order.dto.request.RegisterEventRequest;
+import com.prestigeplanner.order.dto.response.PaymentAuthorizationResponse;
 import com.prestigeplanner.order.dto.response.RegistrationDetailResponse;
 import com.prestigeplanner.order.service.*;
 
@@ -52,5 +53,15 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Override
     public List<RegistrationDetailResponse> mine(UUID attendeeId) {
         return application.mine(attendeeId);
+    }
+
+    @Override
+    public RegistrationDetailResponse mineDetail(UUID registrationId, UUID attendeeId) {
+        return application.mineDetail(registrationId, attendeeId);
+    }
+
+    @Override
+    public PaymentAuthorizationResponse paymentLink(UUID registrationId, UUID attendeeId) {
+        return application.paymentLink(registrationId, attendeeId);
     }
 }

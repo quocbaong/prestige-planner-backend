@@ -32,6 +32,11 @@ public class InvitationController {
                 .body(invitations.create(eventId, Identity.user(a), r));
     }
 
+    @GetMapping("/api/v1/invitations/{token}")
+    InvitationResponse get(@PathVariable String token) {
+        return invitations.getByToken(token);
+    }
+
     @GetMapping("/api/v1/invitations/{token}/accept")
     InvitationResponse accept(@PathVariable String token) {
         return invitations.accept(token);
