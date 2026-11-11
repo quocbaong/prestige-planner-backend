@@ -3,7 +3,7 @@ WORKDIR /workspace
 COPY pom.xml ./pom.xml
 COPY marketplace-service/pom.xml marketplace-service/pom.xml
 COPY marketplace-service/src marketplace-service/src
-RUN mvn -f marketplace-service/pom.xml package -DskipTests
+RUN mvn -f marketplace-service/pom.xml package -DskipTests -Dmaven.test.skip=true
 FROM eclipse-temurin:21-jre-alpine
 RUN apk add --no-cache wget
 WORKDIR /app
