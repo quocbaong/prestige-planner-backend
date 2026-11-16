@@ -20,6 +20,10 @@ test('chat input and error fixtures', () => {
   valid(send, read('ai-send-message.example.json'));
   invalid(send, {clientMessageId:id, kind:'TEXT', body:'  '});
   invalid(send, {clientMessageId:id, kind:'TEXT', body:'hello', sender_role:'AI_ASSISTANT'});
+  // AC-04: the client may not supply payload, identity or model configuration.
+  for (const extra of [{payload:{outcome:'ANSWERED'}},{requester:'other-user'},{userId:id},{model:'any-model'},{promptVersion:'v9'}]) {
+    invalid(send, {clientMessageId:id, kind:'TEXT', body:'hello', ...extra});
+  }
   const error = validate(chat, 'Error');
   valid(error, read('ai-input-invalid.example.json'));
   for (const code of ['AI_FEATURE_FORBIDDEN','RESOURCE_NOT_FOUND','IDEMPOTENCY_CONFLICT','AI_QUOTA_EXCEEDED']) valid(error, {code,message:'Unavailable',correlationId:'test',details:[]});
@@ -240,4 +244,112 @@ test('contract model: REDACTED wins over an AVAILABLE response arriving later', 
   model.onRedacted(id);
   model.historyResponse(oldRequest,[available]);
   assert.equal(model.visible(id),null);
+});
+
+test('MVP-1 usage operations and contract fixtures', () => {
+  const usage = validate(knowledge, 'Usage');
+  const u = read('usage-me.example.json');
+  valid(usage, u);
+  invalid(usage, {...u, estimatedCost: 0.012});
+  invalid(usage, {...u, remainingRuns: -1});
+  const me = knowledge.paths['/usage/me'].get;
+  assert.deepEqual(me.parameters.map(p => p.name), ['period']);
+  assert.deepEqual(me.parameters[0].schema.enum, ['DAY', 'MONTH']);
+  assert.equal(me.parameters[0].schema.default, 'DAY');
+  const admin = knowledge.paths['/admin/usage'].get;
+  assert.match(admin.description, /31 days/);
+  assert.deepEqual(admin.parameters.map(p => p.name), ['from','to','feature','provider','cursor']);
+  for (const op of [me, admin]) assert.ok(op.responses['401'] && op.responses['403'] && op.responses['422']);
+  const page = validate(knowledge, 'UsageAggregatePage');
+  valid(page, {items:[{feature:'rag',requestCount:1}],hasMore:false,nextCursor:null});
+  invalid(page, {items:[{prompt:'private'}],hasMore:false,nextCursor:null});
+  const capabilities = validate(knowledge, 'Capabilities');
+  const caps = read('capabilities-personal-tools-disabled.example.json');
+  valid(capabilities, caps);
+  assert.equal(caps.features.personalTools.enabled, false);
+  assert.ok(caps.features.personalTools.reasonCode);
+  assert.deepEqual(Object.keys(caps.features).sort(), ['aiChat','rag','personalTools','copilot','knowledge','recommendations','sentiment','forecasting','pricing','handover','aiAssistedReply'].sort());
+  assert.deepEqual(Object.keys(caps.limits).sort(), ['messageMaxChars','briefMaxChars','maxActiveRunsPerUser','pollingInitialMs','pollingMaxMs'].sort());
+  invalid(capabilities, {...caps,limits:{...caps.limits,extra:1}});
+  invalid(capabilities, {...caps,features:{...caps.features,extra:{enabled:true,reasonCode:null}}});
+  const result = validate(internal, 'Result');
+  const rag = read('ai-result-rag-success.example.json');
+  valid(result, rag);
+  assert.ok(rag.citations.length && rag.contentAccessRefs.length);
+  assert.notEqual(rag.turnId, rag.runId);
+  assert.notEqual(rag.sourceMessageId, rag.runId);
+  assert.equal(rag.contentAccessRefs[0].resourceId, rag.citations[0].documentId);
+  invalid(result, {...rag,contentAccessRefs:[{...rag.contentAccessRefs[0],accessScope:123}]});
+  const failed = read('ai-output-invalid.example.json');
+  valid(result, failed);
+  assert.equal(failed.errorCode, 'AI_OUTPUT_INVALID');
+  invalid(result, {...failed,answer:'invalid output'});
+  const history = validate(chat, 'HistoryMessage');
+  const h = read('ai-history-citations.example.json');
+  valid(history,h);
+  assert.ok(h.payload.citations.length);
+  assert.equal(h.payload.turnId, rag.turnId);
+  assert.equal(h.payload.runId, rag.runId);
+  assert.deepEqual(h.payload.citations, rag.citations);
+  invalid(history,{...h,payload:{...h.payload,citations:[{...h.payload.citations[0],documentVersion:0}]}});
+  const citation = validate(knowledge, 'Citation');
+  const withdrawn = read('citation-withdrawn.example.json');
+  valid(citation,withdrawn);
+  assert.equal(withdrawn.availability,'WITHDRAWN');
+  invalid(citation,{...withdrawn,availability:'UNKNOWN'});
+  const projection = validate(chat,'RunProjection');
+  const cancelled = read('ai-cancelled-suppressed.example.json');
+  valid(projection,cancelled);
+  assert.equal(cancelled.status,'CANCELLED');
+  assert.equal(cancelled.deliveryStatus,'SUPPRESSED');
+  invalid(projection,{...cancelled,errorCode:'AI_TIMEOUT'});
+  const error = validate(chat,'Error');
+  for (const [file,code] of [['resource-not-found','RESOURCE_NOT_FOUND'],['idempotency-conflict','IDEMPOTENCY_CONFLICT'],['ai-quota-exceeded','AI_QUOTA_EXCEEDED'],['ai-result-already-committed','AI_RESULT_ALREADY_COMMITTED']]) {
+    const fixture = read(file+'.example.json');
+    valid(error,fixture);
+    assert.equal(fixture.code,code);
+    invalid(error,{...fixture,stack:'private'});
+  }
+});
+
+test('AC-58: archive binds to conversation.version, retry/cancel bind to run.version', () => {
+  const conversation = validate(chat, 'ConversationAI');
+  const conv = {id, type:'AI_CHAT', context:null, locale:'vi-VN', aiLifecycle:'ARCHIVED', version:3, createdAt:'2026-11-10T10:00:00Z', updatedAt:'2026-11-10T10:05:00Z'};
+  valid(conversation, conv);
+  invalid(conversation, {...conv, version:0});
+  const {version, ...noVersion} = conv;
+  invalid(conversation, noVersion);
+  const ref = (op, code) => op.responses[code].content['application/json'].schema.$ref;
+  const archive = chat.paths['/ai/conversations/{id}/archive'].post;
+  assert.equal(ref(archive, '200'), '#/components/schemas/ConversationAI');
+  const retry = chat.paths['/conversations/{id}/ai-runs/{runId}/retry'].post;
+  assert.equal(ref(retry, '202'), '#/components/schemas/RunProjection');
+  const cancel = chat.paths['/conversations/{id}/ai-runs/{runId}/cancel'].post;
+  assert.equal(ref(cancel, '200'), '#/components/schemas/RunProjection');
+  for (const op of [archive, retry, cancel]) {
+    assert.equal(op.requestBody.content['application/json'].schema.$ref, '#/components/schemas/ExpectedVersion');
+    assert.ok(op.responses['409'], op.operationId + ' must declare 409 for a stale version');
+  }
+  const expected = validate(chat, 'ExpectedVersion');
+  invalid(expected, {expectedVersion:0});
+  invalid(expected, {expectedVersion:1, runVersion:1});
+});
+
+test('API section 14: partial handover keeps the target ID and never claims delivery', () => {
+  const handover = validate(chat, 'Handover');
+  const partial = read('handover-partial.example.json');
+  valid(handover, partial);
+  assert.equal(partial.status, 'CONVERSATION_CREATED');
+  assert.ok(partial.targetConversationId);
+  assert.equal(partial.targetMessageId, null);
+  assert.equal(partial.messageSent, false);
+  invalid(handover, {...partial, targetConversationId:null});
+  invalid(handover, {...partial, messageSent:true});
+  invalid(handover, {...partial, status:'DELIVERED'});
+  valid(handover, {...partial, status:'DELIVERED', messageSent:true, targetMessageId:id, version:3});
+  invalid(handover, {...partial, status:'PENDING'});
+  valid(handover, {...partial, status:'PENDING', targetConversationId:null, version:1});
+  invalid(handover, {...partial, status:'FAILED'});
+  valid(handover, {...partial, status:'FAILED', errorCode:'HANDOVER_SEND_FAILED'});
+  invalid(handover, {...partial, summary:'private summary'});
 });

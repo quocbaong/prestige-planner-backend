@@ -1,0 +1,6 @@
+{
+  "code": "IDEMPOTENCY_CONFLICT",
+  "message": "Example error",
+  "correlationId": "example",
+  "details": []
+}

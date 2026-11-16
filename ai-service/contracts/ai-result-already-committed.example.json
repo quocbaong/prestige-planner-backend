@@ -1,0 +1,6 @@
+{
+  "code": "AI_RESULT_ALREADY_COMMITTED",
+  "message": "Example error",
+  "correlationId": "example",
+  "details": []
+}

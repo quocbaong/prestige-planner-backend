@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "eventId": "11111111-1111-4111-8111-111111111111",
+  "runId": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "turnId": "0d7fb654-a630-41b9-a2b9-6744b07d8df5",
+  "attempt": 1,
+  "sourceMessageId": "d2f2be2f-5942-41d4-a64d-ec787f8b33a3",
+  "completedAt": "2026-11-10T10:00:00Z",
+  "version": 1,
+  "correlationId": "example",
+  "causationId": "example",
+  "status": "SUCCEEDED",
+  "outcome": "ANSWERED",
+  "answer": "Example public policy.",
+  "citations": [
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "documentId": "33333333-3333-4333-8333-333333333333",
+      "documentVersion": 1,
+      "chunkId": "44444444-4444-4444-8444-444444444444",
+      "title": "Example policy",
+      "sourceType": "PLATFORM_FAQ",
+      "availability": "AVAILABLE",
+      "excerpt": "Example public policy."
+    }
+  ],
+  "cards": [],
+  "contentAccessRefs": [
+    {
+      "owner": "ai-service",
+      "resourceType": "DOCUMENT",
+      "resourceId": "33333333-3333-4333-8333-333333333333",
+      "revision": "1",
+      "accessScope": "PUBLIC"
+    }
+  ]
+}
