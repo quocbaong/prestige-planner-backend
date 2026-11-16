@@ -10,3 +10,10 @@ py -3.12 -m venv .venv
 ```
 
 The service exposes operational health and metrics endpoints on port `8080` in Docker. Public AI routing remains controlled by the Gateway route configuration.
+
+Run the contract schema suite from `ai-service`:
+
+```powershell
+npm install
+node --test contracts/contract-schema.test.cjs
+```

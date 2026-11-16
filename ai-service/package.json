@@ -1,0 +1,10 @@
+{
+  "name": "prestige-planner-ai-service-contracts",
+  "private": true,
+  "scripts": {
+    "test:contracts": "node --test contracts/contract-schema.test.cjs contracts/auth-delegation.test.cjs contracts/owner-ai-read.test.cjs contracts/postman-ai-folder.test.cjs"
+  },
+  "devDependencies": {
+    "ajv": "^6.12"
+  }
+}
