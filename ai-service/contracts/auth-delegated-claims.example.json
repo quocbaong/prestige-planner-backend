@@ -1,0 +1,23 @@
+{
+  "iss": "fake-auth",
+  "typ": "delegated_access",
+  "aud": "order",
+  "sub": "fake-user",
+  "act": "ai-service",
+  "run_id": "fake-run",
+  "authorization_ref": "fake-authorization",
+  "scopes": [
+    "order:read"
+  ],
+  "iat": 1790000000,
+  "exp": 1790000060,
+  "jti": "fake-grant-id",
+  "resource_constraints": [
+    {
+      "resourceType": "order",
+      "resourceIds": [
+        "fake-order"
+      ]
+    }
+  ]
+}
