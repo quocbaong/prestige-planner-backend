@@ -4,6 +4,22 @@ The public REST base path is `/api/v1/chat`. Unless stated otherwise, requests r
 
 Conversation, participant and message database fields use snake_case. PostgreSQL `BIGINT` values such as `seq` and `last_read_seq` are returned as decimal strings. API wrapper fields such as `warningCode` use camelCase. Errors have the shape `{ "code": "...", "message": "...", "correlationId": "...", "details": [] }`.
 
+## AI_CHAT (design, not implemented)
+
+All AI operations and AI-specific extensions below are **NEW** design, not running behavior. The [AI Chat OpenAPI contract](../ai-service/contracts/ai-chat-p0.openapi.json) defines the wire schemas; [persistence design](docs/ai/ai-chat-schema-design.md) covers migration and human compatibility. Existing HUMAN_CHAT contracts and behavior, including `message:redacted`, remain unchanged.
+
+* **NEW** `POST /ai/conversations` creates an AI conversation with an idempotency key and optional event context and locale. It returns 201, or 200 on replay. **NEW** list extension `GET /conversations?type=AI_CHAT` returns current participant's AI conversations; omitted type defaults to `HUMAN_CHAT` for compatibility.
+* **NEW** AI extension to `POST /conversations/{id}/messages` accepts `{clientMessageId,kind:"TEXT",body}` (1–4000 characters), derives role from authentication, and returns 201 or replay 200 `{message,aiRun,correlationId}`. Clients cannot submit sender role or assistant payload. Chat message fields stay snake_case and seq remains a decimal string.
+* **NEW** AI extension to detail `GET /conversations/{id}` adds `activeAiRun: RunProjection|null`. History `GET /conversations/{id}/messages` retains pagination and adds `aiTurn:{id,currentRun,acceptedMessageId}` to each AI user message, including terminal failed, cancelled or expired turns. Assistant messages carry a versioned AI answer payload. Current access is checked before delivery; revoked content keeps ID and seq but has null body and payload and `contentStatus:"REDACTED"`.
+* **NEW** `POST /ai/conversations/{id}/archive` takes an idempotency key and `{expectedVersion}`; it returns 200, or 409 for an active turn. **NEW** `GET /conversations/{id}/ai-runs/{runId}` returns its projection, or 404 for an unrelated or unauthorized run. **NEW** `POST /conversations/{id}/ai-runs/{runId}/retry` takes a key and `{expectedVersion}` and returns 202 for a new attempt only for retryable FAILED/EXPIRED runs. **NEW** `POST /conversations/{id}/ai-runs/{runId}/cancel` takes the same inputs and returns 200 on cancellation, or 409 if the answer already committed.
+* **NEW** handover `POST /conversations/{id}/handover` and `GET /conversations/{id}/handovers/{operationId}` provide durable, recoverable sharing to a verified human conversation. Sharing requires explicit `shareSummary:true`.
+* **NEW** socket `ai:status` sends `{conversationId,turnId,runId,attempt,status,deliveryStatus,version,updatedAt,errorCode?,retryable?}` only to the current owner participant. Events may arrive out of order; merge by identity/version and recover via history and detail. A successful status alone does not create an assistant message; `message:new` carries the committed message in its existing wrapper.
+* **NEW** AI socket `message:redacted` sends only `{conversationId,messageId,contentStatus:"REDACTED"}` to current participants; clients clear displayed and cached content. It contains no answer or preview.
+
+On reconnect or foreground, `sinceSeq` alone cannot detect redaction of older messages. Revalidate displayed and cached AI messages against fresh history pages before reuse; while revalidation is pending or offline, do not reuse unverified content. For the same message ID, REDACTED wins over a late AVAILABLE response: clear body, payload, preview and snippet, and discard stale responses. If conversation access is lost, clear its content and metadata. No unredaction mechanism is specified.
+
+NEW operations requiring an idempotency key use 1–64 characters from `[A-Za-z0-9._:-]`, scoped to actor and operation, with replay retained at least seven days; the same key with a different body returns 409. Reject unknown input fields. Errors use the envelope stated above.
+
 ## Conversations
 
 | Method | Path | Request | Response |
