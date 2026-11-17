@@ -28,9 +28,17 @@ test('JWKS verifies valid JWT and rejects invalid or expired JWT', async t => {
   const server = http.createServer(require('../src/app'));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
-  const makeToken = expiry => new SignJWT({ sub: 'user-1' }).setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
+  const makeToken = (expiry, typ = 'access') => new SignJWT({ sub: 'user-1', ...(typ ? { typ } : {}) }).setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
     .setIssuer('test-issuer').setExpirationTime(expiry).sign(privateKey);
   assert.equal(await get(server, await makeToken('5m')), 200);
+  assert.equal(await get(server, await makeToken('5m', 'service')), 401);
+  assert.equal(await get(server, await makeToken('5m', 'delegated_access')), 401);
+  const { verifyToken } = require('../src/middleware/auth');
+  for (const typ of ['service', 'delegated_access']) {
+    await assert.rejects(verifyToken(await makeToken('5m', typ)));
+  }
+  assert.equal((await verifyToken(await makeToken('5m', 'access'))).typ, 'access');
+  assert.equal(await get(server, await makeToken('5m', null)), 401);
   assert.equal(await get(server, await makeToken('1 second ago')), 401);
   assert.equal(await get(server, 'invalid-token'), 401);
 });

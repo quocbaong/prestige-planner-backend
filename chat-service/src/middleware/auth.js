@@ -1,8 +1,14 @@
 const { createRemoteJWKSet, jwtVerify, errors } = require('jose');
 const { jwksUri, issuer } = require('../config/environment');
 const jwks = createRemoteJWKSet(new URL(jwksUri));
+async function verifySignedToken(token, options = {}) {
+  const { payload } = await jwtVerify(token, jwks, { issuer, requiredClaims: ['exp'], ...options });
+  return payload;
+}
+
 async function verifyToken(token) {
-  const { payload } = await jwtVerify(token, jwks, { issuer });
+  const payload = await verifySignedToken(token);
+  if (payload.typ !== 'access') throw new errors.JWTInvalid('Invalid token type');
   return payload;
 }
 
@@ -28,4 +34,4 @@ async function authenticate(req, res, next) {
   }
 }
 
-module.exports = { authenticate, verifyToken };
+module.exports = { authenticate, verifyToken, verifySignedToken };
