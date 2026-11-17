@@ -30,6 +30,7 @@ public class SecurityConfig {
                         a -> a.requestMatchers(
                                                 "/actuator/health/**",
                                                 "/.well-known/jwks.json",
+                                                "/api/v1/internal/service-tokens",
                                                 "/api/v1/auth/login",
                                                 "/api/v1/auth/google",
                                                 "/api/v1/auth/register",

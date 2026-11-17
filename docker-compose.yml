@@ -195,6 +195,13 @@ services:
       NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
       AUTH_ISSUER: http://auth-service:8081
       # Unset by default: the bootstrap runner is a no-op unless both are provided.
+      SERVICE_CLIENT_SECRET_AI_SERVICE: ${SERVICE_CLIENT_SECRET_AI_SERVICE:-}
+      SERVICE_CLIENT_SECRET_CHAT_SERVICE: ${SERVICE_CLIENT_SECRET_CHAT_SERVICE:-}
+      SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
+      SERVICE_CLIENT_AUDIENCES_AI_SERVICE: ${SERVICE_CLIENT_AUDIENCES_AI_SERVICE:-chat-service}
+      SERVICE_CLIENT_AUDIENCES_CHAT_SERVICE: ${SERVICE_CLIENT_AUDIENCES_CHAT_SERVICE:-ai-service}
+      SERVICE_CLIENT_SCOPES_AI_SERVICE: ${SERVICE_CLIENT_SCOPES_AI_SERVICE:-}
+      SERVICE_CLIENT_SCOPES_CHAT_SERVICE: ${SERVICE_CLIENT_SCOPES_CHAT_SERVICE:-}
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
@@ -483,21 +490,129 @@ services:
       timeout: 5s
       retries: 15
       start_period: 10s
+  ai-postgres:
+    image: pgvector/pgvector:pg16
+    profiles: [ai, all]
+    environment:
+      POSTGRES_DB: ${AI_DB_NAME:-ai_db}
+      POSTGRES_USER: ${AI_DB_USER:-ai_owner}
+      POSTGRES_PASSWORD: ${AI_DB_PASSWORD:-}
+    volumes:
+      - ai-pgdata:/var/lib/postgresql/data
+    networks: [prestige-net]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  ai-migrate:
+    profiles: [ai, all]
+    image: prestige-planner-ai-service
+    build: {context: ./ai-service, dockerfile: Dockerfile}
+    entrypoint: ["python", "-B", "-m", "app.persistence.migrate"]
+    # Shared by ai-migrate, ai-service and ai-worker. Wiring (hosts, ports, issuer) defaults to the
+    # in-network service names so the stack runs with no extra .env entries; override any of them in
+    # .env for another deployment. Secrets have NO default: they come only from .env / the secret store.
+    # An empty value means "use the ai-service code default" (app/config.py).
+    environment: &ai-environment
+      APP_ENV: ${AI_APP_ENV:-production}
+      PORT: "8080"
+      LOG_LEVEL: ${AI_LOG_LEVEL:-INFO}
+      # Feature flags: everything off unless switched on explicitly.
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_CHAT_ENABLED: ${AI_CHAT_ENABLED:-false}
+      AI_RAG_ENABLED: ${AI_RAG_ENABLED:-false}
+      AI_PERSONAL_TOOLS_ENABLED: ${AI_PERSONAL_TOOLS_ENABLED:-false}
+      AI_COPILOT_ENABLED: ${AI_COPILOT_ENABLED:-false}
+      # AI database (ai-postgres, separate instance; names must match the ai-postgres service).
+      AI_DB_HOST: ${AI_DB_HOST:-ai-postgres}
+      AI_DB_PORT: ${AI_DB_PORT:-5432}
+      AI_DB_NAME: ${AI_DB_NAME:-ai_db}
+      AI_DB_USER: ${AI_DB_USER:-ai_owner}
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:-}
+      # Identity: user/service JWT verification and service-token client.
+      AUTH_JWKS_URI: ${AUTH_JWKS_URI:-http://auth-service:8081/.well-known/jwks.json}
+      AUTH_ISSUER: ${AUTH_ISSUER:-http://auth-service:8081}
+      AI_SERVICE_AUDIENCE: ${AI_SERVICE_AUDIENCE:-ai-service}
+      AUTH_INTERNAL_URL: ${AUTH_INTERNAL_URL:-http://auth-service:8081}
+      SERVICE_CLIENT_SECRET_AI_SERVICE: ${SERVICE_CLIENT_SECRET_AI_SERVICE:-}
+      SERVICE_JWT_TTL_SECONDS: ${SERVICE_JWT_TTL_SECONDS:-}
+      # Internal owners the AI reads through (P2+ use them; harmless before).
+      CHAT_INTERNAL_URL: ${CHAT_INTERNAL_URL:-http://chat-service:8080}
+      EVENT_INTERNAL_URL: ${EVENT_INTERNAL_URL:-http://event-service:8080}
+      ORDER_INTERNAL_URL: ${ORDER_INTERNAL_URL:-http://order-service:8080}
+      TICKET_INTERNAL_URL: ${TICKET_INTERNAL_URL:-http://ticket-service:8080}
+      # Providers and models (a provider is used only when its key is set).
+      AI_INFERENCE_PROVIDERS: ${AI_INFERENCE_PROVIDERS:-}
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_THINKING_MODE: ${AI_THINKING_MODE:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-}
+      GEMINI_EMBEDDING_DIM: ${GEMINI_EMBEDDING_DIM:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AI_PROMPT_ACTIVE: ${AI_PROMPT_ACTIVE:-system:v1}
+      # Execution, budget and quota (empty = code default; production cost limits are set by the operator).
+      AI_WORKER_CONCURRENCY: ${AI_WORKER_CONCURRENCY:-}
+      AI_MAX_QUEUE_DEPTH: ${AI_MAX_QUEUE_DEPTH:-}
+      AI_LEASE_SECONDS: ${AI_LEASE_SECONDS:-}
+      AI_HEARTBEAT_SECONDS: ${AI_HEARTBEAT_SECONDS:-}
+      AI_RUN_DEADLINE_SECONDS: ${AI_RUN_DEADLINE_SECONDS:-}
+      AI_PROVIDER_TIMEOUT_SECONDS: ${AI_PROVIDER_TIMEOUT_SECONDS:-}
+      AI_MAX_TRANSIENT_RETRIES: ${AI_MAX_TRANSIENT_RETRIES:-}
+      AI_MAX_SCHEMA_REPAIRS: ${AI_MAX_SCHEMA_REPAIRS:-}
+      AI_QUOTA_DAILY: ${AI_QUOTA_DAILY:-}
+      AI_QUOTA_PER_MINUTE: ${AI_QUOTA_PER_MINUTE:-}
+      AI_QUOTA_CONCURRENT_PER_USER: ${AI_QUOTA_CONCURRENT_PER_USER:-}
+      AI_DAILY_COST_LIMIT: ${AI_DAILY_COST_LIMIT:-}
+      AI_ORG_COST_LIMIT: ${AI_ORG_COST_LIMIT:-}
+      AI_PRICING_CONFIG: ${AI_PRICING_CONFIG:-/app/config/pricing.example.json}
+      # Transient result encryption (base64 of exactly 32 bytes) and retention.
+      AI_RESULT_ENCRYPTION_KEY: ${AI_RESULT_ENCRYPTION_KEY:-}
+      AI_ARTIFACT_RETENTION_HOURS: ${AI_ARTIFACT_RETENTION_HOURS:-}
+      AI_RESULT_RETENTION_DAYS: ${AI_RESULT_RETENTION_DAYS:-}
+      AI_RESULT_AFTER_ACK_RETENTION_HOURS: ${AI_RESULT_AFTER_ACK_RETENTION_HOURS:-}
+      AI_METADATA_RETENTION_DAYS: ${AI_METADATA_RETENTION_DAYS:-}
+      AI_PURGE_TARGET_HOURS: ${AI_PURGE_TARGET_HOURS:-}
+      AI_LOG_REDACTION_ENABLED: ${AI_LOG_REDACTION_ENABLED:-}
+    networks: [prestige-net]
+    depends_on:
+      ai-postgres: {condition: service_healthy}
+    healthcheck:
+      disable: true
+
   ai-service:
     <<: *default-logging
     profiles: [ai, all]
+    image: prestige-planner-ai-service
     build: {context: ./ai-service, dockerfile: Dockerfile}
-    environment:
-      APP_ENV: production
-      PORT: "8080"
-      LOG_LEVEL: ${AI_LOG_LEVEL:-INFO}
+    environment: *ai-environment
     networks: [prestige-net]
+    depends_on:
+      ai-migrate: {condition: service_completed_successfully}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/actuator/health/readiness', timeout=2)"]
+      test: ["CMD", "python", "-B", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/actuator/health/readiness', timeout=2)"]
       interval: 10s
       timeout: 5s
       retries: 15
       start_period: 10s
+
+  ai-worker:
+    profiles: [ai, all]
+    image: prestige-planner-ai-service
+    build: {context: ./ai-service, dockerfile: Dockerfile}
+    entrypoint: ["python", "-B", "-m", "app.orchestration.worker_main"]
+    environment: *ai-environment
+    networks: [prestige-net]
+    depends_on:
+      ai-migrate: {condition: service_completed_successfully}
+    stop_grace_period: 60s
+    healthcheck:
+      disable: true
 
 volumes:
   core-pgdata:
@@ -505,6 +620,7 @@ volumes:
   kafkadata:
   redisdata:
   minio-data:
+  ai-pgdata:
 
 networks:
   prestige-net:

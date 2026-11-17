@@ -19,8 +19,17 @@ test('delegated claims reject multi-audience, wrong type and missing bindings', 
 test('service identity is a separate token type', () => {
   const base = {typ:'service',aud:'chat',sub:'fake-ai-service',iat:1,exp:61,jti:'fake-id'};
   assert.equal(service(base), true);
+  assert.equal(service({...base,scope:'ai:context:read'}), true);
   assert.equal(service({...base,typ:'access'}), false);
   assert.equal(service({...base,aud:['chat','order']}), false);
+});
+test('service token requests accept optional scope', () => {
+  const validate = check('ServiceTokenRequest');
+  const base = {grant_type:'client_credentials',client_id:'chat-service',client_secret:'test-secret',audience:'ai-service'};
+  assert.equal(validate(base), true);
+  assert.equal(validate({...base,scope:'ai:context:read'}), true);
+  assert.equal(validate({...base,scope:''}), false);
+  assert.equal(validate({...base,extra:true}), false);
 });
 test('grant requests are single audience and introspection excludes tokens', () => {
   const grant = check('GrantRequest');
