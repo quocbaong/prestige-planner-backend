@@ -68,6 +68,7 @@ class WithdrawalProcessedOutboxTest {
                 withdrawalId, organizerId, new BigDecimal("125000.00"),
                 "Bank", "123456", "Organizer", "PENDING");
         when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(snapshot));
+        when(withdrawals.hasProof(withdrawalId)).thenReturn(true);
         when(withdrawals.startProcessing(withdrawalId, processorId, "Transferred")).thenReturn(true);
         when(withdrawals.complete(eq(withdrawalId), eq(processorId), eq("Transferred"), eq("FT-2026-0001"),
                 any(Instant.class))).thenReturn(true);

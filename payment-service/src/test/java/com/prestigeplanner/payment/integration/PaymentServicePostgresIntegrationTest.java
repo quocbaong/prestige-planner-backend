@@ -2,6 +2,8 @@ package com.prestigeplanner.payment.integration;
 
 import com.prestigeplanner.payment.PaymentServiceApplication;
 import com.prestigeplanner.payment.client.UserDirectoryClient;
+import com.prestigeplanner.payment.client.EventDirectoryClient;
+import com.prestigeplanner.payment.client.EventDirectoryClient.EventSnapshot;
 import com.prestigeplanner.payment.dto.request.CreateWithdrawalRequest;
 import com.prestigeplanner.payment.provider.PaymentAuthorization;
 import com.prestigeplanner.payment.provider.PaymentProvider;
@@ -9,6 +11,7 @@ import com.prestigeplanner.payment.provider.PaymentProvider.Snapshot;
 import com.prestigeplanner.payment.provider.WebhookVerification;
 import com.prestigeplanner.payment.service.EscrowService;
 import com.prestigeplanner.payment.service.PaymentFinanceService;
+import com.prestigeplanner.payment.service.WithdrawalProofService;
 import com.prestigeplanner.payment.outbox.PaymentOutboxClaimService;
 import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +32,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.mock.web.MockMultipartFile;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -69,7 +73,9 @@ class PaymentServicePostgresIntegrationTest {
     @Autowired EscrowService escrow;
     @Autowired PaymentOutboxRepository outbox;
     @Autowired PaymentOutboxClaimService outboxClaims;
+    @Autowired WithdrawalProofService proofs;
     @MockBean UserDirectoryClient users;
+    @MockBean EventDirectoryClient events;
 
     /**
      * Processing a payout emails the organizer through user-service. The ledger is what this class tests,
@@ -80,12 +86,24 @@ class PaymentServicePostgresIntegrationTest {
         when(users.email(any())).thenReturn("organizer@example.test");
     }
 
+    private void stubCompletedEvent(UUID event, UUID organizer) {
+        Instant end = Instant.now().minusSeconds(3600);
+        when(events.get(event)).thenReturn(new EventSnapshot(event, organizer, "Event", "COMPLETED",
+                end.minusSeconds(3600), end));
+    }
+
     @Test
-    void flywayCreatesOnlyPaymentOwnedSchemaWithoutForeignKeys() {
+    void flywayCreatesOnlyPaymentOwnedSchemaWithProofForeignKeys() {
         assertThat(jdbc.queryForObject("select count(*) from payment_flyway_schema_history where success=true", Integer.class))
-                .isEqualTo(11);
+                .isEqualTo(15);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.table_constraints where table_schema='public' and constraint_type='FOREIGN KEY'", Integer.class))
-                .isZero();
+                .isEqualTo(2);
+        assertThat(jdbc.queryForObject("select count(*) from information_schema.referential_constraints r "
+                + "join information_schema.table_constraints f on f.constraint_schema=r.constraint_schema and f.constraint_name=r.constraint_name "
+                + "join information_schema.table_constraints p on p.constraint_schema=r.unique_constraint_schema and p.constraint_name=r.unique_constraint_name "
+                + "where f.table_schema='public' and ((f.table_name='withdrawal_proofs' and p.table_name='withdrawal_requests') "
+                + "or (f.table_name='withdrawal_proof_history' and p.table_name='withdrawal_proofs'))", Integer.class))
+                .isEqualTo(2);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name in ('transactions','withdrawal_requests','organizer_finance_balances','payment_settings')", Integer.class))
                 .isEqualTo(4);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_name='payment_outbox' and column_name in ('claimed_at','claimed_by','next_attempt_at')", Integer.class))
@@ -129,6 +147,7 @@ class PaymentServicePostgresIntegrationTest {
         UUID user = UUID.randomUUID();
         UUID event = UUID.randomUUID();
         UUID registration = UUID.randomUUID();
+        stubCompletedEvent(event, organizer);
         jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
                 organizer, new BigDecimal("5000.00"), new BigDecimal("5000.00"));
         // A balance seeded by hand has no journal behind it, and since chặng 2 the ledger is what the
@@ -236,9 +255,11 @@ class PaymentServicePostgresIntegrationTest {
         UUID organizer = UUID.randomUUID();
         UUID admin = UUID.randomUUID();
         UUID registration = UUID.randomUUID();
+        UUID event = UUID.randomUUID();
+        stubCompletedEvent(event, organizer);
         jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
                 organizer, new BigDecimal("0.00"), new BigDecimal("0.00"));
-        finance.authorize(registration, UUID.randomUUID(), UUID.randomUUID(), organizer,
+        finance.authorize(registration, UUID.randomUUID(), event, organizer,
                 new BigDecimal("500.00"), "Ticket", "TESTGW");
         finance.capture(registration);
         UUID hold = holdId(registration);
@@ -283,9 +304,11 @@ class PaymentServicePostgresIntegrationTest {
         UUID organizer = UUID.randomUUID();
         UUID admin = UUID.randomUUID();
         UUID registration = UUID.randomUUID();
+        UUID event = UUID.randomUUID();
+        stubCompletedEvent(event, organizer);
         jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
                 organizer, new BigDecimal("0.00"), new BigDecimal("0.00"));
-        finance.authorize(registration, UUID.randomUUID(), UUID.randomUUID(), organizer,
+        finance.authorize(registration, UUID.randomUUID(), event, organizer,
                 new BigDecimal("800.00"), "Ticket", "TESTGW");
         finance.capture(registration);
 
@@ -354,7 +377,7 @@ class PaymentServicePostgresIntegrationTest {
      * no event, and only completion takes the cash out of clearing -- with the bank's reference recorded.
      */
     @Test
-    void withdrawalMovesThroughProcessingBeforeTheTransferSettles() {
+    void withdrawalMovesThroughProcessingBeforeTheTransferSettles() throws Exception {
         UUID organizer = UUID.randomUUID();
         UUID admin = UUID.randomUUID();
         jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
@@ -375,6 +398,8 @@ class PaymentServicePostgresIntegrationTest {
         assertThat(jdbc.queryForObject("select count(*) from payment_outbox where aggregate_id=? and published_at is null",
                 Integer.class, withdrawal.getId())).isZero();
 
+        proofs.upload(withdrawal.getId(), admin, new MockMultipartFile("proof", "proof.pdf", "application/pdf",
+                "%PDF-1.4\n%%EOF".getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
         var completed = finance.processWithdrawal(withdrawal.getId(), admin, "COMPLETED", "Transferred", "FT-2026-0001");
         assertThat(completed.getStatus()).isEqualTo("COMPLETED");
         assertThat(completed.getTransferReference()).isEqualTo("FT-2026-0001");
