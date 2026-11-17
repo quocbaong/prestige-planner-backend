@@ -6,20 +6,39 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.health import router as health_router
+from app.api.internal_runs import router as internal_runs_router
+from app.api.public_capabilities import router as capabilities_router
+from app.api.public_feedback import router as feedback_router
+from app.api.public_usage import router as usage_router
 from app.config import Settings
+from app.core.errors import UnexpectedErrorMiddleware, register_error_handlers
 from app.middleware.correlation_id import CorrelationIdMiddleware
 from app.observability.logging import configure_logging
 from app.observability.metrics import SERVICE_UP
+from app.persistence.db import create_pool
+from app.prompts.registry import (
+    PROMPTS_DIR,
+    PostgresPromptRepository,
+    PromptRegistry,
+    active_from_environment,
+)
 
 logger = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     runtime_settings = settings or Settings.from_environment()
-    configure_logging(runtime_settings.log_level)
+    configure_logging(runtime_settings.log_level, runtime_settings.ai_log_redaction_enabled)
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI):
+    async def lifespan(application: FastAPI):
+        if runtime_settings.ai_enabled or any(
+            (runtime_settings.ai_db_host, runtime_settings.ai_db_name, runtime_settings.ai_db_user)
+        ):
+            with create_pool(runtime_settings) as pool:
+                application.state.prompt_registry = PromptRegistry(
+                    PostgresPromptRepository(pool), PROMPTS_DIR, active_from_environment()
+                )
         SERVICE_UP.set(1)
         logger.info(
             "AI Service skeleton started",
@@ -43,8 +62,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
+    application.state.settings = runtime_settings
+    register_error_handlers(application)
+    application.add_middleware(UnexpectedErrorMiddleware)
     application.add_middleware(CorrelationIdMiddleware)
     application.include_router(health_router)
+    application.include_router(internal_runs_router)
+    application.include_router(feedback_router)
+    application.include_router(capabilities_router)
+    application.include_router(usage_router)
     return application
 
 

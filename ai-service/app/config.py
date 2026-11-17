@@ -1,7 +1,29 @@
 """Environment configuration for the dependency-free AI skeleton boundary."""
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field, fields
+from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
+
+
+class Secret:
+    """A credential revealed only by explicit request."""
+
+    __slots__ = ("_value",)
+
+    def __init__(self, value: str = "") -> None:
+        self._value = value
+
+    def reveal(self) -> str:
+        return self._value
+
+    def __repr__(self) -> str:
+        return "Secret('********')"
+
+    __str__ = __repr__
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Secret) and self._value == other._value
 
 
 @dataclass(frozen=True, slots=True)
@@ -10,19 +32,129 @@ class Settings:
     port: int = 8090
     log_level: str = "INFO"
     service_name: str = "ai-service"
+    ai_enabled: bool = False
+    ai_chat_enabled: bool = False
+    ai_rag_enabled: bool = False
+    ai_personal_tools_enabled: bool = False
+    ai_copilot_enabled: bool = False
+    ai_provider: str = ""
+    ai_inference_providers: str = "deepseek,gemini"
+    ai_model: str = ""
+    ai_thinking_mode: str = ""
+    ai_base_url: str = ""
+    deepseek_model: str = "deepseek-flash"
+    gemini_model: str = "gemini-3.8-flash"
+    gemini_embedding_model: str = "gemini-embedding-001"
+    gemini_embedding_dim: int = 768
+    embedding_provider: str = "gemini"
+    embedding_model: str = ""
+    embedding_dimensions: int = 768
+    deepseek_api_key: Secret = field(default_factory=Secret)
+    gemini_api_key: Secret = field(default_factory=Secret)
+    ai_db_host: str = ""
+    ai_db_port: int = 5432
+    ai_db_name: str = ""
+    ai_db_user: str = ""
+    ai_db_password: Secret = field(default_factory=Secret)
+    auth_jwks_uri: str = ""
+    auth_issuer: str = ""
+    ai_service_audience: str = "ai-service"
+    auth_internal_url: str = ""
+    chat_internal_url: str = ""
+    event_internal_url: str = ""
+    order_internal_url: str = ""
+    ticket_internal_url: str = ""
+    service_client_secret_ai_service: Secret = field(default_factory=Secret)
+    service_jwt_ttl_seconds: int = 300
+    ai_max_queue_depth: int = 1000
+    ai_worker_concurrency: int = 20
+    ai_lease_seconds: int = 30
+    ai_heartbeat_seconds: int = 10
+    ai_run_deadline_seconds: int = 90
+    ai_provider_timeout_seconds: int = 20
+    ai_max_transient_retries: int = 2
+    ai_max_schema_repairs: int = 1
+    ai_quota_daily: int = 30
+    ai_quota_per_minute: int = 5
+    ai_quota_concurrent_per_user: int = 2
+    ai_daily_cost_limit: Decimal | None = None
+    ai_org_cost_limit: Decimal | None = None
+    ai_pricing_config: str = ""
+    ai_result_encryption_key: Secret = field(default_factory=Secret)
+    ai_artifact_retention_hours: int = 24
+    ai_result_retention_days: int = 7
+    ai_result_after_ack_retention_hours: int = 24
+    ai_metadata_retention_days: int = 90
+    ai_purge_target_hours: int = 24
+    ai_log_redaction_enabled: bool = True
 
     @classmethod
     def from_environment(cls) -> "Settings":
-        raw_port = os.getenv("PORT", "8090")
-        try:
-            port = int(raw_port)
-        except ValueError as error:
-            raise ValueError("PORT must be an integer between 1 and 65535") from error
-        if not 1 <= port <= 65535:
-            raise ValueError("PORT must be an integer between 1 and 65535")
-        return cls(
-            app_env=os.getenv("APP_ENV", "local"),
-            port=port,
-            log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
-            service_name=os.getenv("SERVICE_NAME", "ai-service"),
-        )
+        defaults = cls()
+        values = {}
+        for item in fields(cls):
+            name = item.name.upper()
+            raw = os.getenv(name)
+            if raw is None or raw == "":
+                continue
+            default = getattr(defaults, item.name)
+            try:
+                if isinstance(default, Secret):
+                    value = Secret(raw)
+                elif isinstance(default, bool):
+                    if raw.lower() not in {"true", "false"}:
+                        raise ValueError
+                    value = raw.lower() == "true"
+                elif isinstance(default, int):
+                    value = int(raw)
+                    minimum = 0 if item.name in {
+                        "ai_max_transient_retries", "ai_max_schema_repairs"
+                    } else 1
+                    if value < minimum or (
+                        item.name in {"port", "ai_db_port"} and value > 65535
+                    ):
+                        raise ValueError
+                elif item.name in {"ai_daily_cost_limit", "ai_org_cost_limit"}:
+                    value = Decimal(raw)
+                    if not value.is_finite() or value <= 0:
+                        raise ValueError
+                else:
+                    value = raw
+                values[item.name] = value
+            except (ValueError, InvalidOperation):
+                if name == "PORT":
+                    raise ValueError("PORT must be an integer between 1 and 65535") from None
+                raise ValueError(f"Invalid {name}") from None
+        values["log_level"] = values.get("log_level", defaults.log_level).upper()
+        if values["log_level"] not in {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"}:
+            raise ValueError("Invalid LOG_LEVEL")
+        for name, maximum in (("ai_max_transient_retries", 2), ("ai_max_schema_repairs", 1)):
+            if values.get(name, getattr(defaults, name)) > maximum:
+                raise ValueError(f"Invalid {name.upper()}")
+        for name, allowed in (
+            ("ai_provider", {"deepseek", "gemini"}),
+            ("embedding_provider", {"gemini"}),
+        ):
+            value = values.get(name, getattr(defaults, name))
+            if value and value not in allowed:
+                raise ValueError(f"Invalid {name.upper()}")
+        providers = values.get("ai_inference_providers", defaults.ai_inference_providers).split(",")
+        if any(p.strip() not in {"deepseek", "gemini"} for p in providers):
+            raise ValueError("Invalid AI_INFERENCE_PROVIDERS")
+        url = values.get("ai_base_url", "")
+        if url:
+            try:
+                parsed = urlsplit(url)
+                if (
+                    parsed.scheme != "https"
+                    or parsed.hostname not in {
+                        "api.deepseek.com", "generativelanguage.googleapis.com"
+                    }
+                    or parsed.username is not None
+                    or parsed.password is not None
+                    or parsed.port not in (None, 443)
+                ):
+                    raise ValueError
+            except ValueError:
+                raise ValueError("Invalid AI_BASE_URL") from None
+        return cls(**values)
