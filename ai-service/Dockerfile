@@ -11,6 +11,9 @@ RUN python -m pip install --no-cache-dir --disable-pip-version-check -r requirem
     && adduser --system --ingroup ai ai
 
 COPY --chown=ai:ai app ./app
+COPY --chown=ai:ai migrations ./migrations
+COPY --chown=ai:ai prompts ./prompts
+COPY --chown=ai:ai config ./config
 USER ai
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=5 \
