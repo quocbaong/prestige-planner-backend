@@ -1,0 +1,1 @@
+"""AI-owned database persistence."""
