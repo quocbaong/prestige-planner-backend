@@ -32,6 +32,12 @@ public class CorrelationIdFilter implements WebFilter {
                 .build();
         ServerWebExchange correlated = exchange.mutate().request(request).build();
         exchange.getResponse().getHeaders().set(HEADER, correlationId);
+        // Downstream services echo this header and the routing filter ADDS their response headers, which left
+        // "id, id" on every proxied response. Re-set it as the response commits so exactly one value goes out.
+        exchange.getResponse().beforeCommit(() -> {
+            exchange.getResponse().getHeaders().set(HEADER, correlationId);
+            return Mono.empty();
+        });
         return chain.filter(correlated);
     }
 }
