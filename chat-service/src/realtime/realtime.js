@@ -30,6 +30,13 @@ async function emitConversation(conversationId, event, payload, except) {
     if (userId !== except) io.to(`user:${userId}`).emit(event, payload);
   }
 }
+async function emitToAiOwner(conversationId, event, payload) {
+  if (!io) return;
+  const result = await database.query(`SELECT c.ai_owner_id FROM conversations c
+    JOIN conversation_participants p ON p.conversation_id=c.id AND p.user_id=c.ai_owner_id
+    WHERE c.id=$1 AND c.type='AI_CHAT' AND p.left_at IS NULL`, [conversationId]);
+  if (result.rows[0]) io.to(`user:${result.rows[0].ai_owner_id}`).emit(event, payload);
+}
 async function requestSync(conversationId) {
   await emitConversation(conversationId, 'sync:required', { conversationId });
 }
@@ -194,4 +201,4 @@ async function stopRealtime() {
   for (const client of [pub, sub, presence]) if (client) client.disconnect();
   io = null;
 }
-module.exports = { startRealtime, stopRealtime, emitConversation, emitConversationUpdated, requestSync };
+module.exports = { startRealtime, stopRealtime, emitConversation, emitToAiOwner, emitConversationUpdated, requestSync };

@@ -1,7 +1,7 @@
 const http = require('node:http');
 
 const app = require('./app');
-const { port } = require('./config/environment');
+const { port, aiChatEnabled } = require('./config/environment');
 const { log } = require('./observability/logger');
 const { closeDependencies } = require('./config/dependencies');
 const { startRealtime, stopRealtime } = require('./realtime/realtime');
@@ -9,6 +9,8 @@ const { startOrderEvents, stopOrderEvents } = require('./integration/orderEvents
 const { verifyVendorSlaSchema, startVendorSlaWorker, stopVendorSlaWorker } = require('./integration/vendorSlaWorker');
 const { startOutboxPublisher, stopOutboxPublisher } = require('./integration/outboxPublisher');
 const { startLifecycleWorker, stopLifecycleWorker } = require('./integration/lifecycleWorker');
+const { startAiDispatcher, stopAiDispatcher } = require('./ai/dispatcher');
+const { startAiReconciler, stopAiReconciler } = require('./ai/reconciler');
 
 const server = http.createServer(app);
 let shuttingDown = false;
@@ -20,6 +22,7 @@ async function startServer() {
   startVendorSlaWorker();
   startOutboxPublisher();
   startLifecycleWorker();
+  if (aiChatEnabled) { startAiDispatcher(); startAiReconciler(); }
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, () => {
@@ -36,6 +39,8 @@ async function shutdown(signal) {
   log('info', 'service.shutdown.started', { signal });
 
   try {
+    await stopAiReconciler();
+    await stopAiDispatcher();
     await stopVendorSlaWorker();
     await stopLifecycleWorker();
     await stopOutboxPublisher();
