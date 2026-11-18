@@ -11,11 +11,12 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.persistence.db import transaction
 from psycopg import Connection
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 log = logging.getLogger(__name__)
 
@@ -72,20 +73,20 @@ class Queue:
         with transaction(self.pool) as conn, conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
                 """
-                SELECT j.run_id FROM ai_jobs j JOIN ai_runs r ON r.id = j.run_id
+                SELECT j.run_id, r.status FROM ai_jobs j JOIN ai_runs r ON r.id = j.run_id
                 WHERE r.status IN ('QUEUED', 'RUNNING')
                   AND j.next_attempt_at <= now()
                   AND (j.status = 'QUEUED' OR (j.status = 'RUNNING' AND j.lease_until <= now()))
                   AND CASE WHEN %s::uuid IS NULL THEN r.feature <> %s
                            ELSE j.run_id = %s::uuid END
                 ORDER BY j.next_attempt_at, j.created_at
-                FOR UPDATE OF j SKIP LOCKED LIMIT %s
+                FOR UPDATE OF j, r SKIP LOCKED LIMIT %s
                 """,
                 (run_id, LOCAL_SMOKE_FEATURE, run_id, count),
             )
-            ids = [row["run_id"] for row in cur.fetchall()]
+            ids = [(row["run_id"], row["status"]) for row in cur.fetchall()]
             jobs = []
-            for claimed in ids:
+            for claimed, previous_status in ids:
                 # executionVersion moves on every state change (QUEUED -> RUNNING), not on reclaim.
                 cur.execute(
                     """
@@ -93,13 +94,30 @@ class Queue:
                         execution_version = execution_version
                             + CASE WHEN status = 'QUEUED' THEN 1 ELSE 0 END
                     WHERE id = %s AND status IN ('QUEUED', 'RUNNING')
-                    RETURNING deadline_at, correlation_id
+                    RETURNING deadline_at, correlation_id, turn_id, attempt, execution_version,
+                              updated_at
                     """,
                     (claimed,),
                 )
                 run = cur.fetchone()
                 if run is None:
                     continue
+                if previous_status == "QUEUED":
+                    event_id = uuid4()
+                    payload = {
+                        "schemaVersion": 1, "eventId": str(event_id),
+                        "runId": str(claimed), "turnId": str(run["turn_id"]),
+                        "attempt": run["attempt"], "executionStatus": "RUNNING",
+                        "executionVersion": run["execution_version"],
+                        "occurredAt": run["updated_at"].isoformat(),
+                        "correlationId": run["correlation_id"],
+                    }
+                    cur.execute(
+                        "INSERT INTO ai_progress_outbox "
+                        "(event_id, run_id, execution_version, payload, status) "
+                        "VALUES (%s, %s, %s, %s, 'PENDING')",
+                        (event_id, claimed, run["execution_version"], Jsonb(payload)),
+                    )
                 cur.execute(
                     """
                     UPDATE ai_jobs SET status = 'RUNNING', lease_owner = %s,

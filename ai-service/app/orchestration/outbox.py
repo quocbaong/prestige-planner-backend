@@ -1,8 +1,7 @@
 """Encrypted terminal results in ai_result_outbox (Result schema of ai-internal-p0.openapi.json).
 
 Both writers run inside the queue's fenced terminal transaction, after the state change, so the
-payload carries the new executionVersion and a failure here rolls the terminal state back. Delivery
-to Chat (ai-results) is P2; P1 only persists the encrypted row as PENDING.
+payload carries the new executionVersion and a failure here rolls the terminal state back.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -44,7 +43,7 @@ def _insert(conn: Connection, cipher: ResultCipher, run_id: UUID, event_id: UUID
         "INSERT INTO ai_result_outbox (event_id, run_id, encrypted_payload, status, purge_at) "
         "VALUES (%s, %s, %s, 'PENDING', %s)",
         (event_id, run_id, cipher.encrypt(run_id, payload),
-         datetime.now(UTC) + timedelta(days=retention_days)),
+         datetime.now(UTC) + timedelta(days=min(retention_days, 7))),
     )
     # The run no longer counts against the requester's concurrency (the quota row exists only
     # once the run was admitted). A plain UPDATE is safe here: it can only lower the count.

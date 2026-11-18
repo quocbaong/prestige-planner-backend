@@ -1,10 +1,12 @@
 """Queue guarantees on the in-memory queue: exclusive claims, fencing, terminal immutability."""
 
 import threading
-from datetime import timedelta
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
-from app.jobs.queue import TERMINAL, check_transition
+from app.jobs.queue import TERMINAL, Queue, check_transition
 from app.jobs.retry import may_retry, retry_delay
 
 
@@ -91,3 +93,49 @@ def test_retry_policy_allows_two_retries_with_increasing_delays():
         delays = [retry_delay(attempt, rng=lambda j=jitter: j) for attempt in (1, 2, 3)]
         assert delays[0] < delays[1] < delays[2]
     assert retry_delay(1, retry_after=7, rng=lambda: 0) == timedelta(seconds=7)
+
+
+@pytest.mark.parametrize("previous,progress_count", [("QUEUED", 1), ("RUNNING", 0)])
+def test_claim_writes_progress_in_claim_transaction(monkeypatch, previous, progress_count):
+    run_id, turn_id = uuid4(), uuid4()
+    calls = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql, args=None):
+            calls.append((sql, args))
+
+        def fetchall(self):
+            return [{"run_id": run_id, "status": previous}]
+
+        def fetchone(self):
+            if "UPDATE ai_runs" in calls[-1][0]:
+                return {"deadline_at": datetime.now(UTC), "correlation_id": "correlation",
+                        "turn_id": turn_id, "attempt": 2, "execution_version": 3,
+                        "updated_at": datetime.now(UTC)}
+            return {"fencing_token": 1, "execution_attempt": 1, "provider_retries": 0}
+
+    class Connection:
+        def cursor(self, **kwargs):
+            return Cursor()
+
+    @contextmanager
+    def transaction(pool):
+        calls.append(("BEGIN", None))
+        yield Connection()
+        calls.append(("COMMIT", None))
+
+    monkeypatch.setattr("app.jobs.queue.transaction", transaction)
+    assert len(Queue(None, "worker").claim(1)) == 1
+    progress = [(sql, args) for sql, args in calls if "INSERT INTO ai_progress_outbox" in sql]
+    assert len(progress) == progress_count
+    assert calls[0][0] == "BEGIN" and calls[-1][0] == "COMMIT"
+    if progress:
+        payload = progress[0][1][3].obj
+        assert payload["runId"] == str(run_id) and payload["turnId"] == str(turn_id)
+        assert payload["executionStatus"] == "RUNNING" and payload["executionVersion"] == 3
