@@ -31,7 +31,6 @@ def admit(
     if now.tzinfo is None:
         raise ValueError("time must be aware")
     now = now.astimezone(UTC)
-    day = datetime.combine(now.date(), time.min, UTC)
     _lock(connection)
     existing = connection.execute(
         "SELECT requester_ref FROM ai_quota_runs WHERE run_id=%s", (run_id,)
@@ -40,6 +39,27 @@ def admit(
         if existing[0] != requester_ref:
             raise ValueError("run belongs to another requester")
         return Decision(True)
+    decision = peek(
+        connection, requester_ref=requester_ref, daily=daily, per_minute=per_minute,
+        per_user_concurrency=per_user_concurrency, pool_size=pool_size, now=now,
+    )
+    if decision.allowed:
+        connection.execute(
+            "INSERT INTO ai_quota_runs (run_id,requester_ref,started_at) VALUES (%s,%s,%s)",
+            (run_id, requester_ref, now),
+        )
+    return decision
+
+
+def peek(
+    connection, *, requester_ref, daily, per_minute, per_user_concurrency, pool_size, now=None
+):
+    """Evaluate admission limits without reserving a run."""
+    now = now or datetime.now(UTC)
+    if now.tzinfo is None:
+        raise ValueError("time must be aware")
+    now = now.astimezone(UTC)
+    day = datetime.combine(now.date(), time.min, UTC)
     count, burst, active, oldest = connection.execute(
         """
         SELECT count(*) FILTER (WHERE started_at >= %s),
@@ -68,10 +88,6 @@ def admit(
             now + timedelta(seconds=1),
         )
     else:
-        connection.execute(
-            "INSERT INTO ai_quota_runs (run_id,requester_ref,started_at) VALUES (%s,%s,%s)",
-            (run_id, requester_ref, now),
-        )
         return Decision(True)
     return Decision(False, code, reason, max(1, ceil((reset - now).total_seconds())), reset)
 

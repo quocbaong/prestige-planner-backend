@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.health import router as health_router
+from app.api.internal_quota import router as internal_quota_router
 from app.api.internal_runs import router as internal_runs_router
 from app.api.public_capabilities import router as capabilities_router
 from app.api.public_feedback import router as feedback_router
@@ -68,6 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.add_middleware(CorrelationIdMiddleware)
     application.include_router(health_router)
     application.include_router(internal_runs_router)
+    application.include_router(internal_quota_router)
     application.include_router(feedback_router)
     application.include_router(capabilities_router)
     application.include_router(usage_router)

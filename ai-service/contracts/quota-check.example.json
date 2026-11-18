@@ -1,0 +1,7 @@
+{
+  "allowed": false,
+  "code": "AI_QUOTA_EXCEEDED",
+  "reason": "DAILY_RUN_LIMIT",
+  "retryAfterSeconds": 3600,
+  "resetAt": "2026-11-18T00:00:00Z"
+}

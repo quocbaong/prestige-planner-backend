@@ -756,6 +756,74 @@
           }
         }
       }
+    },
+    "/internal/v1/quota-checks": {
+      "post": {
+        "operationId": "checkQuota",
+        "description": "Chat service JWT only. Advisory read-only check; worker admission remains atomic. Budget is checked at run time.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuotaCheckRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Quota decision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaCheckResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "AI disabled or unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1045,7 +1113,8 @@
           },
           "accessVersion": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "description": "Opaque value produced by Chat for PUBLIC_RAG as 'public_rag:' + checkedAt from the Auth access-check in this request. DELEGATED runs (P4) will carry Auth's introspected accessVersion instead."
           }
         },
         "required": [
@@ -1637,6 +1706,139 @@
             ]
           }
         }
+      },
+      "QuotaCheckRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requesterRef"
+        ],
+        "properties": {
+          "requesterRef": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "QuotaCheckResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "allowed",
+          "code",
+          "reason",
+          "retryAfterSeconds",
+          "resetAt"
+        ],
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              null,
+              "AI_QUOTA_EXCEEDED",
+              "AI_CONCURRENCY_LIMIT"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              null,
+              "DAILY_RUN_LIMIT",
+              "BURST_LIMIT",
+              "USER_ACTIVE_LIMIT",
+              "POOL_ACTIVE_LIMIT"
+            ]
+          },
+          "retryAfterSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "resetAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "pattern": "Z$"
+          }
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "allowed": {
+                "const": true
+              },
+              "code": {
+                "type": "null"
+              },
+              "reason": {
+                "type": "null"
+              },
+              "retryAfterSeconds": {
+                "type": "null"
+              },
+              "resetAt": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "properties": {
+              "allowed": {
+                "const": false
+              },
+              "code": {
+                "const": "AI_QUOTA_EXCEEDED"
+              },
+              "reason": {
+                "enum": [
+                  "DAILY_RUN_LIMIT",
+                  "BURST_LIMIT"
+                ]
+              },
+              "retryAfterSeconds": {
+                "type": "integer"
+              },
+              "resetAt": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "properties": {
+              "allowed": {
+                "const": false
+              },
+              "code": {
+                "const": "AI_CONCURRENCY_LIMIT"
+              },
+              "reason": {
+                "enum": [
+                  "USER_ACTIVE_LIMIT",
+                  "POOL_ACTIVE_LIMIT"
+                ]
+              },
+              "retryAfterSeconds": {
+                "type": "integer"
+              },
+              "resetAt": {
+                "type": "string"
+              }
+            }
+          }
+        ]
       }
     }
   }

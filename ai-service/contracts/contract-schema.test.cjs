@@ -15,6 +15,22 @@ function validate(spec, name) {
 function valid(check, data) { assert.equal(check(data), true, JSON.stringify(check.errors)); }
 function invalid(check, data) { assert.equal(check(data), false, 'invalid example accepted'); }
 const id = '7c2c59d7-77b6-47f8-b537-8930bbd4ba27';
+test('P2 send success, replay, conflict and quota response contracts', () => {
+  const check = validate(chat, 'SendMessageResponse');
+  const success = read('ai-send-success.example.json');
+  const replay = read('ai-send-replay.example.json');
+  valid(check, success);
+  valid(check, replay);
+  assert.deepEqual(replay.message, success.message);
+  assert.deepEqual(replay.aiRun, success.aiRun);
+  valid(validate(chat, 'Error'), read('idempotency-conflict.example.json'));
+  invalid(check, {...success, aiRun:{...success.aiRun,status:'FAILED'}});
+  for (const path of ['/conversations/{id}/messages', '/conversations/{id}/ai-runs/{runId}/retry']) {
+    const header = chat.paths[path].post.responses['429'].headers['Retry-After'];
+    assert.equal(header.required, true);
+    assert.equal(header.schema.minimum, 1);
+  }
+});
 test('chat input and error fixtures', () => {
   const send = validate(chat, 'SendMessageRequest');
   valid(send, read('ai-send-message.example.json'));
@@ -352,4 +368,44 @@ test('API section 14: partial handover keeps the target ID and never claims deli
   invalid(handover, {...partial, status:'FAILED'});
   valid(handover, {...partial, status:'FAILED', errorCode:'HANDOVER_SEND_FAILED'});
   invalid(handover, {...partial, summary:'private summary'});
+});
+
+test('quota check contract enforces request and decision shapes', () => {
+  const request = validate(internal, 'QuotaCheckRequest');
+  valid(request, {requesterRef:'user'});
+  invalid(request, {requesterRef:'user', role:'admin'});
+  invalid(request, {requesterRef:''});
+  const check = validate(internal, 'QuotaCheckResponse');
+  const denied = read('quota-check.example.json');
+  valid(check, denied);
+  valid(check, {allowed:true,code:null,reason:null,retryAfterSeconds:null,resetAt:null});
+  invalid(check, {...denied,allowed:true});
+  invalid(check, {...denied,code:'AI_CONCURRENCY_LIMIT'});
+  invalid(check, {...denied,retryAfterSeconds:0});
+  invalid(check, {...denied,resetAt:'2026-11-18T00:00:00+00:00'});
+  const op = internal.paths['/internal/v1/quota-checks'].post;
+  for (const status of ['200','401','403','422','503']) assert.ok(op.responses[status]);
+});
+
+test('chat-service ai:status builder matches the socket schema in every run state', () => {
+  // The real builder every Chat emit site uses (projection.js is dependency-free).
+  const { runProjection, aiStatusEvent } = require('../../chat-service/src/ai/projection');
+  const schema = read('ai-status.schema.json'); delete schema.$schema;
+  const check = new Ajv({allErrors:true,unknownFormats:'ignore'}).compile(schema);
+  const row = {id, turn_id:id, attempt:1, version:1, created_at:'2026-11-17T10:00:00Z', updated_at:'2026-11-17T10:00:01Z',
+    deadline_at:'2026-11-17T10:01:30Z', error_code:null, retryable:null};
+  const states = [
+    {execution_status:'QUEUED', delivery_status:'PENDING'},
+    {execution_status:'RUNNING', delivery_status:'PENDING'},
+    {execution_status:'SUCCEEDED', delivery_status:'COMMITTED'},
+    {execution_status:'FAILED', delivery_status:'FAILED', error_code:'AI_PROVIDER_UNAVAILABLE', retryable:true},
+    {execution_status:'CANCELLED', delivery_status:'SUPPRESSED', error_code:'AI_CANCELLED', retryable:false},
+    {execution_status:'EXPIRED', delivery_status:'SUPPRESSED', error_code:'AI_TIMEOUT', retryable:true}];
+  for (const state of states) {
+    const event = aiStatusEvent(id, runProjection({...row, ...state}));
+    valid(check, event);
+    for (const value of Object.values(event)) assert.notEqual(value, null);
+  }
+  // The pre-fix shape (explicit nulls) is what the schema rejects.
+  invalid(check, {...aiStatusEvent(id, runProjection({...row, execution_status:'QUEUED', delivery_status:'PENDING'})), errorCode:null, retryable:null});
 });
