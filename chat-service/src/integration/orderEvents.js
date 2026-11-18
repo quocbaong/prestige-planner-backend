@@ -34,7 +34,7 @@ async function processOrderEvent(envelope) {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`event-attendee:${attendeeId}`]);
       const found = await client.query(`SELECT c.id FROM conversations c JOIN conversation_participants p
         ON p.conversation_id=c.id AND p.user_id=$2 AND p.role='ATTENDEE' AND p.left_at IS NULL
-        WHERE c.context_type='EVENT' AND c.context_id=$1 AND c.initiator_id=$2 FOR UPDATE OF c`, [contextId, attendeeId]);
+        WHERE c.type='HUMAN_CHAT' AND c.context_type='EVENT' AND c.context_id=$1 AND c.initiator_id=$2 FOR UPDATE OF c`, [contextId, attendeeId]);
       if (found.rowCount) {
         conversationId = found.rows[0].id;
         const current = await client.query(`SELECT participant_badge FROM conversation_participants

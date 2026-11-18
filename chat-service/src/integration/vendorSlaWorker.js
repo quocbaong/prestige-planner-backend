@@ -12,12 +12,12 @@ async function verifyVendorSlaSchema() {
     await client.query('BEGIN');
     await client.query(`SELECT c.sla_tracking_eligible, s.status, m.version
       FROM conversations c LEFT JOIN vendor_sla_trackers s ON FALSE
-      LEFT JOIN vendor_sla_metrics m ON FALSE LIMIT 0`);
+      LEFT JOIN vendor_sla_metrics m ON FALSE WHERE c.type='HUMAN_CHAT' LIMIT 0`);
     const state = await client.query('SELECT activated_at FROM vendor_sla_feature_state WHERE singleton=TRUE FOR UPDATE');
     if (!state.rowCount) throw new Error('SLA feature state is missing');
     if (!state.rows[0].activated_at) {
       await client.query(`UPDATE conversations c SET sla_tracking_eligible=FALSE
-        WHERE c.context_type IN ('SERVICE','BOOKING','RFP')
+        WHERE c.type='HUMAN_CHAT' AND c.context_type IN ('SERVICE','BOOKING','RFP')
           AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id)`);
       await client.query('UPDATE vendor_sla_feature_state SET activated_at=CURRENT_TIMESTAMP WHERE singleton=TRUE');
     }
@@ -33,8 +33,9 @@ async function sweepExpired({ runOnce = false } = {}) {
     try {
       await client.query('BEGIN');
       const rows = await client.query(`WITH due AS (
-        SELECT conversation_id FROM vendor_sla_trackers WHERE status='PENDING' AND deadline_at<CURRENT_TIMESTAMP
-        ORDER BY deadline_at,conversation_id FOR UPDATE SKIP LOCKED LIMIT 100
+        SELECT s.conversation_id FROM vendor_sla_trackers s JOIN conversations c ON c.id=s.conversation_id
+        WHERE c.type='HUMAN_CHAT' AND s.status='PENDING' AND s.deadline_at<CURRENT_TIMESTAMP
+        ORDER BY s.deadline_at,s.conversation_id FOR UPDATE OF s SKIP LOCKED LIMIT 100
       ) UPDATE vendor_sla_trackers s SET status='EXPIRED_UNANSWERED' FROM due
         WHERE s.conversation_id=due.conversation_id RETURNING s.vendor_id`);
       count = rows.rowCount;
@@ -45,7 +46,7 @@ async function sweepExpired({ runOnce = false } = {}) {
     if (count < 100) break;
   }
   // Aging can change the 30-day window even when no new messages arrive.
-  const vendors = await database.query('SELECT DISTINCT vendor_id FROM vendor_sla_trackers ORDER BY vendor_id');
+  const vendors = await database.query("SELECT DISTINCT s.vendor_id FROM vendor_sla_trackers s JOIN conversations c ON c.id=s.conversation_id WHERE c.type='HUMAN_CHAT' ORDER BY s.vendor_id");
   for (const { vendor_id: vendorId } of vendors.rows) {
     if (stopped && !runOnce) break;
     const client = await database.connect();

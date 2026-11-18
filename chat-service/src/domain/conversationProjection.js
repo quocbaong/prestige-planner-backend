@@ -5,7 +5,7 @@ const slaProjection = `(SELECT jsonb_build_object(
   'deadline_at', sla.deadline_at,
   'first_response_at', sla.first_response_at,
   'response_seconds', sla.response_seconds
-) FROM vendor_sla_trackers sla WHERE sla.conversation_id=c.id) AS sla_tracker`;
+) FROM vendor_sla_trackers sla WHERE c.type='HUMAN_CHAT' AND sla.conversation_id=c.id) AS sla_tracker`;
 
 const participantsProjection = `(SELECT COALESCE(jsonb_agg(jsonb_build_object(
   'user_id', member.user_id,
