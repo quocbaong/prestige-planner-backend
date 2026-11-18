@@ -1,19 +1,10 @@
 package com.prestigeplanner.marketplace.service.impl;
 
 import com.prestigeplanner.marketplace.client.NotificationClient;
-import com.prestigeplanner.marketplace.dto.request.CreateBookingRequest;
-import com.prestigeplanner.marketplace.dto.request.CreateReviewRequest;
-import com.prestigeplanner.marketplace.dto.request.CreateServiceRequest;
-import com.prestigeplanner.marketplace.dto.request.UpdateServiceRequest;
+import com.prestigeplanner.marketplace.dto.request.*;
 import com.prestigeplanner.marketplace.dto.response.MarketplaceStatsResponse;
-import com.prestigeplanner.marketplace.entity.ServiceBooking;
-import com.prestigeplanner.marketplace.entity.ServicePackage;
-import com.prestigeplanner.marketplace.entity.ServiceReview;
-import com.prestigeplanner.marketplace.repository.ServiceBookingRepository;
-import com.prestigeplanner.marketplace.repository.ServicePackageRepository;
-import com.prestigeplanner.marketplace.repository.ServiceReviewRepository;
-import com.prestigeplanner.marketplace.repository.VendorChatMetricsRepository;
-import com.prestigeplanner.marketplace.entity.VendorChatMetrics;
+import com.prestigeplanner.marketplace.entity.*;
+import com.prestigeplanner.marketplace.repository.*;
 import com.prestigeplanner.marketplace.service.MarketplaceService;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +32,8 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     private final NotificationClient notificationClient;
     private final VendorChatMetricsRepository vendorMetrics;
     private final ServiceReviewRepository reviewRepository;
+    private final ServiceRequestRepository requestRepository;
+    private final ServiceProposalRepository proposalRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -461,6 +454,212 @@ public class MarketplaceServiceImpl implements MarketplaceService {
             return reviewRepository.findByVendorIdOrderByCreatedAtDesc(vendorId);
         }
         return reviewRepository.findAll();
+    }
+
+    // ==========================================
+    // REVERSE MARKETPLACE (RFP SERVICE REQUESTS & PROPOSALS)
+    // ==========================================
+
+    @Override
+    @Transactional
+    public ServiceRequest createServiceRequest(CreateServicePostRequest request, String organizerId, String organizerName, String organizerEmail, String organizerPhone) {
+        String requestId = "REQ-" + System.currentTimeMillis();
+        String catName = request.getCategoryName() != null && !request.getCategoryName().isBlank()
+                ? request.getCategoryName()
+                : resolveCategoryName(request.getCategoryId());
+
+        ServiceRequest entity = ServiceRequest.builder()
+                .id(requestId)
+                .title(request.getTitle())
+                .categoryId(request.getCategoryId())
+                .categoryName(catName)
+                .organizerId(organizerId)
+                .organizerName(organizerName)
+                .organizerEmail(organizerEmail)
+                .organizerPhone(organizerPhone != null ? organizerPhone : request.getOrganizerPhone())
+                .organizerAvatar(request.getOrganizerAvatar())
+                .eventId(request.getEventId())
+                .eventName(request.getEventName())
+                .eventDate(request.getEventDate())
+                .eventLocation(request.getEventLocation())
+                .budget(request.getBudget())
+                .expectedAttendees(request.getExpectedAttendees())
+                .description(request.getDescription())
+                .requiredItems(request.getRequiredItems() != null ? request.getRequiredItems() : new ArrayList<>())
+                .deadline(request.getDeadline())
+                .status("OPEN")
+                .proposalsCount(0)
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .build();
+
+        log.info("Creating ServiceRequest: id={}, title={}, organizerId={}", requestId, request.getTitle(), organizerId);
+        return requestRepository.save(entity);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ServiceRequest> getServiceRequests(String organizerId, String categoryId, String status, String search) {
+        List<ServiceRequest> list = requestRepository.findAllByOrderByCreatedAtDesc();
+        return list.stream()
+                .filter(req -> organizerId == null || organizerId.isBlank() || organizerId.equals(req.getOrganizerId()))
+                .filter(req -> categoryId == null || categoryId.isBlank() || "all".equalsIgnoreCase(categoryId) || categoryId.equals(req.getCategoryId()))
+                .filter(req -> status == null || status.isBlank() || "ALL".equalsIgnoreCase(status) || status.equalsIgnoreCase(req.getStatus()))
+                .filter(req -> {
+                    if (search == null || search.trim().isEmpty()) return true;
+                    String q = search.trim().toLowerCase();
+                    boolean matchTitle = req.getTitle() != null && req.getTitle().toLowerCase().contains(q);
+                    boolean matchEvent = req.getEventName() != null && req.getEventName().toLowerCase().contains(q);
+                    boolean matchOrg = req.getOrganizerName() != null && req.getOrganizerName().toLowerCase().contains(q);
+                    boolean matchDesc = req.getDescription() != null && req.getDescription().toLowerCase().contains(q);
+                    return matchTitle || matchEvent || matchOrg || matchDesc;
+                })
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ServiceRequest getServiceRequestById(String id) {
+        return requestRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu dịch vụ với mã: " + id));
+    }
+
+    @Override
+    @Transactional
+    public ServiceRequest updateServiceRequestStatus(String id, String status) {
+        ServiceRequest req = getServiceRequestById(id);
+        req.setStatus(status.toUpperCase());
+        req.setUpdatedAt(LocalDateTime.now());
+        return requestRepository.save(req);
+    }
+
+    @Override
+    @Transactional
+    public void deleteServiceRequest(String id, String organizerId) {
+        ServiceRequest req = getServiceRequestById(id);
+        if (!req.getOrganizerId().equals(organizerId)) {
+            throw new IllegalArgumentException("Chỉ người tạo mới có quyền xóa bài đăng này");
+        }
+        requestRepository.delete(req);
+    }
+
+    @Override
+    @Transactional
+    public ServiceProposal submitProposal(SubmitProposalRequest request, String vendorId, String vendorName, String vendorEmail, String vendorPhone, String vendorAvatar) {
+        ServiceRequest serviceRequest = getServiceRequestById(request.getRequestId());
+        if (!"OPEN".equalsIgnoreCase(serviceRequest.getStatus())) {
+            throw new IllegalStateException("Bài đăng này hiện không còn nhận báo giá");
+        }
+
+        String proposalId = "PROP-" + System.currentTimeMillis();
+        long deposit = request.getDepositAmount() != null
+                ? request.getDepositAmount()
+                : Math.round(request.getProposedPrice() * 0.3);
+
+        ServiceProposal proposal = ServiceProposal.builder()
+                .id(proposalId)
+                .requestId(request.getRequestId())
+                .vendorId(vendorId)
+                .vendorName(vendorName)
+                .vendorPhone(vendorPhone != null ? vendorPhone : request.getVendorPhone())
+                .vendorEmail(vendorEmail != null ? vendorEmail : request.getVendorEmail())
+                .vendorAvatar(vendorAvatar != null ? vendorAvatar : request.getVendorAvatar())
+                .vendorRating(5.0)
+                .proposedPrice(request.getProposedPrice())
+                .depositAmount(deposit)
+                .scopeOfWork(request.getScopeOfWork())
+                .serviceId(request.getServiceId())
+                .notes(request.getNotes())
+                .status("PENDING")
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        ServiceProposal saved = proposalRepository.save(proposal);
+
+        // Update proposalsCount on ServiceRequest
+        int count = proposalRepository.countByRequestId(serviceRequest.getId());
+        serviceRequest.setProposalsCount(count);
+        serviceRequest.setUpdatedAt(LocalDateTime.now());
+        requestRepository.save(serviceRequest);
+
+        log.info("Submitted proposal: id={}, requestId={}, vendorId={}, price={}", proposalId, request.getRequestId(), vendorId, request.getProposedPrice());
+        return saved;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ServiceProposal> getServiceProposals(String requestId, String vendorId) {
+        if (requestId != null && !requestId.isBlank()) {
+            return proposalRepository.findByRequestIdOrderByCreatedAtDesc(requestId);
+        }
+        if (vendorId != null && !vendorId.isBlank()) {
+            return proposalRepository.findByVendorIdOrderByCreatedAtDesc(vendorId);
+        }
+        return proposalRepository.findAll();
+    }
+
+    @Override
+    @Transactional
+    public ServiceProposal acceptProposal(String proposalId, String organizerId) {
+        ServiceProposal proposal = proposalRepository.findById(proposalId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đề xuất báo giá với mã: " + proposalId));
+
+        ServiceRequest serviceRequest = getServiceRequestById(proposal.getRequestId());
+        if (!serviceRequest.getOrganizerId().equals(organizerId)) {
+            throw new IllegalArgumentException("Chỉ người tạo bài đăng mới có quyền chấp nhận báo giá này");
+        }
+
+        // 1. Mark accepted proposal
+        proposal.setStatus("ACCEPTED");
+        ServiceProposal accepted = proposalRepository.save(proposal);
+
+        // 2. Mark other proposals as REJECTED
+        List<ServiceProposal> allProposals = proposalRepository.findByRequestIdOrderByCreatedAtDesc(serviceRequest.getId());
+        for (ServiceProposal p : allProposals) {
+            if (!p.getId().equals(proposal.getId()) && "PENDING".equalsIgnoreCase(p.getStatus())) {
+                p.setStatus("REJECTED");
+                proposalRepository.save(p);
+            }
+        }
+
+        // 3. Mark request as FULFILLED
+        serviceRequest.setStatus("FULFILLED");
+        serviceRequest.setUpdatedAt(LocalDateTime.now());
+        requestRepository.save(serviceRequest);
+
+        // 4. Automatically create ServiceBooking
+        String bookingId = "SB-" + System.currentTimeMillis();
+        String effectiveServiceId = proposal.getServiceId() != null && !proposal.getServiceId().isBlank()
+                ? proposal.getServiceId()
+                : "CUSTOM-" + serviceRequest.getId();
+
+        ServiceBooking booking = ServiceBooking.builder()
+                .id(bookingId)
+                .serviceId(effectiveServiceId)
+                .serviceName(serviceRequest.getTitle())
+                .vendorId(proposal.getVendorId())
+                .vendorName(proposal.getVendorName())
+                .vendorPhone(proposal.getVendorPhone())
+                .vendorEmail(proposal.getVendorEmail())
+                .organizerId(serviceRequest.getOrganizerId())
+                .organizerName(serviceRequest.getOrganizerName())
+                .organizerPhone(serviceRequest.getOrganizerPhone())
+                .organizerEmail(serviceRequest.getOrganizerEmail())
+                .eventId(serviceRequest.getEventId())
+                .eventName(serviceRequest.getEventName())
+                .eventDate(serviceRequest.getEventDate())
+                .eventLocation(serviceRequest.getEventLocation())
+                .quotedPrice(proposal.getProposedPrice())
+                .depositAmount(proposal.getDepositAmount())
+                .status("REQUESTED")
+                .notes("Đã chốt từ đề xuất đấu thầu #" + proposal.getId() + ": " + proposal.getScopeOfWork())
+                .createdAt(LocalDateTime.now())
+                .build();
+
+        bookingRepository.save(booking);
+        log.info("Accepted proposal {} and created booking {}", proposalId, bookingId);
+
+        return accepted;
     }
 
     private String resolveCategoryName(String categoryId) {

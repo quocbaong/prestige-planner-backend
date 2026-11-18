@@ -1,13 +1,8 @@
 package com.prestigeplanner.marketplace.service;
 
-import com.prestigeplanner.marketplace.dto.request.CreateBookingRequest;
-import com.prestigeplanner.marketplace.dto.request.CreateReviewRequest;
-import com.prestigeplanner.marketplace.dto.request.CreateServiceRequest;
-import com.prestigeplanner.marketplace.dto.request.UpdateServiceRequest;
+import com.prestigeplanner.marketplace.dto.request.*;
 import com.prestigeplanner.marketplace.dto.response.MarketplaceStatsResponse;
-import com.prestigeplanner.marketplace.entity.ServiceBooking;
-import com.prestigeplanner.marketplace.entity.ServicePackage;
-import com.prestigeplanner.marketplace.entity.ServiceReview;
+import com.prestigeplanner.marketplace.entity.*;
 
 import java.util.List;
 
@@ -47,4 +42,23 @@ public interface MarketplaceService {
 
     List<ServiceReview> getReviews(String serviceId, String vendorId);
 
+    // ==========================================
+    // REVERSE MARKETPLACE (RFP SERVICE REQUESTS & PROPOSALS)
+    // ==========================================
+
+    ServiceRequest createServiceRequest(CreateServicePostRequest request, String organizerId, String organizerName, String organizerEmail, String organizerPhone);
+
+    List<ServiceRequest> getServiceRequests(String organizerId, String categoryId, String status, String search);
+
+    ServiceRequest getServiceRequestById(String id);
+
+    ServiceRequest updateServiceRequestStatus(String id, String status);
+
+    void deleteServiceRequest(String id, String organizerId);
+
+    ServiceProposal submitProposal(SubmitProposalRequest request, String vendorId, String vendorName, String vendorEmail, String vendorPhone, String vendorAvatar);
+
+    List<ServiceProposal> getServiceProposals(String requestId, String vendorId);
+
+    ServiceProposal acceptProposal(String proposalId, String organizerId);
 }
