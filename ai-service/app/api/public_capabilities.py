@@ -12,18 +12,23 @@ router = APIRouter(prefix="/api/v1/ai")
 @router.get("/capabilities")
 def capabilities(request: Request, principal: Annotated[Principal, Depends(require_user)]):
     settings = request.app.state.settings
-    enabled = False
-    if settings.ai_enabled and settings.ai_chat_enabled and provider_configured(settings):
+    reason = None
+    if not settings.ai_enabled or not settings.ai_chat_enabled:
+        reason = "FEATURE_DISABLED"
+    elif not provider_configured(settings):
+        reason = "AI_PROVIDER_UNAVAILABLE"
+    elif not (settings.chat_internal_url.strip() and settings.auth_internal_url.strip()
+              and settings.service_client_secret_ai_service.reveal().strip()):
+        reason = "AI_PROVIDER_UNAVAILABLE"
+    else:
         ready, worker = dependency_status(settings)
-        # P1 has no context source, so chat remains disabled even with a live worker.
-        context_source_ready = False
-        enabled = ready and worker and context_source_ready
+        if not ready or not worker:
+            reason = "AI_PROVIDER_UNAVAILABLE"
     features = {name: {"enabled": False, "reasonCode": "FEATURE_DISABLED"} for name in (
         "aiChat", "rag", "personalTools", "copilot", "knowledge", "recommendations",
         "sentiment", "forecasting", "pricing", "handover", "aiAssistedReply",
     )}
-    if enabled:
-        features["aiChat"] = {"enabled": True, "reasonCode": None}
+    features["aiChat"] = {"enabled": reason is None, "reasonCode": reason}
     return {"schemaVersion": 1, "features": features, "limits": {
         "messageMaxChars": 4000, "briefMaxChars": 8000,
         "maxActiveRunsPerUser": settings.ai_quota_concurrent_per_user,

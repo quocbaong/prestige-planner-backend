@@ -14,8 +14,10 @@ import sys
 from app.config import Settings
 from app.jobs.worker import serve
 from app.observability.logging import configure_logging
+from app.orchestration.chat_context import ChatContextSource
 from app.orchestration.crypto import EncryptionKeyError, ResultCipher
-from app.orchestration.executor import Executor, NoContextSource
+from app.orchestration.delivery import Delivery
+from app.orchestration.executor import Executor
 from app.orchestration.outbox import terminal_writer
 from app.persistence.db import create_pool
 from app.prompts.registry import (
@@ -24,6 +26,7 @@ from app.prompts.registry import (
     PromptRegistry,
     active_from_environment,
 )
+from app.security.service_token_client import ServiceTokenClient
 from app.usage.pricing import BudgetUnavailable, Pricing
 
 log = logging.getLogger(__name__)
@@ -35,14 +38,32 @@ def load_cipher(settings: Settings) -> ResultCipher:
     return ResultCipher.from_secret(settings.ai_result_encryption_key.reveal())
 
 
+async def run_worker(executor, writer, delivery):
+    task = asyncio.create_task(delivery.run())
+    try:
+        await serve(executor, writer)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 def main() -> int:
     settings = Settings.from_environment()
     configure_logging(settings.log_level, settings.ai_log_redaction_enabled)
+    # HTTP client diagnostics can include internal URLs and authentication headers.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     try:
         cipher = load_cipher(settings)
     except EncryptionKeyError as exc:  # the message names the variable, never its value
         log.error("ai-worker refused to start: %s", exc)
         return EXIT_CONFIG
+    for name, value in (("CHAT_INTERNAL_URL", settings.chat_internal_url),
+                        ("SERVICE_CLIENT_SECRET_AI_SERVICE",
+                         settings.service_client_secret_ai_service.reveal())):
+        if not value.strip():
+            log.error("ai-worker refused to start: %s is missing", name)
+            return EXIT_CONFIG
     try:
         pricing = Pricing.load()
     except BudgetUnavailable:
@@ -54,8 +75,12 @@ def main() -> int:
     try:
         registry = PromptRegistry(PostgresPromptRepository(pool), PROMPTS_DIR,
                                   active_from_environment())
-        executor = Executor(pool, settings, registry, pricing, cipher, NoContextSource())
-        asyncio.run(serve(executor, terminal_writer(cipher, settings.ai_result_retention_days)))
+        tokens = ServiceTokenClient(settings)
+        context = ChatContextSource(settings.chat_internal_url, tokens)
+        executor = Executor(pool, settings, registry, pricing, cipher, context)
+        delivery = Delivery(pool, cipher, tokens, settings.chat_internal_url)
+        asyncio.run(run_worker(executor, terminal_writer(cipher, settings.ai_result_retention_days),
+                               delivery))
     finally:
         pool.close()
     return 0

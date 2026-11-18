@@ -12,6 +12,7 @@ at every checkpoint and again under the row lock at persist time. Logs carry ids
 """
 
 import asyncio
+import inspect
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -57,15 +58,16 @@ class Run:
     provider: str | None
     model: str | None
     pricing_version: str | None
+    source_message_id: UUID | None = None
 
 
 class ContextSource(Protocol):
-    def messages(self, run: Run) -> list[dict[str, Any]]:
+    def messages(self, run: Run) -> Any:
         """User-side messages for the run. Their content is untrusted data, never instructions."""
 
 
 class NoContextSource:
-    """P1 has no Chat context client (that is P2): a production run cannot be answered yet."""
+    """Fail closed when no Chat context source is configured."""
 
     def messages(self, run: Run) -> list[dict[str, Any]]:
         raise PermanentProviderError("AI_PROVIDER_UNAVAILABLE")
@@ -130,6 +132,8 @@ class Executor:
         run = await asyncio.to_thread(self._load, job.run_id)
         await ctx.checkpoint()
         user_messages = self.context.messages(run)
+        if inspect.isawaitable(user_messages):
+            user_messages = await user_messages
         await asyncio.to_thread(self._admit, run)
         run = await asyncio.to_thread(self._pin, run)
         messages = [{"role": "system", "content": self.registry.lookup(run.prompt_version_id)},
@@ -162,7 +166,8 @@ class Executor:
         with transaction(self.pool) as conn:
             row = conn.execute(
                 "SELECT id, requester_ref, organization_ref, feature, deadline_at, "
-                "prompt_version_id, provider, model, pricing_version FROM ai_runs WHERE id = %s",
+                "prompt_version_id, provider, model, pricing_version, source_message_id "
+                "FROM ai_runs WHERE id = %s",
                 (run_id,),
             ).fetchone()
         if row is None:
@@ -189,7 +194,8 @@ class Executor:
         provider = choose_provider(self.settings)
         model = model_for(self.settings, provider)
         price = self._price(provider, model)
-        prompt_version_id, _ = self.registry.pin_for_run(SYSTEM_PROMPT)
+        prompt_name = SYSTEM_PROMPT if run.feature == "LOCAL_SMOKE" else "chat"
+        prompt_version_id, _ = self.registry.pin_for_run(prompt_name)
         with transaction(self.pool) as conn:
             conn.execute(
                 "UPDATE ai_runs SET prompt_version_id = %s, provider = %s, model = %s, "

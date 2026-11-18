@@ -100,6 +100,41 @@ def test_worker_main_refuses_bad_key_before_any_database_work(monkeypatch, caplo
         assert value.strip() not in caplog.text
 
 
+@pytest.mark.parametrize("missing", ["CHAT_INTERNAL_URL", "SERVICE_CLIENT_SECRET_AI_SERVICE"])
+def test_worker_requires_chat_context_configuration_before_pool(monkeypatch, caplog, missing):
+    monkeypatch.setenv("AI_RESULT_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
+    monkeypatch.setenv("CHAT_INTERNAL_URL", "http://chat")
+    monkeypatch.setenv("SERVICE_CLIENT_SECRET_AI_SERVICE", "secret-value")
+    monkeypatch.setenv(missing, "")
+    monkeypatch.setattr(worker_main, "configure_logging", lambda *_: None)
+    monkeypatch.setattr(worker_main, "create_pool", lambda *_: pytest.fail("opened the database"))
+    with caplog.at_level(logging.ERROR):
+        assert worker_main.main() == worker_main.EXIT_CONFIG
+    assert missing in caplog.text
+    assert "secret-value" not in caplog.text
+
+
+def test_worker_builds_chat_context_source(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("AI_RESULT_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
+    monkeypatch.setenv("CHAT_INTERNAL_URL", "http://chat")
+    monkeypatch.setenv("SERVICE_CLIENT_SECRET_AI_SERVICE", "secret-value")
+    monkeypatch.setattr(worker_main, "configure_logging", lambda *_: None)
+    monkeypatch.setattr(worker_main, "create_pool", lambda *_: SimpleNamespace(
+        open=lambda **_: None, close=lambda: None
+    ))
+    monkeypatch.setattr(worker_main, "PromptRegistry", lambda *_: None)
+    monkeypatch.setattr(worker_main, "Executor", lambda *args: args[5])
+    monkeypatch.setattr(worker_main, "Delivery", lambda *_: None)
+
+    async def run(executor, *_args):
+        assert isinstance(executor, worker_main.ChatContextSource)
+
+    monkeypatch.setattr(worker_main, "run_worker", run)
+    assert worker_main.main() == 0
+
+
 def test_smoke_refuses_outside_local(monkeypatch, capsys):
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setattr(smoke, "create_pool", lambda *_: pytest.fail("opened the database"))
@@ -415,3 +450,58 @@ def test_regular_worker_cannot_steal_a_smoke_run_on_retry(pool, prompts):
         thread.join()
     assert stolen == []
     assert setup.run_row(run_id)[0] == "SUCCEEDED" and provider.calls == 2
+
+
+def test_executor_awaits_context_and_passes_only_messages():
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from app.orchestration.executor import Run
+
+    item = Run(uuid4(), "requester", None, "AI_CHAT", datetime.now(UTC) + timedelta(seconds=30),
+               uuid4(), "deepseek", "configured-model", "price", uuid4())
+    seen = []
+
+    class Context:
+        async def messages(self, run):
+            assert run is item
+            return [{"role": "user", "content": "question"}]
+
+    class Registry:
+        def lookup(self, version):
+            return "system prompt"
+
+    class Ctx:
+        job = SimpleNamespace(run_id=item.id)
+
+        async def checkpoint(self):
+            pass
+
+        async def complete(self, writer):
+            seen.append("completed")
+
+    executor = Executor(None, Settings(), Registry(), None, None, Context(),
+                        provider_for=lambda _: object())
+    executor._load = lambda _: item
+    executor._admit = lambda _: None
+    executor._pin = lambda run: run
+
+    async def call(job, run, provider, messages, call_no):
+        seen.append(messages)
+        return ok()
+
+    executor._call = call
+    asyncio.run(executor(Ctx()))
+    assert seen == [[{"role": "system", "content": "system prompt"},
+                     {"role": "user", "content": "question"}], "completed"]
+
+
+def test_chat_prompt_preserves_vietnamese_text():
+    from pathlib import Path
+
+    from app.prompts.registry import load_prompts
+
+    prompt_dir = Path(__file__).resolve().parents[2] / "app" / "prompts"
+    text = load_prompts(prompt_dir)[("chat", "v1")].text
+    assert "?" not in text
+    assert "ạ" in text and "ư" in text

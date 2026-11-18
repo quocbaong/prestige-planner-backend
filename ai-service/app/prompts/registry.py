@@ -113,6 +113,9 @@ class PostgresPromptRepository:
 class PromptRegistry:
     def __init__(self, repository, directory: Path, active: dict[str, str]):
         prompts = load_prompts(directory)
+        if directory == PROMPTS_DIR:
+            prompts.update(load_prompts(Path(__file__).parent))
+            active = {"chat": "v1", **active}
         for name, version in active.items():
             if (name, version) not in prompts:
                 raise ValueError(f"Active prompt version missing: {name}:{version}")

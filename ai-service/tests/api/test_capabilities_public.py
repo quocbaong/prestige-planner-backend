@@ -1,6 +1,10 @@
-from app.config import Settings
+from dataclasses import replace
+
+import pytest
+from app.config import Secret, Settings
 from app.main import create_app
 from app.security.jwks import get_jwks
+from app.security.user_auth import Principal, require_user
 from fastapi.testclient import TestClient
 
 
@@ -36,4 +40,28 @@ def test_chat_disabled_without_context_even_when_worker_live(monkeypatch):
         monkeypatch.setattr("app.api.public_capabilities.dependency_status",
                             lambda settings, worker=worker: (True, worker))
         feature = TestClient(app).get("/api/v1/ai/capabilities").json()["features"]["aiChat"]
-        assert feature == {"enabled": False, "reasonCode": "FEATURE_DISABLED"}
+        assert feature == {"enabled": False, "reasonCode": "AI_PROVIDER_UNAVAILABLE"}
+
+
+@pytest.mark.parametrize("changes,dependencies,enabled,reason", [
+    ({}, (True, True), True, None),
+    ({"ai_enabled": False}, (True, True), False, "FEATURE_DISABLED"),
+    ({"ai_chat_enabled": False}, (True, True), False, "FEATURE_DISABLED"),
+    ({"gemini_api_key": Secret()}, (True, True), False, "AI_PROVIDER_UNAVAILABLE"),
+    ({"chat_internal_url": ""}, (True, True), False, "AI_PROVIDER_UNAVAILABLE"),
+    ({"auth_internal_url": ""}, (True, True), False, "AI_PROVIDER_UNAVAILABLE"),
+    ({"service_client_secret_ai_service": Secret()}, (True, True), False,
+     "AI_PROVIDER_UNAVAILABLE"),
+    ({}, (False, False), False, "AI_PROVIDER_UNAVAILABLE"),
+    ({}, (True, False), False, "AI_PROVIDER_UNAVAILABLE"),
+])
+def test_chat_dependencies(monkeypatch, changes, dependencies, enabled, reason):
+    settings = Settings(ai_enabled=True, ai_chat_enabled=True, gemini_api_key=Secret("test"),
+                        chat_internal_url="http://chat", auth_internal_url="http://auth",
+                        service_client_secret_ai_service=Secret("test"))
+    app = create_app(replace(settings, **changes))
+    app.dependency_overrides[require_user] = lambda: Principal("alice", "ATTENDEE")
+    monkeypatch.setattr("app.api.public_capabilities.dependency_status", lambda _: dependencies)
+    feature = TestClient(app).get("/api/v1/ai/capabilities").json()["features"]["aiChat"]
+    assert feature == {"enabled": enabled, "reasonCode": reason}
+
