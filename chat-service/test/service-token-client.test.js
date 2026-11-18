@@ -53,3 +53,27 @@ test('empty secret fails before any network call', async () => {
     assert.equal(calls, 0);
   } finally { global.fetch = originalFetch; }
 });
+
+test('tokens are cached separately by audience and scope', async () => {
+  const config = require('../src/config/environment');
+  config.serviceClientSecretChatService = 'test-secret';
+  const path = require.resolve('../src/integration/serviceTokenClient');
+  delete require.cache[path];
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async (url, options) => {
+    requests.push(JSON.parse(options.body));
+    return { ok: true, json: async () => ({ access_token: `token-${requests.length}`, token_type: 'Bearer', expires_in: 60 }) };
+  };
+  try {
+    const { getServiceToken } = require(path);
+    assert.equal(await getServiceToken(), 'token-1');
+    assert.equal(await getServiceToken('auth-service', 'auth:account-check'), 'token-2');
+    assert.equal(await getServiceToken('auth-service', 'auth:account-check'), 'token-2');
+    assert.equal(await getServiceToken('auth-service'), 'token-3');
+    assert.equal(await getServiceToken(), 'token-1');
+    assert.equal(requests[1].scope, 'auth:account-check');
+    assert.equal(requests[1].audience, 'auth-service');
+    assert.equal(requests.length, 3);
+  } finally { global.fetch = originalFetch; }
+});

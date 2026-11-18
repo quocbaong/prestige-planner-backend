@@ -49,6 +49,8 @@ public class SecurityConfig {
                                                 // memory, which no other site can read or set.
                                                 "/api/v1/auth/logout")
                                         .permitAll()
+                                .requestMatchers("/api/v1/internal/account-access-checks")
+                                        .authenticated()
                                 .requestMatchers("/api/v1/admin/settings/security")
                                         .hasRole("ADMIN")
                                 .anyRequest()
