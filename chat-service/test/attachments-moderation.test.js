@@ -118,6 +118,7 @@ test('REST endpoints: attachments presign/complete, user blocks, message reports
         rowCount: 1,
         rows: [{
           id: convId,
+          type: 'HUMAN_CHAT', // NOT NULL DEFAULT 'HUMAN_CHAT' in the real table
           context_type: 'SERVICE',
           context_id: 'srv-1',
           stage: 'INQUIRY',
