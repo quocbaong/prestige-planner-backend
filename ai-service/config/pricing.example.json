@@ -1,0 +1,127 @@
+{
+  "version": "2026-11-16",
+  "currency": "USD",
+  "rates": [
+    {
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "validFrom": "2026-11-16",
+      "validTo": null,
+      "input": "0.30",
+      "cachedInput": "0.006",
+      "output": "1.20",
+      "reasoning": "1.20",
+      "embedding": "0",
+      "period": "peak",
+      "peakWindows": [
+        {
+          "start": "01:00",
+          "end": "04:00"
+        },
+        {
+          "start": "06:00",
+          "end": "10:00"
+        }
+      ]
+    },
+    {
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "validFrom": "2026-11-16",
+      "validTo": null,
+      "input": "0.15",
+      "cachedInput": "0.003",
+      "output": "0.60",
+      "reasoning": "0.60",
+      "embedding": "0",
+      "period": "off-peak",
+      "peakWindows": [
+        {
+          "start": "01:00",
+          "end": "04:00"
+        },
+        {
+          "start": "06:00",
+          "end": "10:00"
+        }
+      ]
+    },
+    {
+      "provider": "deepseek",
+      "model": "deepseek-v4-pro",
+      "validFrom": "2026-11-16",
+      "validTo": null,
+      "input": "1.32",
+      "cachedInput": "0.044",
+      "output": "3.96",
+      "reasoning": "3.96",
+      "embedding": "0",
+      "period": "peak",
+      "peakWindows": [
+        {
+          "start": "01:00",
+          "end": "04:00"
+        },
+        {
+          "start": "06:00",
+          "end": "10:00"
+        }
+      ]
+    },
+    {
+      "provider": "deepseek",
+      "model": "deepseek-v4-pro",
+      "validFrom": "2026-11-16",
+      "validTo": null,
+      "input": "0.66",
+      "cachedInput": "0.022",
+      "output": "1.98",
+      "reasoning": "1.98",
+      "embedding": "0",
+      "period": "off-peak",
+      "peakWindows": [
+        {
+          "start": "01:00",
+          "end": "04:00"
+        },
+        {
+          "start": "06:00",
+          "end": "10:00"
+        }
+      ]
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.8-flash",
+      "validFrom": "2026-11-16",
+      "validTo": "2026-12-31",
+      "input": "0.75",
+      "cachedInput": "0.75",
+      "output": "3.75",
+      "reasoning": "3.75",
+      "embedding": "0"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.8-flash",
+      "validFrom": "2027-01-01",
+      "validTo": null,
+      "input": "1.50",
+      "cachedInput": "1.50",
+      "output": "7.50",
+      "reasoning": "7.50",
+      "embedding": "0"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-embedding-001",
+      "validFrom": "2026-11-16",
+      "validTo": null,
+      "input": "0",
+      "cachedInput": "0",
+      "output": "0",
+      "reasoning": "0",
+      "embedding": "0.15"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "features": {
+    "aiChat": {
+      "enabled": true,
+      "reasonCode": null
+    },
+    "rag": {
+      "enabled": true,
+      "reasonCode": null
+    },
+    "personalTools": {
+      "enabled": false,
+      "reasonCode": "FEATURE_DISABLED"
+    },
+    "copilot": {
+      "enabled": false,
+      "reasonCode": "FEATURE_DISABLED"
+    },
+    "knowledge": {
+      "enabled": false,
+      "reasonCode": "FEATURE_DISABLED"
+    },
+    "recommendations": {
+      "enabled": false,
+      "reasonCode": "FEATURE_DISABLED"
+    },
+    "sentiment": {
+      "enabled": false,
+      "reasonCode": "FEATURE_DISABLED"
+    },
+    "forecasting": {
+      "enabled": false,
+      "reasonCode": "FEATURE_DISABLED"
+    },
+    "pricing": {
+      "enabled": false,
+      "reasonCode": "FEATURE_DISABLED"
+    },
+    "handover": {
+      "enabled": false,
+      "reasonCode": "FEATURE_DISABLED"
+    },
+    "aiAssistedReply": {
+      "enabled": false,
+      "reasonCode": "FEATURE_DISABLED"
+    }
+  },
+  "limits": {
+    "messageMaxChars": 4000,
+    "briefMaxChars": 4000,
+    "maxActiveRunsPerUser": 1,
+    "pollingInitialMs": 1000,
+    "pollingMaxMs": 10000
+  }
+}

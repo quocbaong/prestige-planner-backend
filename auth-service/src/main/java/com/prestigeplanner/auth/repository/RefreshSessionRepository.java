@@ -36,6 +36,9 @@ public interface RefreshSessionRepository extends JpaRepository<RefreshSession, 
     Optional<RefreshSession> validSession(
             @Param("hash") String hash, @Param("legacyRaw") String legacyRaw);
 
+    @Query("select (count(s) > 0) from RefreshSession s where s.userId = :userId and s.revoked = false and s.expiresAt > CURRENT_TIMESTAMP")
+    boolean hasActiveSession(@Param("userId") UUID userId);
+
     @Modifying
     @Query(
             "update RefreshSession s set s.revoked = true, s.revokedAt = CURRENT_TIMESTAMP where"

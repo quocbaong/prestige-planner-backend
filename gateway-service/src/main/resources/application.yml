@@ -5,6 +5,12 @@ spring:
     gateway:
       metrics:
         enabled: true
+      httpclient:
+        pool:
+          # Drop pooled upstream connections before any upstream closes them as idle. Node (chat-service) and
+          # uvicorn (ai-service) close idle keep-alive connections after 5s; reusing one the upstream is closing
+          # fails the request with PrematureCloseException -> 500 (seen on a chat POST). Keep this below 5s.
+          max-idle-time: ${GATEWAY_UPSTREAM_MAX_IDLE_TIME:4s}
 server:
   port: 8080
 management:

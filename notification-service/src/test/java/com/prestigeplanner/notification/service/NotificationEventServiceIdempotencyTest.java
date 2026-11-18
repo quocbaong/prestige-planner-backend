@@ -112,11 +112,12 @@ class NotificationEventServiceIdempotencyTest {
     void duplicateWithdrawalEventFromPaymentQueuesOneResultEmail() {
         UUID eventId = UUID.randomUUID();
         UUID withdrawalId = UUID.randomUUID();
+        UUID organizerId = UUID.randomUUID();
         when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1, 0);
         var request = InternalEventRequest.builder().eventId(eventId).eventType("withdrawal.processed")
                 .payload(Map.of(
                         "requestId", withdrawalId.toString(),
-                        "organizerId", UUID.randomUUID().toString(),
+                        "organizerId", organizerId.toString(),
                         "organizerEmail", "organizer@example.test",
                         "amount", 125000,
                         "bankName", "Bank",
@@ -133,7 +134,8 @@ class NotificationEventServiceIdempotencyTest {
                 email.getIdempotencyKey().equals("withdrawal-processed:" + withdrawalId)
                         && email.getTo().equals("organizer@example.test")
                         && email.getTemplate().equals("withdrawal-result")));
-        verifyNoInteractions(notifications);
+        verify(notifications).save(argThat(notification -> notification.getUserId().equals(organizerId)));
+        verifyNoMoreInteractions(notifications, emails);
     }
 
     @Test

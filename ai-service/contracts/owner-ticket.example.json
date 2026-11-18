@@ -1,0 +1,8 @@
+{
+  "id": "ticket-fake-1",
+  "eventId": "event-fake-1",
+  "registrationId": "registration-fake-1",
+  "ticketTypeName": "General",
+  "status": "ACTIVE",
+  "checkedInAt": null
+}

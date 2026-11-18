@@ -2,12 +2,48 @@
 
 import json
 import logging
+import re
 import sys
 from contextvars import ContextVar
 from datetime import UTC, datetime
 
 correlation_id_context: ContextVar[str] = ContextVar("correlation_id", default="")
 UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
+
+_SENSITIVE = re.compile(
+    r"(?i)^(authorization|x[-_]ai[-_]execution[-_]grant|.*api[-_]?key|prompt|output|body)$"
+)
+_INLINE = re.compile(
+    r"""(?i)(["']?(?:authorization|x[-_]ai[-_]execution[-_]grant|"""
+    r"""[\w-]*api[-_]?key|prompt|output|body)["']?\s*[:=]\s*)"""
+    r"""(bearer\s+[^\s,}]+|"[^"]*"|'[^']*'|[^\s,}]+)"""
+)
+
+
+def _redact(value):
+    if isinstance(value, dict):
+        return {key: "[REDACTED]" if _SENSITIVE.match(str(key)) else _redact(val)
+                for key, val in value.items()}
+    if isinstance(value, tuple):
+        return tuple(_redact(item) for item in value)
+    if isinstance(value, list):
+        return [_redact(item) for item in value]
+    if isinstance(value, str):
+        return _INLINE.sub(r"\1[REDACTED]", value)
+    return value
+
+
+class RedactionFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not isinstance(record.msg, str):
+            record.msg = _redact(record.msg)
+        record.args = _redact(record.args)
+        record.msg = _redact(record.getMessage())
+        record.args = ()
+        for key, value in list(record.__dict__.items()):
+            if key not in {"msg", "args"}:
+                record.__dict__[key] = "[REDACTED]" if _SENSITIVE.match(key) else _redact(value)
+        return True
 
 
 class JsonFormatter(logging.Formatter):
@@ -25,16 +61,16 @@ class JsonFormatter(logging.Formatter):
         event = getattr(record, "event", None)
         if event:
             entry["event"] = event
-        if record.exc_info:
-            entry["exception"] = self.formatException(record.exc_info)
         return json.dumps(entry, ensure_ascii=False)
 
 
-def configure_logging(level: str) -> None:
+def configure_logging(level: str, redaction_enabled: bool = True) -> None:
     """Configure application and Uvicorn logs as JSON on stdout."""
     root = logging.getLogger()
     root.setLevel(level)
     handler = logging.StreamHandler(sys.stdout)
+    if redaction_enabled:
+        handler.addFilter(RedactionFilter())
     handler.setFormatter(JsonFormatter())
     root.handlers.clear()
     root.addHandler(handler)

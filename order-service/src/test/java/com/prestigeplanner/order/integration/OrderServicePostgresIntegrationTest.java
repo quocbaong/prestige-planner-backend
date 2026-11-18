@@ -78,7 +78,7 @@ class OrderServicePostgresIntegrationTest {
                         order by table_name
                         """,
                         String.class);
-        assertThat(history).isEqualTo(9);
+        assertThat(history).isEqualTo(10);
         assertThat(tables)
                 .containsExactly(
                         "inbox_event",

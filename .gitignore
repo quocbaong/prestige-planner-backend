@@ -47,3 +47,7 @@ Thumbs.db
 backups/
 .codegraph
 .agents
+
+### Service docs (kept locally, not committed) ###
+/*/docs/
+/docs/

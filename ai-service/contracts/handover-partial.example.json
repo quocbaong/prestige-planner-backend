@@ -1,0 +1,10 @@
+{
+  "operationId": "3f1a6c2e-8b4d-4e2a-9c71-5d0e8a2b6f13",
+  "sourceConversationId": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "targetConversationId": "b9e4d2a1-6c3f-4a8e-8d27-1f5c9e0a3b46",
+  "targetMessageId": null,
+  "messageSent": false,
+  "status": "CONVERSATION_CREATED",
+  "version": 2,
+  "errorCode": null
+}

@@ -29,6 +29,12 @@ module.exports = {
   },
   jwksUri: process.env.AUTH_JWKS_URI || 'http://localhost:8081/.well-known/jwks.json',
   issuer: process.env.AUTH_ISSUER || 'http://localhost:8081',
+  authInternalUrl: process.env.AUTH_INTERNAL_URL || '',
+  authAccessAudience: process.env.AUTH_ACCESS_AUDIENCE || 'auth-service',
+  authAccessScope: process.env.AUTH_ACCESS_SCOPE || 'auth:account-check',
+  aiChatEnabled: String(process.env.AI_CHAT_ENABLED || 'false').toLowerCase() === 'true',
+  aiInternalUrl: process.env.AI_INTERNAL_URL || '',
+  serviceClientSecretChatService: process.env.SERVICE_CLIENT_SECRET_CHAT_SERVICE || '',
   storage: {
     endpoint: process.env.STORAGE_S3_ENDPOINT || 'http://localhost:9000',
     publicEndpoint:

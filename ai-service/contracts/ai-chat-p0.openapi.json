@@ -121,6 +121,7 @@
     "/conversations/{id}/messages": {
       "post": {
         "operationId": "sendAiMessage",
+        "description": "Replay is checked before archived state, active turn and quota. A sender's clientMessageId reused with a different body or conversation conflicts.",
         "parameters": [
           {
             "$ref": "#/components/parameters/ConversationId"
@@ -208,7 +209,10 @@
             }
           },
           "429": {
-            "description": "Error; see AI_SERVICE_API_CONTRACT.md section 9.",
+            "description": "Quota exceeded before persistence.",
+            "headers": {
+              "Retry-After": { "description": "Seconds until retry", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -563,7 +567,10 @@
             }
           },
           "429": {
-            "description": "Error; see AI_SERVICE_API_CONTRACT.md section 9.",
+            "description": "Quota exceeded before retry is created.",
+            "headers": {
+              "Retry-After": { "description": "Seconds until retry", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1029,14 +1036,14 @@
             "pattern": "Z$"
           },
           "errorCode": {
-            "type": "string",
+            "type": ["string", "null"],
             "minLength": 1
           },
           "retryable": {
-            "type": "boolean"
+            "type": ["boolean", "null"]
           },
           "messageId": {
-            "type": "string",
+            "type": ["string", "null"],
             "format": "uuid"
           },
           "deadlineAt": {
@@ -1072,7 +1079,8 @@
               "required": [
                 "errorCode",
                 "retryable"
-              ]
+              ],
+              "properties": { "errorCode": { "type": "string", "minLength": 1 }, "retryable": { "type": "boolean" } }
             }
           },
           {
@@ -1822,6 +1830,176 @@
           }
         },
         "description": "AI variant of message:redacted; notify current participant only, no answer/preview/source content; client clears visible content and caches. Human Chat event stays compatible."
+      },
+      "Handover": {
+        "description": "NEW (P4, not implemented). Handover operation projection per AI_SERVICE_API_CONTRACT.md section 3 and section 18. A partial response carries the target ID once the conversation exists; GET reads the operation and never re-sends the message.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operationId",
+          "sourceConversationId",
+          "targetConversationId",
+          "targetMessageId",
+          "messageSent",
+          "status",
+          "version",
+          "errorCode"
+        ],
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceConversationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targetConversationId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ]
+          },
+          "targetMessageId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ]
+          },
+          "messageSent": {
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "CONVERSATION_CREATED",
+              "DELIVERED",
+              "FAILED"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "errorCode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "PENDING"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "targetConversationId": {
+                  "type": "null"
+                },
+                "targetMessageId": {
+                  "type": "null"
+                },
+                "messageSent": {
+                  "const": false
+                },
+                "errorCode": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "CONVERSATION_CREATED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "targetConversationId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "targetMessageId": {
+                  "type": "null"
+                },
+                "messageSent": {
+                  "const": false
+                },
+                "errorCode": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "DELIVERED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "targetConversationId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "targetMessageId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "messageSent": {
+                  "const": true
+                },
+                "errorCode": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "FAILED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "errorCode": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        ]
       }
     }
   }

@@ -1,0 +1,19 @@
+{
+  "id": "event-fake-1",
+  "title": "Example Event",
+  "category": "Example",
+  "description": "Public description",
+  "schedule": [
+    {
+      "title": "Opening",
+      "startAt": "2026-12-01T10:00:00Z",
+      "endAt": "2026-12-01T11:00:00Z"
+    }
+  ],
+  "city": "Example City",
+  "venue": "Example Venue",
+  "startAt": "2026-12-01T10:00:00Z",
+  "endAt": "2026-12-01T11:00:00Z",
+  "timezone": "UTC",
+  "status": "PUBLISHED"
+}

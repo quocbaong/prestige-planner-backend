@@ -1,0 +1,6 @@
+{
+  "code": "AI_QUOTA_EXCEEDED",
+  "message": "Example error",
+  "correlationId": "example",
+  "details": []
+}

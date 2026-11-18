@@ -1,0 +1,45 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "iss": {
+      "type": "string",
+      "minLength": 1
+    },
+    "typ": {
+      "const": "service"
+    },
+    "aud": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sub": {
+      "type": "string",
+      "minLength": 1
+    },
+    "iat": {
+      "type": "integer"
+    },
+    "exp": {
+      "type": "integer"
+    },
+    "jti": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "typ",
+    "aud",
+    "sub",
+    "iat",
+    "exp",
+    "jti"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Client credentials service identity with one target audience and short TTL; not delegated authorization."
+}

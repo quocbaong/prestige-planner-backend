@@ -17,7 +17,7 @@ async function fetchJson(url, token) {
 
 async function sweepDatedLifecycle() {
   const candidates = await database.query(`SELECT id,context_type,context_id,event_id,organizer_id,updated_at::text AS updated_at
-    FROM conversations WHERE context_type IN ('BOOKING','EVENT') AND stage <> 'ARCHIVED' AND NOT is_disputed
+    FROM conversations WHERE type='HUMAN_CHAT' AND context_type IN ('BOOKING','EVENT') AND stage <> 'ARCHIVED' AND NOT is_disputed
     ORDER BY updated_at,id`);
   for (const row of candidates.rows) {
     try {
@@ -46,7 +46,7 @@ async function sweepDatedLifecycle() {
       const changed = await database.query(`UPDATE conversations SET archive_after_at=$3,archive_pending_manual_review=($3::timestamptz IS NULL),
         stage=CASE WHEN $3::timestamptz <= CURRENT_TIMESTAMP THEN 'ARCHIVED' ELSE stage END,
         archived_at=CASE WHEN $3::timestamptz <= CURRENT_TIMESTAMP THEN CURRENT_TIMESTAMP ELSE archived_at END,
-        updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND updated_at=$2::timestamptz AND stage <> 'ARCHIVED' AND NOT is_disputed
+        updated_at=CURRENT_TIMESTAMP WHERE id=$1 AND type='HUMAN_CHAT' AND updated_at=$2::timestamptz AND stage <> 'ARCHIVED' AND NOT is_disputed
           AND (archive_after_at IS DISTINCT FROM $3::timestamptz
             OR archive_pending_manual_review IS DISTINCT FROM ($3::timestamptz IS NULL)
             OR ($3::timestamptz IS NOT NULL AND $3::timestamptz <= CURRENT_TIMESTAMP))
@@ -59,10 +59,10 @@ async function sweepDatedLifecycle() {
 async function sweepInquiryLifecycle() {
   const closed = await database.query(`UPDATE conversations SET previous_stage=stage,stage='CLOSED',
     closed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
-    WHERE context_type IN ('SERVICE','RFP') AND stage IN ('INQUIRY','NEGOTIATION') AND NOT is_disputed
+    WHERE type='HUMAN_CHAT' AND context_type IN ('SERVICE','RFP') AND stage IN ('INQUIRY','NEGOTIATION') AND NOT is_disputed
       AND last_message_at < CURRENT_TIMESTAMP - INTERVAL '14 days' RETURNING id`);
   const archived = await database.query(`UPDATE conversations SET stage='ARCHIVED',archived_at=CURRENT_TIMESTAMP,
-    updated_at=CURRENT_TIMESTAMP WHERE context_type IN ('SERVICE','RFP') AND stage='CLOSED' AND NOT is_disputed
+    updated_at=CURRENT_TIMESTAMP WHERE type='HUMAN_CHAT' AND context_type IN ('SERVICE','RFP') AND stage='CLOSED' AND NOT is_disputed
       AND closed_at < CURRENT_TIMESTAMP - INTERVAL '30 days' RETURNING id`);
   for (const row of [...closed.rows, ...archived.rows]) {
     await emitConversationUpdated(row.id).catch(error => log('error', 'lifecycle.emit.failed', { error: error.message }));

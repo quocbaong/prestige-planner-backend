@@ -1,0 +1,31 @@
+{
+  "message": {
+    "id": "e1c74303-e7ec-4794-8d99-6b2f78cb8011",
+    "conversation_id": "a2f6a36f-8d40-4b08-a6b5-170a8d43c004",
+    "seq": "1",
+    "sender_id": "attendee-id",
+    "sender_role": "ATTENDEE",
+    "client_message_id": "client-message-1",
+    "kind": "TEXT",
+    "body": "Hello",
+    "payload": null,
+    "moderation_status": "CLEAN",
+    "created_at": "2026-11-17T10:00:00Z"
+  },
+  "aiRun": {
+    "id": "2b7904fc-2ca3-47da-875b-c34123865bd9",
+    "turnId": "4db0d2a8-a5d0-44e4-aa1e-0e164f4290ba",
+    "attempt": 1,
+    "status": "QUEUED",
+    "deliveryStatus": "PENDING",
+    "retryOfRunId": null,
+    "errorCode": null,
+    "retryable": null,
+    "deadlineAt": "2026-11-17T10:01:30Z",
+    "messageId": null,
+    "version": 1,
+    "createdAt": "2026-11-17T10:00:00Z",
+    "updatedAt": "2026-11-17T10:00:00Z"
+  },
+  "correlationId": "request-id"
+}

@@ -102,6 +102,7 @@ class WithdrawalTransactionBoundaryTest {
         when(withdrawals.findSnapshotById(withdrawalId)).thenReturn(Optional.of(
                 new WithdrawalRepository.WithdrawalSnapshot(withdrawalId, organizerId,
                         new BigDecimal("125000.00"), "Bank", "123456", "Organizer", "PENDING")));
+        when(withdrawals.hasProof(withdrawalId)).thenReturn(true);
         when(withdrawals.startProcessing(withdrawalId, processorId, note)).thenReturn(true);
         when(withdrawals.complete(eq(withdrawalId), eq(processorId), eq(note), any(), any(Instant.class)))
                 .thenReturn(true);

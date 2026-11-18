@@ -197,6 +197,7 @@ test('REST & domain integration: Quick Replies lifecycle, Auto-away cooldown (AN
       serviceConvId,
       {
         id: serviceConvId,
+        type: 'HUMAN_CHAT', // NOT NULL DEFAULT 'HUMAN_CHAT' in the real table
         context_type: 'SERVICE',
         context_id: 'srv-audio-1',
         stage: 'INQUIRY',
@@ -215,6 +216,7 @@ test('REST & domain integration: Quick Replies lifecycle, Auto-away cooldown (AN
       eventConvId,
       {
         id: eventConvId,
+        type: 'HUMAN_CHAT', // NOT NULL DEFAULT 'HUMAN_CHAT' in the real table
         context_type: 'EVENT',
         context_id: randomUUID(),
         stage: 'INQUIRY',

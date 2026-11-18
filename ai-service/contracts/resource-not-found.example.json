@@ -1,0 +1,6 @@
+{
+  "code": "RESOURCE_NOT_FOUND",
+  "message": "Example error",
+  "correlationId": "example",
+  "details": []
+}

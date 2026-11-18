@@ -1,4 +1,4 @@
-﻿{
+{
   "info": {
     "name": "Prestige Planner API",
     "description": "Team collection for web, mobile, and backend development. Controllers and DTOs are the API source of truth.",
@@ -7,11 +7,13 @@
   "variable": [
     {
       "key": "access_token",
-      "value": ""
+      "value": "",
+      "type": "secret"
     },
     {
       "key": "service_token",
-      "value": "local-service-token"
+      "value": "",
+      "type": "secret"
     },
     {
       "key": "ai_service_url",
@@ -56,6 +58,46 @@
     {
       "key": "user_service_url",
       "value": "http://localhost:8080"
+    },
+    {
+      "key": "Idempotency-Key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ai_conversation_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ai_run_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ai_client_message_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ai_expected_version",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "ai_expected_status",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ai_replay_message_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ai_replay_run_id",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -5943,6 +5985,789 @@
                   "language": "json"
                 }
               }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "AI (P0 contract, not implemented)",
+      "description": "Proposed contract only. Use Gateway; configure collection variables and choose ai_expected_status for negative cases. For send replay, set ai_replay_message_id and ai_replay_run_id to the original response IDs and repeat the same clientMessageId/body. Clear ai_expected_status for normal success.",
+      "item": [
+        {
+          "name": "Capabilities",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['schemaVersion','features','limits'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/capabilities",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "capabilities"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create AI conversation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [201, 200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['id','type','context','locale','aiLifecycle','version','createdAt'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "  pm.test('AI conversation shape', function () { pm.expect(data.type).to.eql('AI_CHAT'); pm.expect(data.id).to.be.a('string'); pm.expect(data.version).to.be.a('number'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/chat/ai/conversations",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "ai",
+                "conversations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"locale\": \"vi-VN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List AI conversations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['conversations','hasMore','nextCursor'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/chat/conversations?type=AI_CHAT",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "conversations"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "AI_CHAT"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Send AI message",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [201, 200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['message','aiRun','correlationId'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "  pm.test('Accepted message and run shape', function () { pm.expect(data.message.id).to.be.a('string'); pm.expect(data.message.seq).to.be.a('string'); pm.expect(data.aiRun.id).to.be.a('string'); });",
+                  "  if (pm.response.code === 200) pm.test('Replay preserves message and run IDs', function () { const msg = pm.collectionVariables.get('ai_replay_message_id'); const run = pm.collectionVariables.get('ai_replay_run_id'); pm.expect(msg, 'set original message ID').to.be.ok; pm.expect(run, 'set original run ID').to.be.ok; pm.expect(data.message.id).to.eql(msg); pm.expect(data.aiRun.id).to.eql(run); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/chat/conversations/{{ai_conversation_id}}/messages",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "conversations",
+                "{{ai_conversation_id}}",
+                "messages"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"clientMessageId\": \"{{ai_client_message_id}}\",\n  \"kind\": \"TEXT\",\n  \"body\": \"What is the platform policy?\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get run",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['id','turnId','attempt','status','deliveryStatus','version','createdAt','updatedAt'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/chat/conversations/{{ai_conversation_id}}/ai-runs/{{ai_run_id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "conversations",
+                "{{ai_conversation_id}}",
+                "ai-runs",
+                "{{ai_run_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Retry run",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [202];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['id','turnId','attempt','status','deliveryStatus','version','createdAt','updatedAt'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "  pm.test('Retry location', function () { pm.expect(pm.response.headers.has('Location')).to.be.true; });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/chat/conversations/{{ai_conversation_id}}/ai-runs/{{ai_run_id}}/retry",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "conversations",
+                "{{ai_conversation_id}}",
+                "ai-runs",
+                "{{ai_run_id}}",
+                "retry"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"expectedVersion\": {{ai_expected_version}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel run",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['id','turnId','attempt','status','deliveryStatus','version','createdAt','updatedAt'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/chat/conversations/{{ai_conversation_id}}/ai-runs/{{ai_run_id}}/cancel",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "conversations",
+                "{{ai_conversation_id}}",
+                "ai-runs",
+                "{{ai_run_id}}",
+                "cancel"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"expectedVersion\": {{ai_expected_version}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Archive AI conversation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['id','type','context','locale','aiLifecycle','version','createdAt','updatedAt'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/chat/ai/conversations/{{ai_conversation_id}}/archive",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "ai",
+                "conversations",
+                "{{ai_conversation_id}}",
+                "archive"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"expectedVersion\": {{ai_expected_version}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Submit feedback",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [201, 200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['id','runId','rating','updatedAt'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/feedback",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "feedback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"runId\": \"{{ai_run_id}}\",\n  \"rating\": \"HELPFUL\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "My usage",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['periodStart','periodEnd','resetAt','currency','estimatedCost','settledCost','unreportedCalls','requestCount','inputTokens','outputTokens','remainingRuns'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/usage/me",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "usage",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create knowledge document",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [201, 200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['id','title','sourceType','scope','eventId','ownerRef','documentVersion','version','approvalStatus','indexStatus','isActive','effectiveFrom','effectiveTo','locale','checksum','text','createdAt','updatedAt','reviewReason'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/knowledge/documents",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "knowledge",
+                "documents"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Example FAQ\",\n  \"sourceType\": \"PLATFORM_FAQ\",\n  \"scope\": \"PLATFORM_PUBLIC\",\n  \"text\": \"Example policy.\",\n  \"locale\": \"vi-VN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List knowledge documents",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected error status', function () { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code >= 400) {",
+                  "  pm.test('Exact safe error envelope', function () { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); ['code','message','correlationId'].forEach(k => pm.expect(data[k]).to.be.a('string')); pm.expect(data.details).to.be.an('array'); data.details.forEach(d => { pm.expect(Object.keys(d).sort()).to.eql(['field','reason']); pm.expect(d.field).to.be.a('string'); pm.expect(d.reason).to.be.a('string'); }); });",
+                  "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
+                  "} else {",
+                  "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
+                  "  pm.test('Required success fields', function () { ['items','hasMore','nextCursor'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/knowledge/documents",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "knowledge",
+                "documents"
+              ]
             }
           },
           "response": []

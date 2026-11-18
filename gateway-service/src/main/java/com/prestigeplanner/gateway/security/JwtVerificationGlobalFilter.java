@@ -60,7 +60,9 @@ public class JwtVerificationGlobalFilter implements GlobalFilter, Ordered {
         // further down the pipeline keeps its own status instead of being rewritten as an authentication error.
         return Mono.defer(() -> jwtDecoder.decode(token))
                 .onErrorResume(error -> rejectVerificationFailure(exchange, error))
-                .flatMap(jwt -> chain.filter(withAuthenticatedClaims(exchange, jwt)));
+                .flatMap(jwt -> "access".equals(jwt.getClaims().get("typ"))
+                        ? chain.filter(withAuthenticatedClaims(exchange, jwt))
+                        : reject(exchange, HttpStatus.UNAUTHORIZED, "Invalid bearer token"));
     }
 
     /**

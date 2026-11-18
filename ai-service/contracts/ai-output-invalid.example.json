@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "eventId": "77777777-7777-4777-8777-777777777777",
+  "runId": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "turnId": "0d7fb654-a630-41b9-a2b9-6744b07d8df5",
+  "attempt": 1,
+  "sourceMessageId": "d2f2be2f-5942-41d4-a64d-ec787f8b33a3",
+  "completedAt": "2026-11-10T10:00:00Z",
+  "version": 1,
+  "correlationId": "example",
+  "causationId": "example",
+  "status": "FAILED",
+  "errorCode": "AI_OUTPUT_INVALID",
+  "retryable": false
+}

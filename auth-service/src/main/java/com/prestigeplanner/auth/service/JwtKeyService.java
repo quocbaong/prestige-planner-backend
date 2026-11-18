@@ -109,6 +109,23 @@ public class JwtKeyService {
         }
     }
 
+    public String serviceToken(String clientId, String audience, String scope, long ttl) {
+        try {
+            Instant now = Instant.now();
+            var builder = new JWTClaimsSet.Builder().issuer(issuer).subject(clientId)
+                    .audience(audience).claim("typ", "service")
+                    .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(ttl)))
+                    .jwtID(UUID.randomUUID().toString());
+            if (scope != null) builder.claim("scope", scope);
+            SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256)
+                    .keyID(activeKey.getKeyID()).build(), builder.build());
+            jwt.sign(new RSASSASigner(activeKey));
+            return jwt.serialize();
+        } catch (JOSEException e) {
+            throw new IllegalStateException("Cannot sign token", e);
+        }
+    }
+
     public UUID verifiedUserId(String token) {
         try {
             SignedJWT jwt = SignedJWT.parse(token);

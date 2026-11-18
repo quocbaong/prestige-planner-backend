@@ -126,7 +126,7 @@ class GatewayAuthenticationBoundaryTest {
 
     @Test void downstreamFailureAfterVerificationIsNotRewrittenAsUnauthorized() {
         Jwt verified = Jwt.withTokenValue("verified-token").header("alg", "RS256")
-                .subject("attendee@example.com").claim("role", "ATTENDEE").build();
+                .subject("attendee@example.com").claim("role", "ATTENDEE").claim("typ", "access").build();
         MockServerWebExchange exchange = exchangeWithToken("anything");
         RuntimeException downstream = new RuntimeException("order-service is down");
         assertThatThrownBy(() -> new JwtVerificationGlobalFilter(decoderReturning(verified))

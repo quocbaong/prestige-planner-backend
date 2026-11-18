@@ -6,6 +6,7 @@ const { log } = require('../observability/logger');
 const { participantsProjection, slaProjection } = require('../domain/conversationProjection');
 const { enrichAttachmentMessage, registerAttachmentAndModerationRoutes } = require('./moderationAndAttachmentRoutes');
 const { registerProductivityRoutes } = require('./productivityRoutes');
+const aiHistory = require('../ai/history');
 
 function publish(id, event, payload, except) {
   emitConversation(id, event, payload, except).catch(error => log('error', 'realtime.emit.failed', { error: error.message }));
@@ -59,6 +60,11 @@ async function requireParticipant(client, id, actor) {
   if (!result.rowCount) throw fail(403, 'FORBIDDEN', 'Not a participant of this conversation');
   return result.rows[0];
 }
+async function requireHumanParticipant(client, id, actor) {
+  const conversation = await requireParticipant(client, id, actor);
+  if (conversation.type !== 'HUMAN_CHAT') throw fail(400, 'INVALID_REQUEST', 'Unsupported conversation type');
+  return conversation;
+}
 
 router.get('/unread-count', asyncRoute(async (req, res) => {
   const result = await database.query(`SELECT
@@ -66,7 +72,8 @@ router.get('/unread-count', asyncRoute(async (req, res) => {
       count(DISTINCT m.conversation_id)::int AS conversation_count
     FROM messages m
     JOIN conversation_participants p ON p.conversation_id = m.conversation_id
-    WHERE p.user_id = $1 AND p.left_at IS NULL AND m.seq > p.last_read_seq AND m.sender_id <> p.user_id`, [userId(req)]);
+    JOIN conversations c ON c.id = m.conversation_id
+    WHERE c.type = 'HUMAN_CHAT' AND p.user_id = $1 AND p.left_at IS NULL AND m.seq > p.last_read_seq AND m.sender_id <> p.user_id`, [userId(req)]);
   res.json({
     unreadCount: result.rows[0].count,
     unreadConversationCount: result.rows[0].conversation_count,
@@ -176,7 +183,7 @@ router.post('/conversations', asyncRoute(async (req, res) => {
       await client.query(`INSERT INTO conversation_participants (conversation_id,user_id,role,display_name)
         VALUES ($1,$2,'ORGANIZER',$3),($1,$4,'VENDOR',$5)`, [id, context.organizerId, organizerName, context.vendorId, vendorName]);
     } else {
-      const existing = await client.query('SELECT id FROM conversations WHERE pair_key=$1', [pairKey]);
+      const existing = await client.query("SELECT id FROM conversations WHERE pair_key=$1 AND type='HUMAN_CHAT'", [pairKey]);
       actualId = existing.rows[0].id;
     }
     let firstMessage;
@@ -226,7 +233,7 @@ async function createEventConversation(req, res, actor, eventId, topic, initialM
     if (initialMessage !== undefined) await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`chat-sender:${actor}`]);
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`event-attendee:${actor}`]);
     const existing = await client.query(`SELECT id,stage,closed_at,organizer_id FROM conversations
-      WHERE context_type='EVENT' AND context_id=$1 AND initiator_id=$2 FOR UPDATE`, [eventId, actor]);
+      WHERE type='HUMAN_CHAT' AND context_type='EVENT' AND context_id=$1 AND initiator_id=$2 FOR UPDATE`, [eventId, actor]);
     if (existing.rowCount) {
       const conversation = existing.rows[0];
       if (conversation.organizer_id !== event.organizerId) throw fail(403, 'FORBIDDEN', 'Event organizer has changed');
@@ -246,7 +253,7 @@ async function createEventConversation(req, res, actor, eventId, topic, initialM
       const status = await getAttendeeStatus(eventId, actor);
       if (!status.hasConfirmedTicket) {
         const daily = await client.query(`SELECT count(*)::int AS count FROM conversations
-          WHERE context_type='EVENT' AND initiator_id=$1
+          WHERE type='HUMAN_CHAT' AND context_type='EVENT' AND initiator_id=$1
             AND (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date`, [actor]);
         if (daily.rows[0].count >= 5) throw fail(429, 'PRE_SALE_DAILY_LIMIT', 'Daily event conversation limit reached');
       }
@@ -287,37 +294,39 @@ async function createEventConversation(req, res, actor, eventId, topic, initialM
 router.get('/conversations', asyncRoute(async (req, res) => {
   const actor = userId(req);
   const limit = positiveInteger(req.query.limit, 'limit', 50, 100);
+  const type = req.query.type === undefined ? 'HUMAN_CHAT' : req.query.type;
+  if (!['HUMAN_CHAT', 'AI_CHAT'].includes(type)) throw fail(400, 'INVALID_REQUEST', 'Invalid conversation type');
   const filter = req.query.filter || 'all';
   if (!['all', 'unread', 'pinned', 'open', 'ticket_holder', 'pre_sale'].includes(filter)) throw fail(400, 'INVALID_REQUEST', 'Invalid filter');
   let cursor = null;
   if (req.query.cursor !== undefined) {
     try {
       cursor = JSON.parse(Buffer.from(req.query.cursor, 'base64url').toString('utf8'));
-      if (!cursor || !uuidPattern.test(cursor.id) || !Number.isFinite(Date.parse(cursor.at))) throw new Error();
+      if (!cursor || !uuidPattern.test(cursor.id) || !Number.isFinite(Date.parse(cursor.at)) || (cursor.type || 'HUMAN_CHAT') !== type) throw new Error();
     } catch (_) { throw fail(400, 'INVALID_REQUEST', 'Invalid cursor'); }
   }
   const result = await database.query(`SELECT c.id, c.type, c.kind, c.context_type, c.context_id, c.stage,
       c.handling_status, c.topic, c.title, c.vendor_id, c.organizer_id, c.last_message_seq, c.last_message_at, c.last_message_preview,
-      c.created_at, to_char(COALESCE(c.last_message_at, c.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at,
+      c.created_at, ${type === 'AI_CHAT' ? 'c.ai_context, c.locale, c.ai_lifecycle, c.version,' : ''} to_char(COALESCE(c.last_message_at, c.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at,
       p.last_read_seq, p.pinned_at, p.muted,
       ${participantsProjection},
-      (SELECT count(*)::int FROM messages m WHERE m.conversation_id = c.id AND m.seq > p.last_read_seq AND m.sender_id <> p.user_id) AS unread_count
+      (SELECT count(*)::int FROM messages m WHERE m.conversation_id = c.id AND m.seq > p.last_read_seq AND (m.sender_role = 'AI_ASSISTANT' OR m.sender_id <> p.user_id)) AS unread_count
     FROM conversations c JOIN conversation_participants p ON p.conversation_id = c.id
-    WHERE p.user_id = $1 AND p.left_at IS NULL
+    WHERE p.user_id = $1 AND p.left_at IS NULL AND c.type = $6
       AND ($2::text <> 'pinned' OR p.pinned_at IS NOT NULL)
-      AND ($2::text <> 'unread' OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.seq > p.last_read_seq AND m.sender_id <> p.user_id))
-      AND ($2::text NOT IN ('open', 'ticket_holder', 'pre_sale') OR (c.context_type = 'EVENT' AND p.role = 'ORGANIZER'))
+      AND ($2::text <> 'unread' OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.seq > p.last_read_seq AND (m.sender_role = 'AI_ASSISTANT' OR m.sender_id <> p.user_id)))
+      AND ($2::text NOT IN ('open', 'ticket_holder', 'pre_sale') OR (c.type = 'HUMAN_CHAT' AND c.context_type = 'EVENT' AND p.role = 'ORGANIZER'))
       AND ($2::text <> 'open' OR c.handling_status = 'OPEN')
       AND ($2::text NOT IN ('ticket_holder', 'pre_sale') OR EXISTS (
         SELECT 1 FROM conversation_participants attendee WHERE attendee.conversation_id = c.id
           AND attendee.role = 'ATTENDEE' AND attendee.left_at IS NULL AND attendee.participant_badge = UPPER($2)))
       AND ($3::timestamptz IS NULL OR (COALESCE(c.last_message_at, c.created_at), c.id) < ($3::timestamptz, $4::uuid))
     ORDER BY COALESCE(c.last_message_at, c.created_at) DESC, c.id DESC LIMIT $5`,
-  [actor, filter, cursor?.at || null, cursor?.id || null, limit + 1]);
+  [actor, filter, cursor?.at || null, cursor?.id || null, limit + 1, type]);
   const hasMore = result.rows.length > limit;
-  const conversations = result.rows.slice(0, limit);
+  const conversations = result.rows.slice(0, limit).map(row => type === 'AI_CHAT' ? { ...row, ...aiHistory.conversationFields(row) } : row);
   const last = conversations[conversations.length - 1];
-  const nextCursor = hasMore ? Buffer.from(JSON.stringify({ at: last.cursor_at, id: last.id })).toString('base64url') : null;
+  const nextCursor = hasMore ? Buffer.from(JSON.stringify({ at: last.cursor_at, id: last.id, type })).toString('base64url') : null;
   res.json({ conversations, nextCursor, hasMore });
 }));
 
@@ -327,6 +336,10 @@ router.get('/conversations/:id', asyncRoute(async (req, res) => {
   const conversation = await requireParticipant(database, id, actor);
   const participants = await database.query(`SELECT user_id, role, participant_badge, registration_code, display_name, avatar_url,
     last_read_seq, last_delivered_seq, joined_at FROM conversation_participants WHERE conversation_id = $1 AND left_at IS NULL`, [id]);
+  if (conversation.type === 'AI_CHAT') {
+    return res.json({ conversation: { ...conversation, ...aiHistory.conversationFields(conversation) },
+      participants: participants.rows, activeAiRun: await aiHistory.activeRun(database, id) });
+  }
   const blocks = await database.query(`SELECT b.blocker_id, b.blocked_id FROM user_blocks b
     JOIN conversation_participants p ON p.conversation_id = $1 AND p.left_at IS NULL AND p.user_id <> $2
     WHERE (b.blocker_id = $2 AND b.blocked_id = p.user_id)
@@ -340,7 +353,7 @@ router.get('/conversations/:id', asyncRoute(async (req, res) => {
 
 router.get('/conversations/:id/messages', asyncRoute(async (req, res) => {
   const id = conversationId(req);
-  await requireParticipant(database, id, userId(req));
+  const conversation = await requireParticipant(database, id, userId(req));
   const limit = positiveInteger(req.query.limit, 'limit', 50, 100);
   if (req.query.sinceSeq !== undefined) {
     if (req.query.beforeSeq !== undefined || typeof req.query.sinceSeq !== 'string' ||
@@ -348,27 +361,53 @@ router.get('/conversations/:id/messages', asyncRoute(async (req, res) => {
       throw fail(400, 'INVALID_REQUEST', 'Invalid sinceSeq');
     }
     const result = await database.query(`SELECT id, conversation_id, seq, sender_id, sender_role, client_message_id,
-      kind, body, payload, moderation_status, created_at FROM messages
+      kind, body, payload, moderation_status, created_at${conversation.type === 'AI_CHAT' ? ', content_status' : ''} FROM messages
       WHERE conversation_id = $1 AND seq > $2::bigint ORDER BY seq ASC LIMIT $3`,
     [id, req.query.sinceSeq, limit + 1]);
     const hasMore = result.rows.length > limit;
-    const messages = await Promise.all(result.rows.slice(0, limit).map(enrichAttachmentMessage));
+    const rows = result.rows.slice(0, limit);
+    const messages = conversation.type === 'AI_CHAT' ? await aiHistory.messagesWithTurns(database, id, rows) : await Promise.all(rows.map(enrichAttachmentMessage));
     return res.json({ messages, hasMore, nextSinceSeq: hasMore ? messages[messages.length - 1].seq : null });
   }
   const before = positiveInteger(req.query.beforeSeq, 'beforeSeq', null, Number.MAX_SAFE_INTEGER);
   const result = await database.query(`SELECT id, conversation_id, seq, sender_id, sender_role, client_message_id,
-    kind, body, payload, moderation_status, created_at FROM messages
+    kind, body, payload, moderation_status, created_at${conversation.type === 'AI_CHAT' ? ', content_status' : ''} FROM messages
     WHERE conversation_id = $1 AND ($2::bigint IS NULL OR seq < $2) ORDER BY seq DESC LIMIT $3`, [id, before, limit + 1]);
   const hasMore = result.rows.length > limit;
-  const messages = await Promise.all(result.rows.slice(0, limit).map(enrichAttachmentMessage));
+  const rows = result.rows.slice(0, limit);
+  const messages = conversation.type === 'AI_CHAT' ? await aiHistory.messagesWithTurns(database, id, rows) : await Promise.all(rows.map(enrichAttachmentMessage));
   res.json({ messages, hasMore, nextBeforeSeq: hasMore ? messages[messages.length - 1].seq : null });
 }));
 
 router.post('/conversations/:id/messages', asyncRoute(async (req, res) => {
   const id = conversationId(req);
   const actor = userId(req);
+  const typeResult = await database.query('SELECT type FROM conversations WHERE id=$1', [id]);
+  if (typeResult.rows[0]?.type === 'AI_CHAT') {
+    const conversation = await requireParticipant(database, id, actor);
+    try {
+      const { sendAiMessage } = require('../ai/aiSend');
+      const aiClient = require('../ai/aiClient');
+      const { aiChatEnabled } = require('../config/environment');
+      const { emitToAiOwner } = require('../realtime/realtime');
+      const role = String(req.auth.role || '').toUpperCase().replace(/^ROLE_/, '');
+      const result = await sendAiMessage(database, { conversation, actor, role, body: req.body,
+        correlationId: req.correlationId, enabled: aiChatEnabled, aiClient, requireParticipant });
+      if (result.created) {
+        const emit = (event, payload) => emitToAiOwner(id, event, payload).catch(() => {});
+        emit('message:new', { message: result.message });
+        emit('ai:status', require('../ai/projection').aiStatusEvent(id, result.aiRun));
+      }
+      return res.status(result.created ? 201 : 200).json({ message: result.message, aiRun: result.aiRun, correlationId: req.correlationId });
+    } catch (error) {
+      if (!error.aiError) throw error;
+      if (error.retryAfter !== undefined) res.set('Retry-After', String(error.retryAfter));
+      return res.status(error.status).json({ code: error.code, message: error.message, correlationId: req.correlationId, details: error.details || [] });
+    }
+  }
   const { clientMessageId, body } = validateMessage(req.body);
   const conversation = await requireParticipant(database, id, actor);
+  if (conversation.type !== 'HUMAN_CHAT') throw fail(400, 'INVALID_REQUEST', 'Unsupported conversation type');
   let shouldMask = true;
   if (conversation.context_type === 'BOOKING') {
     try {
@@ -438,7 +477,7 @@ router.patch('/conversations/:id/handling-status', asyncRoute(async (req, res) =
     throw fail(400, 'INVALID_REQUEST', 'Invalid handling status');
   }
   const conversation = await requireParticipant(database, id, actor);
-  if (conversation.context_type !== 'EVENT' || conversation.participant_role !== 'ORGANIZER') {
+  if (conversation.type !== 'HUMAN_CHAT' || conversation.context_type !== 'EVENT' || conversation.participant_role !== 'ORGANIZER') {
     throw fail(403, 'FORBIDDEN', 'Only the event organizer can update handling status');
   }
   const result = await database.query(`UPDATE conversations SET handling_status=$2, updated_at=NOW()
@@ -452,7 +491,7 @@ registerAttachmentAndModerationRoutes(router, {
   asyncRoute,
   userId,
   conversationId,
-  requireParticipant,
+  requireParticipant: requireHumanParticipant,
   positiveInteger,
   uuidPattern,
   fail,
@@ -467,4 +506,4 @@ registerProductivityRoutes(router, {
   fail,
 });
 
-module.exports = { router, userId, conversationId, requireParticipant, asyncRoute, fail };
+module.exports = { router, userId, conversationId, requireParticipant: requireHumanParticipant, asyncRoute, fail };
