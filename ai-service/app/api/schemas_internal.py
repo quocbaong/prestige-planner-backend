@@ -55,3 +55,9 @@ class Dispatch(StrictBody):
 class CancelRequest(StrictBody):
     expectedVersion: StrictInt = Field(ge=1)
     reason: str = Field(min_length=1)
+
+
+class AckRequest(StrictBody):
+    resultEventId: UUID
+    messageId: str | None = None
+    deliveryStatus: Literal["COMMITTED", "SUPPRESSED"]

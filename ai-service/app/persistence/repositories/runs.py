@@ -51,8 +51,8 @@ def dispatch(pool, actor: str, key: str, body: dict, settings=None):
 def _state(conn, run_id):
     row = conn.execute(
         "SELECT r.id, r.status, r.execution_version, "
-        "COALESCE((SELECT CASE WHEN o.status IN ('COMMITTED','SUPPRESSED','FAILED') "
-        "THEN o.status ELSE 'PENDING' END FROM ai_result_outbox o "
+        "COALESCE((SELECT COALESCE(o.delivery_status, CASE WHEN o.status = 'FAILED' "
+        "THEN 'FAILED' ELSE 'PENDING' END) FROM ai_result_outbox o "
         "WHERE o.run_id = r.id ORDER BY o.created_at DESC LIMIT 1), 'PENDING') "
         "FROM ai_runs r WHERE r.id = %s", (run_id,)
     ).fetchone()
@@ -65,6 +65,35 @@ def _state(conn, run_id):
 def get_run(pool, run_id):
     with transaction(pool) as conn:
         return _state(conn, run_id)
+
+
+def ack(pool, actor: str, key: str, run_id, body: dict, settings):
+    digest = request_hash({"runId": str(run_id), "body": body})
+    with transaction(pool) as conn:
+        prior = lock_and_find(conn, actor, "ack", key, digest)
+        row = conn.execute(
+            "SELECT acked_at, ack_ref, delivery_status FROM ai_result_outbox "
+            "WHERE event_id = %s AND run_id = %s FOR UPDATE",
+            (body["resultEventId"], run_id),
+        ).fetchone()
+        if not row:
+            raise AiError("RESOURCE_NOT_FOUND", 404, "Resource not found")
+        if prior:
+            return json.loads(prior[1])
+        if row[0] is not None:
+            if (row[1], row[2]) != (body["messageId"], body["deliveryStatus"]):
+                raise AiError("IDEMPOTENCY_CONFLICT", 409, "Result already acknowledged")
+        else:
+            conn.execute(
+                "UPDATE ai_result_outbox SET acked_at = now(), ack_ref = %s, "
+                "delivery_status = %s, purge_at = now() + %s * interval '1 hour', "
+                "status = 'DELIVERED', updated_at = now() WHERE event_id = %s",
+                (body["messageId"], body["deliveryStatus"],
+                 settings.ai_result_after_ack_retention_hours, body["resultEventId"]),
+            )
+        result = {"resultEventId": body["resultEventId"], "deliveryStatus": body["deliveryStatus"]}
+        record(conn, actor, "ack", key, digest, json.dumps(result))
+        return result
 
 
 def cancel(pool, actor: str, key: str, run_id, body: dict):

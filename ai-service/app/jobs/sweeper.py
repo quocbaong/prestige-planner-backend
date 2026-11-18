@@ -33,4 +33,7 @@ def sweep(pool, on_terminal: OnTerminal | None = None) -> None:
         conn.execute("""UPDATE ai_jobs SET status='QUEUED', lease_owner=NULL, lease_until=NULL,
             fencing_token=fencing_token+1, updated_at=now()
             WHERE status='RUNNING' AND lease_until <= now()""")
+        conn.execute("""UPDATE ai_result_outbox SET encrypted_payload = ''::bytea,
+            updated_at = now() WHERE acked_at IS NOT NULL AND purge_at <= now()
+            AND octet_length(encrypted_payload) > 0""")
     serializable(pool, release_expired)

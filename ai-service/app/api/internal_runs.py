@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
-from app.api.schemas_internal import CancelRequest, Dispatch
+from app.api.schemas_internal import AckRequest, CancelRequest, Dispatch
 from app.core.errors import AiError
 from app.persistence.db import create_pool
 from app.persistence.repositories import runs
@@ -75,3 +75,9 @@ def get_run(run_id: UUID, request: Request, service: Service):
 def cancel_run(run_id: UUID, body: CancelRequest, request: Request, service: Service, key: Key):
     return repository_call(request, runs.cancel, service["sub"], key, run_id,
                            body.model_dump(mode="json"))
+
+
+@router.post("/{run_id}/ack")
+def ack_run(run_id: UUID, body: AckRequest, request: Request, service: Service, key: Key):
+    return repository_call(request, runs.ack, service["sub"], key, run_id,
+                           body.model_dump(mode="json"), request.app.state.settings)
