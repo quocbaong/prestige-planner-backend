@@ -58,9 +58,9 @@ prestigeplanner:
       ai-secret: ${SERVICE_CLIENT_SECRET_AI_SERVICE:}
       chat-secret: ${SERVICE_CLIENT_SECRET_CHAT_SERVICE:}
       ai-audiences: ${SERVICE_CLIENT_AUDIENCES_AI_SERVICE:chat-service}
-      chat-audiences: ${SERVICE_CLIENT_AUDIENCES_CHAT_SERVICE:ai-service}
-      ai-scopes: ${SERVICE_CLIENT_SCOPES_AI_SERVICE:}
-      chat-scopes: ${SERVICE_CLIENT_SCOPES_CHAT_SERVICE:}
+      chat-audiences: ${SERVICE_CLIENT_AUDIENCES_CHAT_SERVICE:ai-service,auth-service}
+      ai-scopes: ${SERVICE_CLIENT_SCOPES_AI_SERVICE:ai:context:read}
+      chat-scopes: ${SERVICE_CLIENT_SCOPES_CHAT_SERVICE:auth:account-check}
     refresh-token-seconds: ${JWT_REFRESH_EXPIRY:604800}
     # The refresh token now travels in an HttpOnly cookie, and these are its attributes. Secure has to
     # stay false over plain http, where a Secure cookie is simply never stored, so it is a deploy-time

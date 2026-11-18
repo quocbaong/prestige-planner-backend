@@ -21,6 +21,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -104,6 +107,29 @@ class ServiceTokenIssuerTest {
         request(body("ai-service", SECRET, "chat-service", ",\"scope\":\"unknown\"" )).andExpect(status().isForbidden());
         request(body("ai-service", SECRET, "chat-service", ",\"extra\":true")).andExpect(status().isBadRequest());
         assertFalse(logs.getAll().contains(SECRET));
+    }
+
+    @Test
+    void applicationDefaultsAllowAiContextScopeOnly() throws Exception {
+        var environment = new MockEnvironment();
+        new YamlPropertySourceLoader().load("application", new ClassPathResource("application.yml"))
+                .forEach(environment.getPropertySources()::addLast);
+        String aiScopes = environment.getProperty("prestigeplanner.auth.service-clients.ai-scopes");
+        String chatScopes = environment.getProperty("prestigeplanner.auth.service-clients.chat-scopes");
+        var config = new ServiceClientProperties(300, SECRET, SECRET, "chat-service", "ai-service", aiScopes, chatScopes);
+        mvc = MockMvcBuilders.standaloneSetup(new ServiceTokenController(new ServiceTokenService(config, keys), mapper))
+                .setControllerAdvice(new AuthExceptionHandler()).build();
+
+        String response = request(body("ai-service", SECRET, "chat-service", ",\"scope\":\"ai:context:read\""))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        var claims = SignedJWT.parse(mapper.readTree(response).get("access_token").asText()).getJWTClaimsSet();
+        assertEquals("ai:context:read", claims.getStringClaim("scope"));
+        assertEquals(java.util.List.of("chat-service"), claims.getAudience());
+        assertEquals("ai-service", claims.getSubject());
+        request(body("ai-service", SECRET, "chat-service", ",\"scope\":\"unknown\""))
+                .andExpect(status().isForbidden());
+        request(body("chat-service", SECRET, "ai-service", ",\"scope\":\"ai:context:read\""))
+                .andExpect(status().isForbidden());
     }
 
     @Test
