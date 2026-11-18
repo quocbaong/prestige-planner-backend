@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const read = p => JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''));
 const collection = read(path.join(__dirname, '../../postman/Prestige-Planner.postman_collection.json'));
-const specs = ['ai-chat-p0.openapi.json', 'ai-knowledge-p0.openapi.json'].map(f => read(path.join(__dirname, f)));
-const folders = collection.item.filter(item => item.name === 'AI (P0 contract, not implemented)');
+const specs = ['ai-chat.openapi.json', 'ai-knowledge.openapi.json'].map(f => read(path.join(__dirname, f)));
+const folders = collection.item.filter(item => item.name === 'AI (contract, not implemented)');
 const expected = [
   ['GET', '/api/v1/ai/capabilities'], ['POST', '/api/v1/chat/ai/conversations'],
   ['GET', '/api/v1/chat/conversations'], ['POST', '/api/v1/chat/conversations/{id}/messages'],

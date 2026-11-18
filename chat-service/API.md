@@ -6,7 +6,7 @@ Conversation, participant and message database fields use snake_case. PostgreSQL
 
 ## AI_CHAT
 
-The [AI Chat OpenAPI contract](../ai-service/contracts/ai-chat-p0.openapi.json) defines the wire schemas. AI conversations have one owner (ATTENDEE or ORGANIZER); the assistant is a server-owned virtual actor, not a participant. P2 uses server-bound `PUBLIC_RAG` authorization and no personal tools.
+The [AI Chat OpenAPI contract](../ai-service/contracts/ai-chat.openapi.json) defines the wire schemas. AI conversations have one owner (ATTENDEE or ORGANIZER); the assistant is a server-owned virtual actor, not a participant. P2 uses server-bound `PUBLIC_RAG` authorization and no personal tools.
 
 * `POST /ai/conversations` takes `Idempotency-Key` and `{ "context": { "type": "EVENT", "eventId": "<event-id>" }, "locale": "vi-VN" }`; both fields are optional, locale defaults to `vi-VN` and also accepts `en-US`. Returns the conversation projection with 201, or 200 on replay. `GET /conversations?type=AI_CHAT` lists the caller's AI conversations; omitted type defaults to `HUMAN_CHAT`.
 * `POST /conversations/{id}/messages` accepts `{clientMessageId,kind:"TEXT",body}` (1–4000 Unicode characters after trimming), derives identity and role from authentication, and returns 201 or replay 200 `{message,aiRun,correlationId}`. Clients cannot submit sender role or assistant payload. Chat message fields stay snake_case and seq remains a decimal string. See the [full success fixture](../ai-service/contracts/ai-send-success.example.json).

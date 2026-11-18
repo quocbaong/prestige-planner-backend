@@ -4,9 +4,9 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const Ajv = require('ajv');
 const read = name => JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf8').replace(/^\uFEFF/, ''));
-const chat = read('ai-chat-p0.openapi.json');
-const knowledge = read('ai-knowledge-p0.openapi.json');
-const internal = read('ai-internal-p0.openapi.json');
+const chat = read('ai-chat.openapi.json');
+const knowledge = read('ai-knowledge.openapi.json');
+const internal = read('ai-internal.openapi.json');
 function validate(spec, name) {
   const ajv = new Ajv({ allErrors: true, schemaId: 'auto', unknownFormats: 'ignore' });
   for (const [key, schema] of Object.entries(spec.components.schemas)) ajv.addSchema(schema, '#/components/schemas/' + key);
@@ -15,7 +15,7 @@ function validate(spec, name) {
 function valid(check, data) { assert.equal(check(data), true, JSON.stringify(check.errors)); }
 function invalid(check, data) { assert.equal(check(data), false, 'invalid example accepted'); }
 const id = '7c2c59d7-77b6-47f8-b537-8930bbd4ba27';
-test('P2 send success, replay, conflict and quota response contracts', () => {
+test('AI chat send success, replay, conflict and quota response contracts', () => {
   const check = validate(chat, 'SendMessageResponse');
   const success = read('ai-send-success.example.json');
   const replay = read('ai-send-replay.example.json');
@@ -215,7 +215,7 @@ test('redaction realtime notification contains no previously visible content', (
 });
 
 
-// P0 reference model for the recovery contract only. This is not the production FE store.
+// Reference model for the recovery contract only. This is not the production FE store.
 function recoveryModel() {
   const items = new Map();
   const redacted = new Set();

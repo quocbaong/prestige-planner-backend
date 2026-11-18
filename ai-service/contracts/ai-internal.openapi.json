@@ -3,7 +3,7 @@
   "info": {
     "title": "AI and Chat internal MVP-1 draft",
     "version": "0.1.0",
-    "description": "P0 MVP-1 internal design; endpoints are not public or implemented. Service authentication, delegated grant transport, Event context references and ACK response follow the agreed contract. Authorization, run binding, replay and token handling require integration verification."
+    "description": "Internal design; endpoints are not public or implemented. Service authentication, delegated grant transport, Event context references and ACK response follow the agreed contract. Authorization, run binding, replay and token handling require integration verification."
   },
   "security": [
     {
@@ -1114,7 +1114,7 @@
           "accessVersion": {
             "type": "string",
             "minLength": 1,
-            "description": "Opaque value produced by Chat for PUBLIC_RAG as 'public_rag:' + checkedAt from the Auth access-check in this request. DELEGATED runs (P4) will carry Auth's introspected accessVersion instead."
+            "description": "Opaque value produced by Chat for PUBLIC_RAG as 'public_rag:' + checkedAt from the Auth access-check in this request. DELEGATED runs (not implemented yet) will carry Auth's introspected accessVersion instead."
           }
         },
         "required": [

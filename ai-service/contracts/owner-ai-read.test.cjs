@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const Ajv = require('ajv');
 const read = name => JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf8'));
-const spec = read('owner-ai-read-p0.openapi.json');
+const spec = read('owner-ai-read.openapi.json');
 const ajv = new Ajv({allErrors:true, schemaId:'auto', unknownFormats:'ignore'});
 for (const [name, schema] of Object.entries(spec.components.schemas)) ajv.addSchema(schema, '#/components/schemas/' + name);
 const validate = (name, data, expected) => { const check=ajv.getSchema('#/components/schemas/' + name); assert.equal(check(data), expected, JSON.stringify(check.errors)); };

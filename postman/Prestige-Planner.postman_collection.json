@@ -5992,7 +5992,7 @@
       ]
     },
     {
-      "name": "AI (P0 contract, not implemented)",
+      "name": "AI (contract, not implemented)",
       "description": "Proposed contract only. Use Gateway; configure collection variables and choose ai_expected_status for negative cases. For send replay, set ai_replay_message_id and ai_replay_run_id to the original response IDs and repeat the same clientMessageId/body. Clear ai_expected_status for normal success.",
       "item": [
         {

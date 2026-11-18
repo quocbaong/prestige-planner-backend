@@ -3,7 +3,7 @@
   "info": {
     "title": "AI knowledge and capabilities MVP-1 draft",
     "version": "0.1.0",
-    "description": "P0 target; operations are not implemented. Document summary and authorization require owner review."
+    "description": "Target design; operations are not implemented. Document summary and authorization require owner review."
   },
   "servers": [
     {

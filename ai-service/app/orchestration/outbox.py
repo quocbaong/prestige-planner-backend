@@ -1,4 +1,4 @@
-"""Encrypted terminal results in ai_result_outbox (Result schema of ai-internal-p0.openapi.json).
+"""Encrypted terminal results in ai_result_outbox (Result schema of ai-internal.openapi.json).
 
 Both writers run inside the queue's fenced terminal transaction, after the state change, so the
 payload carries the new executionVersion and a failure here rolls the terminal state back.

@@ -542,7 +542,7 @@ services:
       AUTH_INTERNAL_URL: ${AUTH_INTERNAL_URL:-http://auth-service:8081}
       SERVICE_CLIENT_SECRET_AI_SERVICE: ${SERVICE_CLIENT_SECRET_AI_SERVICE:-}
       SERVICE_JWT_TTL_SECONDS: ${SERVICE_JWT_TTL_SECONDS:-}
-      # Internal owners the AI reads through (P2+ use them; harmless before).
+      # Internal owners the AI reads through (used by AI chat; harmless when AI is off).
       CHAT_INTERNAL_URL: ${CHAT_INTERNAL_URL:-http://chat-service:8080}
       EVENT_INTERNAL_URL: ${EVENT_INTERNAL_URL:-http://event-service:8080}
       ORDER_INTERNAL_URL: ${ORDER_INTERNAL_URL:-http://order-service:8080}

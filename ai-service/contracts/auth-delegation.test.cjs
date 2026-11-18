@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const Ajv = require('ajv');
 const read = name => JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf8'));
-const spec = read('auth-ai-delegation-p0.openapi.json');
+const spec = read('auth-ai-delegation.openapi.json');
 const ajv = new Ajv({allErrors: true, unknownFormats: 'ignore'});
 const claims = ajv.compile(read('delegated-access-claims.schema.json'));
 const service = ajv.compile(read('service-jwt-claims.schema.json'));
