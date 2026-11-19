@@ -4,8 +4,12 @@ import com.nimbusds.jwt.SignedJWT;
 import com.prestigeplanner.auth.dto.response.GoogleUserClaims;
 import com.prestigeplanner.auth.service.GoogleTokenVerifier;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -19,9 +23,21 @@ import java.util.Map;
 public class GoogleTokenVerifierImpl implements GoogleTokenVerifier {
     private final RestClient restClient;
     private final String expectedAudience;
+    private final boolean allowMockTokens;
 
+    public GoogleTokenVerifierImpl(String expectedAudience) {
+        this(expectedAudience, false, new StandardEnvironment());
+    }
+
+    @Autowired
     public GoogleTokenVerifierImpl(
-            @Value("${prestigeplanner.auth.google-client-id:}") String expectedAudience) {
+            @Value("${prestigeplanner.auth.google-client-id:}") String expectedAudience,
+            @Value("${prestigeplanner.auth.google.allow-mock-tokens:false}") boolean allowMockTokens,
+            Environment environment) {
+        if (allowMockTokens && environment.acceptsProfiles(Profiles.of("prod"))) {
+            throw new IllegalStateException("Mock Google tokens cannot be enabled in prod");
+        }
+        this.allowMockTokens = allowMockTokens;
         this.restClient = RestClient.builder().baseUrl("https://oauth2.googleapis.com").build();
         this.expectedAudience = expectedAudience != null ? expectedAudience.trim() : "";
     }
@@ -32,8 +48,10 @@ public class GoogleTokenVerifierImpl implements GoogleTokenVerifier {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google token is required");
         }
 
-        // Support mock tokens for local testing and CI
         if (token.startsWith("mock-google:")) {
+            if (!allowMockTokens) {
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid Google token");
+            }
             return parseMockToken(token);
         }
 
