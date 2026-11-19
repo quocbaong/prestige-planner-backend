@@ -44,8 +44,11 @@ def test_sql_constraints_and_no_credentials():
         assert constraint in text
     assert not re.search(r"\b(bearer|refresh_token|access_token|service_jwt|grant)\b", text)
     assert "chat_db" not in text
-    assert "pgvector" not in text
-    assert "knowledge_" not in text
+    pre_rag = "\n".join(
+        m.sql for m in load_migrations(MIGRATIONS_DIR) if m.filename < "007"
+    ).lower()
+    assert "pgvector" not in pre_rag
+    assert "knowledge_" not in pre_rag
 
 
 def test_usage_migration_finds_original_constraint_by_columns():
