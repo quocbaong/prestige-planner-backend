@@ -130,4 +130,26 @@ test('internal callback requires the AI service JWT', async t => {
   assert.equal((await request({ aud: 'other' })).status, 401);
   assert.equal((await request({ sub: 'other' })).status, 403);
   assert.equal((await request({})).status, 200);
+  const invalidation = async claims => {
+    const token = await new SignJWT({ typ: 'service', sub: 'ai-service', aud: 'chat-service', ...claims })
+      .setProtectedHeader({ alg: 'RS256', kid: 'results-test' }).setIssuer('results-test-issuer').setExpirationTime('5m').sign(privateKey);
+    return fetch(`http://127.0.0.1:${server.address().port}/internal/v1/content-invalidations`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}' });
+  };
+  assert.equal((await invalidation({ typ: 'access', scope: 'chat:content-invalidate' })).status, 401);
+  assert.equal((await invalidation({ sub: 'other', scope: 'chat:content-invalidate' })).status, 403);
+  assert.equal((await invalidation({ scope: 'wrong' })).status, 403);
+
+});
+
+test('result suppresses withdrawn and unverified sources before commit', async () => {
+  const ref = { owner: 'ai-service', resourceType: 'DOCUMENT', resourceId: 'doc', revision: '1', accessScope: 'PUBLIC' };
+  for (const mode of ['withdrawn', 'unreachable']) {
+    const { state, deps } = fixture();
+    let checked = false;
+    deps.checkContentAccess = async refs => { checked = true; if (mode === 'unreachable') throw Error('offline'); return refs.map(ref => ({ ref, available: false, reasonCode: 'WITHDRAWN' })); };
+    const client = await deps.database.connect(), query = client.query;
+    client.query = async (sql, args) => { if (sql === 'BEGIN') assert.equal(checked, true); return query(sql, args); };
+    const result = await handleEvent(deps, 'results', { ...success, contentAccessRefs: [ref] }, eventId);
+    assert.equal(result.deliveryStatus, 'SUPPRESSED'); assert.equal(result.reasonCode, 'AI_CONTEXT_REVOKED'); assert.equal(state.messages.length, 0);
+  }
 });

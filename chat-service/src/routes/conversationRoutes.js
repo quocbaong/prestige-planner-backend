@@ -361,7 +361,7 @@ router.get('/conversations/:id/messages', asyncRoute(async (req, res) => {
       throw fail(400, 'INVALID_REQUEST', 'Invalid sinceSeq');
     }
     const result = await database.query(`SELECT id, conversation_id, seq, sender_id, sender_role, client_message_id,
-      kind, body, payload, moderation_status, created_at${conversation.type === 'AI_CHAT' ? ', content_status' : ''} FROM messages
+      kind, body, payload, moderation_status, created_at${conversation.type === 'AI_CHAT' ? ', content_status, content_access_refs' : ''} FROM messages
       WHERE conversation_id = $1 AND seq > $2::bigint ORDER BY seq ASC LIMIT $3`,
     [id, req.query.sinceSeq, limit + 1]);
     const hasMore = result.rows.length > limit;
@@ -371,7 +371,7 @@ router.get('/conversations/:id/messages', asyncRoute(async (req, res) => {
   }
   const before = positiveInteger(req.query.beforeSeq, 'beforeSeq', null, Number.MAX_SAFE_INTEGER);
   const result = await database.query(`SELECT id, conversation_id, seq, sender_id, sender_role, client_message_id,
-    kind, body, payload, moderation_status, created_at${conversation.type === 'AI_CHAT' ? ', content_status' : ''} FROM messages
+    kind, body, payload, moderation_status, created_at${conversation.type === 'AI_CHAT' ? ', content_status, content_access_refs' : ''} FROM messages
     WHERE conversation_id = $1 AND ($2::bigint IS NULL OR seq < $2) ORDER BY seq DESC LIMIT $3`, [id, before, limit + 1]);
   const hasMore = result.rows.length > limit;
   const rows = result.rows.slice(0, limit);

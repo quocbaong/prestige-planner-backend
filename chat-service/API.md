@@ -123,3 +123,7 @@ Browser origins must be included in `GATEWAY_CORS_ALLOWED_ORIGINS`. `CHAT_SOCKET
 ## Operational endpoints
 
 The internal endpoints `/actuator/health/liveness` and `/actuator/health/readiness` do not require a JWT. `/api/v1/chat/health` and `/api/v1/chat/ready` require a bearer token. Readiness reports PostgreSQL, Redis and, after the Order event consumer is started, its Kafka consumer status. See [README.md](README.md) for configuration and deployment.
+
+For AI_CHAT history, source references are rechecked on each read. Withdrawn or forbidden sources permanently redact the assistant message and clear its preview; unavailable checks withhold its body and payload for that response without persisting a redaction. The message keeps its id and seq and returns `contentStatus: "REDACTED"` with null body and payload. AI owner socket event `message:redacted` contains exactly `{conversationId, messageId, contentStatus: "REDACTED"}`; human-chat events are unchanged.
+
+`POST /internal/v1/content-invalidations` accepts service JWT `sub=ai-service`, `aud=chat-service`, scope `chat:content-invalidate`. The Idempotency-Key equals the eventId. Body: `{schemaVersion:1,eventId,occurredAt,reason,refs:[{owner,resourceType,resourceId}]}`, with reason `WITHDRAWN`, `DELETED`, or `SCOPE_REVOKED`. It returns `{accepted:true,redactedCount}`; same-key replay returns the original response and a changed body returns 409 `IDEMPOTENCY_CONFLICT`.

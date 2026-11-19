@@ -1,4 +1,5 @@
 const { fail } = require('./errors');
+const { checkMessages } = require('./contentAccess');
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function validate(body) {
@@ -30,7 +31,7 @@ async function binding(database, body) {
   return row;
 }
 
-async function getContext(database, checkAccess, body) {
+async function getContext(database, checkAccess, body, checkContentAccess) {
   validate(body);
   const first = await binding(database, body);
   let access;
@@ -40,7 +41,7 @@ async function getContext(database, checkAccess, body) {
   }
   const row = await binding(database, body);
   if (row.ai_owner_id !== first.ai_owner_id) throw fail(403, 'FORBIDDEN', 'Context access denied');
-  const result = await database.query(`SELECT m.id, m.seq, m.sender_id, m.sender_role, m.body, m.accepted_answer_turn_id
+  const result = await database.query(`SELECT m.id, m.seq, m.sender_id, m.sender_role, m.body, m.accepted_answer_turn_id, m.content_access_refs
     FROM messages m JOIN messages source ON source.id=$2 AND source.conversation_id=m.conversation_id
     WHERE m.conversation_id=$1 AND m.seq<=source.seq AND m.kind='TEXT' AND m.body IS NOT NULL AND m.body<>''
       AND (m.content_status IS NULL OR m.content_status<>'REDACTED')
@@ -50,9 +51,11 @@ async function getContext(database, checkAccess, body) {
           AND (m.id=$2 OR EXISTS (SELECT 1 FROM ai_turns t WHERE t.source_message_id=m.id AND t.accepted_message_id IS NOT NULL)))
         OR (m.sender_role='AI_ASSISTANT' AND m.accepted_answer_turn_id IS NOT NULL))
     ORDER BY m.seq DESC LIMIT $4`, [row.conversation_id, body.sourceMessageId, row.ai_owner_id, body.maxMessages]);
+  const sourceAccess = await checkMessages(result.rows.filter(m => m.sender_role === 'AI_ASSISTANT'), checkContentAccess);
   let budget = Math.min(body.maxInputTokens, 12000);
   const messages = [];
   for (const message of result.rows) {
+    if (message.sender_role === 'AI_ASSISTANT' && sourceAccess.get(message.id) !== 'AVAILABLE') continue;
     const cost = Buffer.byteLength(message.body, 'utf8') + 8;
     if (cost > budget) break;
     budget -= cost;
