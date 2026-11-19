@@ -5,6 +5,10 @@ name: prestige-planner
 services:
   core-postgres:
     restart: unless-stopped
+    # The seed contains demo accounts with a public password and fails on an empty volume.
+    volumes: !override
+      - core-pgdata:/var/lib/postgresql/data
+      - ./init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
     ports: !reset []
     environment:
       POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:?Set CORE_DB_PASSWORD in .env}
