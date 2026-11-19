@@ -1,7 +1,7 @@
 name: prestige-planner
 
 # Production override for one VPS or EC2 instance. Apply together with
-# docker-compose.yml; only the Gateway is bound to the host loopback interface.
+# docker-compose.yml; the Gateway and MinIO API bind to host loopback.
 services:
   core-postgres:
     restart: unless-stopped
@@ -30,6 +30,7 @@ services:
     restart: unless-stopped
 
   kafka-ui:
+    profiles: !override ["local-tools"]
     ports: !reset []
 
   redis:
@@ -123,6 +124,18 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in .env}
       NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:?Set NOTIFICATION_INTERNAL_TOKEN in .env}
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST in .env}
+      SMTP_PORT: ${SMTP_PORT:?Set SMTP_PORT in .env}
+      SMTP_USER: ${SMTP_USER:?Set SMTP_USER in .env}
+      SMTP_PASS: ${SMTP_PASS:?Set SMTP_PASS in .env}
+      SMTP_AUTH: "true"
+      SMTP_STARTTLS: "true"
+
+  mailpit:
+    profiles: !override ["local-mail"]
+
+  minio:
+    ports: !override ["127.0.0.1:9000:9000"]
 
   chat-service:
     restart: unless-stopped
@@ -130,6 +143,7 @@ services:
       NODE_ENV: production
       CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:?Set CHAT_DB_PASSWORD in .env}
       CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:?Set CHAT_MARKETPLACE_INTERNAL_TOKEN in .env}
+      STORAGE_S3_PUBLIC_ENDPOINT: ${STORAGE_S3_PUBLIC_ENDPOINT:?Set STORAGE_S3_PUBLIC_ENDPOINT in .env}
 
   ai-service:
     restart: unless-stopped
