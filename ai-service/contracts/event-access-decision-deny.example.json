@@ -1,0 +1,10 @@
+{
+  "eventId": "00000000-0000-4000-8000-000000000001",
+  "action": "RAG_READ_PUBLIC",
+  "allowed": false,
+  "reasonCode": "NOT_AVAILABLE",
+  "visibility": "NOT_PUBLIC",
+  "ownerRef": null,
+  "revision": "0",
+  "checkedAt": "2026-11-18T10:00:00Z"
+}

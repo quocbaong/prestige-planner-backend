@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "eventId": "00000000-0000-4000-8000-000000000002",
+  "occurredAt": "2026-11-18T10:00:00Z",
+  "reason": "WITHDRAWN",
+  "refs": [
+    {
+      "owner": "ai-service",
+      "resourceType": "knowledge-document",
+      "resourceId": "00000000-0000-4000-8000-000000000001"
+    }
+  ]
+}

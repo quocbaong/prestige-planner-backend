@@ -1,0 +1,314 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Event AI access decision",
+    "version": "1.0.0"
+  },
+  "security": [
+    {
+      "serviceJwt": []
+    }
+  ],
+  "paths": {
+    "/api/v1/internal/ai-read/event-access-decisions": {
+      "post": {
+        "description": "Caller ai-service: service JWT typ=service, aud=event-service, sub=ai-service, scope event:access-decision. Public means publicById/PUBLISHED. Unknown and hidden events return the same deny answer without private metadata; ownerRef is null.",
+        "security": [
+          {
+            "serviceJwt": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventAccessDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventAccessDecisionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "serviceJwt": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "field",
+                "reason"
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      },
+      "EventAccessDecisionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "enum": [
+              "RAG_READ_PUBLIC",
+              "KNOWLEDGE_MANAGE"
+            ]
+          },
+          "actingUserRef": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "eventId",
+          "action"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "KNOWLEDGE_MANAGE"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "actingUserRef"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "actingUserRef"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "EventAccessDecisionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "action": {
+            "enum": [
+              "RAG_READ_PUBLIC",
+              "KNOWLEDGE_MANAGE"
+            ]
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "reasonCode": {
+            "enum": [
+              null,
+              "NOT_AVAILABLE",
+              "NOT_OWNER"
+            ]
+          },
+          "visibility": {
+            "enum": [
+              "PUBLIC",
+              "NOT_PUBLIC"
+            ]
+          },
+          "ownerRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 1
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "eventId",
+          "action",
+          "allowed",
+          "reasonCode",
+          "visibility",
+          "ownerRef",
+          "revision",
+          "checkedAt"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "allowed": {
+                  "const": true
+                },
+                "action": {
+                  "const": "KNOWLEDGE_MANAGE"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "ownerRef": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reasonCode": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "ownerRef": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "allowed": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "reasonCode": {
+                  "enum": [
+                    "NOT_AVAILABLE",
+                    "NOT_OWNER"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "reasonCode": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

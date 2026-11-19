@@ -13,5 +13,9 @@
   "effectiveTo": null,
   "locale": "vi-VN",
   "createdAt": "2026-11-10T10:00:00Z",
-  "updatedAt": "2026-11-10T10:00:00Z"
+  "updatedAt": "2026-11-10T10:00:00Z",
+  "review": {
+    "canReview": false,
+    "selfReviewException": false
+  }
 }

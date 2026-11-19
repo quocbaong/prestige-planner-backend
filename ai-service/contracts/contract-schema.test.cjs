@@ -7,6 +7,7 @@ const read = name => JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf
 const chat = read('ai-chat.openapi.json');
 const knowledge = read('ai-knowledge.openapi.json');
 const internal = read('ai-internal.openapi.json');
+const eventAccess = read('event-access-decision.openapi.json');
 function validate(spec, name) {
   const ajv = new Ajv({ allErrors: true, schemaId: 'auto', unknownFormats: 'ignore' });
   for (const [key, schema] of Object.entries(spec.components.schemas)) ajv.addSchema(schema, '#/components/schemas/' + key);
@@ -14,6 +15,42 @@ function validate(spec, name) {
 }
 function valid(check, data) { assert.equal(check(data), true, JSON.stringify(check.errors)); }
 function invalid(check, data) { assert.equal(check(data), false, 'invalid example accepted'); }
+test('P3 fixtures and access restrictions', () => {
+  for (const [spec, schema, file] of [
+    [internal,'ContentAccessCheckRequest','content-access-check-request'], [internal,'ContentAccessCheckResponse','content-access-check-response'],
+    [internal,'ContentInvalidationRequest','content-invalidation-request'], [internal,'ContentInvalidationAck','content-invalidation-ack'],
+    [eventAccess,'EventAccessDecisionResponse','event-access-decision-allow'], [eventAccess,'EventAccessDecisionResponse','event-access-decision-deny'],
+    [knowledge,'DocumentDetail','document-detail'], [knowledge,'DocumentSummary','document-summary'], [knowledge,'Job','knowledge-job'],
+    [knowledge,'ReindexAccepted','reindex-accepted'], [chat,'AIAnswerPayload','ai-answer-insufficient-evidence'],
+  ]) valid(validate(spec,schema),read(file+'.example.json'));
+  const access=read('content-access-check-request.example.json');
+  invalid(validate(internal,'ContentAccessCheckRequest'),{refs:[]});
+  invalid(validate(internal,'ContentAccessCheckRequest'),{refs:Array(101).fill(access.refs[0])});
+  invalid(validate(internal,'ContentAccessCheckRequest'),{refs:[{...access.refs[0],extra:true}]});
+  const invalidation=read('content-invalidation-request.example.json');
+  const invalidationCheck=validate(internal,'ContentInvalidationRequest');
+  invalid(invalidationCheck,{...invalidation,refs:[]});
+  invalid(invalidationCheck,{...invalidation,refs:Array(101).fill(invalidation.refs[0])});
+  invalid(invalidationCheck,{...invalidation,refs:[{...invalidation.refs[0],revision:'1'}]});
+  invalid(invalidationCheck,{...invalidation,reason:'UNKNOWN'});
+  invalid(validate(internal,'ContentInvalidationAck'),{accepted:false,redactedCount:0});
+  const accessResponse=read('content-access-check-response.example.json');
+  invalid(validate(internal,'ContentAccessCheckResponse'),{...accessResponse,results:[{...accessResponse.results[0],available:true,reasonCode:'UNKNOWN'}]});
+  const eventReq=validate(eventAccess,'EventAccessDecisionRequest');
+  valid(eventReq,{eventId:'00000000-0000-4000-8000-000000000001',action:'RAG_READ_PUBLIC'});
+  invalid(eventReq,{eventId:'00000000-0000-4000-8000-000000000001',action:'RAG_READ_PUBLIC',actingUserRef:'user'});
+  invalid(eventReq,{eventId:'00000000-0000-4000-8000-000000000001',action:'KNOWLEDGE_MANAGE'});
+  valid(eventReq,{eventId:'00000000-0000-4000-8000-000000000001',action:'KNOWLEDGE_MANAGE',actingUserRef:'user'});
+  const deny=read('event-access-decision-deny.example.json');
+  invalid(validate(eventAccess,'EventAccessDecisionResponse'),{...deny,ownerRef:'private'});
+  const allow=read('event-access-decision-allow.example.json');
+  invalid(validate(eventAccess,'EventAccessDecisionResponse'),{...allow,ownerRef:null});
+  invalid(validate(eventAccess,'EventAccessDecisionResponse'),{...allow,action:'RAG_READ_PUBLIC'});
+  for(const name of ['DocumentDetail','DocumentSummary']) { const item=read((name==='DocumentDetail'?'document-detail':'document-summary')+'.example.json'); invalid(validate(knowledge,name),{...item,review:{canReview:true}}); invalid(validate(knowledge,name),{...item,review:{...item.review,extra:true}}); }
+  assert.equal(read('ai-answer-insufficient-evidence.example.json').outcome,'INSUFFICIENT_EVIDENCE');
+  assert.deepEqual(read('ai-answer-insufficient-evidence.example.json').citations,[]);
+  for(const path of ['/knowledge/documents','/knowledge/documents/{id}/versions','/knowledge/documents/{id}/versions/{n}/submit']) assert.match(knowledge.paths[path].post.responses['503'].description,/AI_KNOWLEDGE_ENCRYPTION_UNAVAILABLE.*retryable=false/);
+});
 const id = '7c2c59d7-77b6-47f8-b537-8930bbd4ba27';
 test('AI chat send success, replay, conflict and quota response contracts', () => {
   const check = validate(chat, 'SendMessageResponse');
