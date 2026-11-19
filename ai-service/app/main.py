@@ -6,10 +6,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.health import router as health_router
+from app.api.internal_content_access import router as content_access_router
 from app.api.internal_quota import router as internal_quota_router
 from app.api.internal_runs import router as internal_runs_router
 from app.api.public_capabilities import router as capabilities_router
+from app.api.public_citations import router as citations_router
 from app.api.public_feedback import router as feedback_router
+from app.api.public_knowledge import router as knowledge_router
 from app.api.public_usage import router as usage_router
 from app.config import Settings
 from app.core.errors import UnexpectedErrorMiddleware, register_error_handlers
@@ -70,9 +73,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(health_router)
     application.include_router(internal_runs_router)
     application.include_router(internal_quota_router)
+    application.include_router(content_access_router)
+    application.include_router(citations_router)
     application.include_router(feedback_router)
     application.include_router(capabilities_router)
     application.include_router(usage_router)
+    application.include_router(knowledge_router)
     return application
 
 

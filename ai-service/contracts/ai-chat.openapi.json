@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Prestige Planner AI Chat - P0 draft",
+    "title": "Prestige Planner AI Chat",
     "version": "0.1.0",
     "description": "MVP-1 AI Chat design draft. NEW operations are not implemented; human Chat compatibility and schemas require owner review."
   },
@@ -1832,7 +1832,7 @@
         "description": "AI variant of message:redacted; notify current participant only, no answer/preview/source content; client clears visible content and caches. Human Chat event stays compatible."
       },
       "Handover": {
-        "description": "NEW (P4, not implemented). Handover operation projection per AI_SERVICE_API_CONTRACT.md section 3 and section 18. A partial response carries the target ID once the conversation exists; GET reads the operation and never re-sends the message.",
+        "description": "NEW (not implemented yet). Handover operation projection per AI_SERVICE_API_CONTRACT.md section 3 and section 18. A partial response carries the target ID once the conversation exists; GET reads the operation and never re-sends the message.",
         "type": "object",
         "additionalProperties": false,
         "required": [

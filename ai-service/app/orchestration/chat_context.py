@@ -1,11 +1,19 @@
 """Fetch run-bound, untrusted conversation data from Chat over the service channel."""
 import asyncio
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import httpx
 from fastapi import HTTPException
 
 from app.providers.errors import PermanentProviderError, TransientProviderError
+
+
+@dataclass(frozen=True)
+class ChatContext:
+    messages: list[dict[str, str]]
+    context_refs: list
+    access_version: str | int
 
 
 class ChatContextSource:
@@ -63,4 +71,4 @@ class ChatContextSource:
                     or not isinstance(message["body"], str)):
                 raise ValueError("Invalid context")
             result.append({"role": message["role"], "content": message["body"]})
-        return result
+        return ChatContext(result, data["contextRefs"], data["accessVersion"])

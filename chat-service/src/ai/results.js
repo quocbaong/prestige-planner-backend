@@ -2,6 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { fail } = require('./errors');
 const { validateKey, hashBody } = require('./idempotency');
 const { runProjection, aiStatusEvent } = require('./projection');
+const { checkMessages } = require('./contentAccess');
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const terminal = new Set(['SUCCEEDED', 'FAILED', 'CANCELLED', 'EXPIRED']);
@@ -54,16 +55,17 @@ function validate(kind, body, key) {
 function event(row) {
   return aiStatusEvent(row.conversation_id, runProjection(row));
 }
-async function handleEvent({ database, checkAccess, emit = require('../realtime/realtime').emitToAiOwner }, kind, body, key) {
+async function handleEvent({ database, checkAccess, checkContentAccess, emit = require('../realtime/realtime').emitToAiOwner }, kind, body, key) {
   validate(kind, body, key);
   const client = await database.connect(), hash = hashBody(body);
   let response, changed, message, row;
   try {
-    let access, accessOwner;
+    let access, accessOwner, sourceAccess;
     if (kind === 'results' && body.status === 'SUCCEEDED') {
       const owner = await client.query(`SELECT c.ai_owner_id FROM ai_run_projections p
         JOIN ai_turns t ON t.id=p.turn_id JOIN conversations c ON c.id=t.conversation_id WHERE p.id=$1`, [body.runId]);
       accessOwner = owner.rows[0]?.ai_owner_id;
+      if (body.contentAccessRefs.length) sourceAccess = (await checkMessages([{ id: 'result', content_access_refs: body.contentAccessRefs }], checkContentAccess)).get('result');
       if (accessOwner) {
         try { access = await checkAccess(accessOwner); } catch { /* fail closed */ }
       }
@@ -99,7 +101,7 @@ async function handleEvent({ database, checkAccess, emit = require('../realtime/
         if (expired) reason = 'AI_TIMEOUT';
         if (!reason && body.status === 'SUCCEEDED') {
           const participant = await client.query('SELECT 1 FROM conversation_participants WHERE conversation_id=$1 AND user_id=$2 AND left_at IS NULL FOR SHARE', [row.conversation_id, row.ai_owner_id]);
-          if (row.ai_owner_id !== accessOwner || !participant.rowCount || !access || access.allowed !== true || !str(access.checkedAt)) reason = 'AI_CONTEXT_REVOKED';
+          if (sourceAccess && sourceAccess !== 'AVAILABLE' || row.ai_owner_id !== accessOwner || !participant.rowCount || !access || access.allowed !== true || !str(access.checkedAt)) reason = 'AI_CONTEXT_REVOKED';
         }
         if (!reason && Date.now() > new Date(row.deadline_at).getTime()) { expired = true; reason = 'AI_TIMEOUT'; }
         if (!reason && body.status === 'SUCCEEDED') {

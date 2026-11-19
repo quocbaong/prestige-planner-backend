@@ -1,0 +1,25 @@
+{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "title": "FAQ",
+  "sourceType": "PLATFORM_FAQ",
+  "scope": "PLATFORM_PUBLIC",
+  "eventId": null,
+  "documentVersion": 1,
+  "version": 1,
+  "approvalStatus": "APPROVED",
+  "indexStatus": "READY",
+  "isActive": true,
+  "effectiveFrom": null,
+  "effectiveTo": null,
+  "locale": "vi-VN",
+  "createdAt": "2026-11-10T10:00:00Z",
+  "updatedAt": "2026-11-10T10:00:00Z",
+  "review": {
+    "canReview": true,
+    "selfReviewException": true
+  },
+  "ownerRef": "00000000-0000-4000-8000-000000000002",
+  "checksum": "placeholder",
+  "text": "Example policy.",
+  "reviewReason": null
+}

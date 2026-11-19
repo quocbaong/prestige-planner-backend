@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const read = p => JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''));
 const collection = read(path.join(__dirname, '../../postman/Prestige-Planner.postman_collection.json'));
-const specs = ['ai-chat-p0.openapi.json', 'ai-knowledge-p0.openapi.json'].map(f => read(path.join(__dirname, f)));
-const folders = collection.item.filter(item => item.name === 'AI (P0 contract, not implemented)');
+const specs = ['ai-chat.openapi.json', 'ai-knowledge.openapi.json'].map(f => read(path.join(__dirname, f)));
+const folders = collection.item.filter(item => item.name === 'AI (contract, not implemented)');
 const expected = [
   ['GET', '/api/v1/ai/capabilities'], ['POST', '/api/v1/chat/ai/conversations'],
   ['GET', '/api/v1/chat/conversations'], ['POST', '/api/v1/chat/conversations/{id}/messages'],
@@ -15,6 +15,16 @@ const expected = [
   ['POST', '/api/v1/chat/ai/conversations/{id}/archive'],
   ['POST', '/api/v1/ai/feedback'], ['GET', '/api/v1/ai/usage/me'],
   ['POST', '/api/v1/ai/knowledge/documents'], ['GET', '/api/v1/ai/knowledge/documents'],
+  ['GET', '/api/v1/ai/citations/{citationId}'],
+  ['GET', '/api/v1/ai/knowledge/documents/{id}'],
+  ['DELETE', '/api/v1/ai/knowledge/documents/{id}'],
+  ['POST', '/api/v1/ai/knowledge/documents/{id}/versions'],
+  ['POST', '/api/v1/ai/knowledge/documents/{id}/versions/{n}/submit'],
+  ['POST', '/api/v1/ai/knowledge/documents/{id}/versions/{n}/review'],
+  ['POST', '/api/v1/ai/knowledge/documents/{id}/versions/{n}/activate'],
+  ['POST', '/api/v1/ai/knowledge/documents/{id}/versions/{n}/withdraw'],
+  ['POST', '/api/v1/ai/knowledge/documents/{id}/reindex'],
+  ['GET', '/api/v1/ai/knowledge/jobs/{id}'],
 ];
 function operation(request) {
   const raw = request.url.raw.split('?')[0].replace(/^\{\{gateway_service_url\}\}/, '');
@@ -34,6 +44,11 @@ test('AI folder covers public OpenAPI operations and required idempotency header
     return `${request.method} ${full}`;
   });
   assert.deepEqual(found.sort(), expected.map(([m, p]) => `${m} ${p}`).sort());
+  const deletion = folders[0].item.find(i => i.name === 'Delete knowledge document').request;
+  const header = operation(deletion).op.parameters.find(p => p.name === 'Idempotency-Key');
+  assert.deepEqual(header, {name:'Idempotency-Key', in:'header', required:true,
+    schema:{type:'string', minLength:1, maxLength:64, pattern:'^[A-Za-z0-9._:-]+$'}});
+  assert.ok(deletion.header.some(h => h.key === 'Idempotency-Key' && h.value === '{{Idempotency-Key}}'));
   const list = folders[0].item.find(i => i.name === 'List AI conversations');
   assert.equal(list.request.url.query.find(q => q.key === 'type').value, 'AI_CHAT');
 });

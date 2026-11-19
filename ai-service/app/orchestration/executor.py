@@ -21,6 +21,10 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from app.config import Settings
+from app.integrations.event_access import EventAccessClient
+from app.knowledge.answer import INSUFFICIENT, OUTPUT_SCHEMA, build_rag_messages, parse_answer
+from app.knowledge.retrieval import budgeted_embedding, retrieve
+from app.orchestration.chat_context import ChatContext
 from app.orchestration.crypto import ResultCipher
 from app.orchestration.outbox import write_answer
 from app.persistence.db import serializable, transaction
@@ -32,6 +36,7 @@ from app.providers.errors import (
     TransientProviderError,
 )
 from app.providers.factory import get_inference_provider
+from app.security.service_token_client import ServiceTokenClient
 from app.usage import budget, quota
 from app.usage.pricing import BudgetUnavailable, Pricing
 
@@ -59,6 +64,8 @@ class Run:
     model: str | None
     pricing_version: str | None
     source_message_id: UUID | None = None
+    authorization_mode: str = "PUBLIC_RAG"
+    context_refs: list | None = None
 
 
 class ContextSource(Protocol):
@@ -131,34 +138,84 @@ class Executor:
         job = ctx.job
         run = await asyncio.to_thread(self._load, job.run_id)
         await ctx.checkpoint()
-        user_messages = self.context.messages(run)
-        if inspect.isawaitable(user_messages):
-            user_messages = await user_messages
+        context = self.context.messages(run)
+        if inspect.isawaitable(context):
+            context = await context
+        user_messages = context.messages if isinstance(context, ChatContext) else context
         await asyncio.to_thread(self._admit, run)
         run = await asyncio.to_thread(self._pin, run)
-        messages = [{"role": "system", "content": self.registry.lookup(run.prompt_version_id)},
-                    *user_messages]
+        prompt = self.registry.lookup(run.prompt_version_id)
+        rag = self.settings.ai_rag_enabled and run.feature != "LOCAL_SMOKE"
+        chunks, revision = [], None
+        if rag:
+            if (not isinstance(context, ChatContext)
+                    or context.context_refs != (run.context_refs or [])):
+                raise PermanentProviderError("AI_CONTEXT_REVOKED")
+            question = next((m["content"] for m in reversed(user_messages)
+                             if m["role"] == "user"), None)
+            if not question:
+                raise PermanentProviderError("AI_INPUT_INVALID")
+            events = EventAccessClient(self.settings, ServiceTokenClient(self.settings))
+            result = await retrieve(
+                self.pool, self.settings, events, question, context.context_refs,
+                run.authorization_mode, self.clock(), run.id,
+                lambda run_id, query: budgeted_embedding(
+                    self.pool, self.settings, self.pricing, run_id, query, run.requester_ref,
+                    run.organization_ref, self.settings.ai_org_cost_limit))
+            if result.embedding_failure_reason:
+                raise PermanentProviderError(result.embedding_failure_reason)
+            chunks, revision = result.chunks[:6], result.event_revision
+            if not chunks:
+                await ctx.complete(self._writer(run, INSUFFICIENT, "INSUFFICIENT_EVIDENCE",
+                                                [], [], []))
+                return
+            event_context = any(ref.get("type") == "EVENT" for ref in context.context_refs)
+            messages = build_rag_messages(prompt, chunks, user_messages, event_context)
+        else:
+            messages = [{"role": "system", "content": prompt}, *user_messages]
         if estimate_input_tokens(messages) > MAX_INPUT_TOKENS * 4:
             raise PermanentProviderError("AI_INPUT_INVALID")
         provider = self.provider_for(run.provider)
         for call_no in (1, 2):  # the original call and at most one repair (Business §16)
             await ctx.checkpoint()
             try:
-                result = await self._call(job, run, provider, messages, call_no)
+                if rag:
+                    result = await self._call(job, run, provider, messages, call_no, OUTPUT_SCHEMA)
+                else:
+                    result = await self._call(job, run, provider, messages, call_no)
+                if rag:
+                    outcome, answer, citations, refs, selected = parse_answer(
+                        result.text, chunks, revision, prompt)
             except OutputInvalidError:
                 if call_no == 2:
                     raise
                 messages = [*messages, {"role": "user", "content": REPAIR_INSTRUCTION}]
+                if rag and estimate_input_tokens(messages) > MAX_INPUT_TOKENS:
+                    raise OutputInvalidError() from None
                 continue
-            answer = (result.text or "").strip()
+            if not rag:
+                answer = (result.text or "").strip()
+                outcome, citations, refs, selected = "ANSWERED", [], [], []
             if not answer:  # adapters already refuse this; never persist an empty answer
                 raise OutputInvalidError(result.usage)
-            await ctx.complete(self._writer(run, answer))
+            if rag and any(row[5] == "EVENT_PUBLIC" for row in selected):
+                try:
+                    decision = await events.read_public(next(row[6] for row in selected
+                                                              if row[5] == "EVENT_PUBLIC"))
+                    if not decision.allowed or decision.revision != revision:
+                        raise ValueError
+                except Exception:
+                    raise PermanentProviderError("AI_CONTEXT_REVOKED") from None
+            await ctx.complete(self._writer(run, answer, outcome, citations, refs, selected))
             return
 
-    def _writer(self, run: Run, answer: str):
+    def _writer(self, run: Run, answer: str, outcome: str, citations: list, refs: list,
+                chunks: list):
         return lambda conn: write_answer(conn, self.cipher, run.id, answer,
-                                         self.settings.ai_result_retention_days)
+                                         self.settings.ai_result_retention_days,
+                                         outcome, citations, refs, chunks,
+                                         self.settings.ai_embedding_index_version,
+                                         self.settings.gemini_embedding_model)
 
     # --- steps (each a short transaction; none is open during the provider call) -------------
 
@@ -166,7 +223,8 @@ class Executor:
         with transaction(self.pool) as conn:
             row = conn.execute(
                 "SELECT id, requester_ref, organization_ref, feature, deadline_at, "
-                "prompt_version_id, provider, model, pricing_version, source_message_id "
+                "prompt_version_id, provider, model, pricing_version, source_message_id, "
+                "authorization_mode, context_refs "
                 "FROM ai_runs WHERE id = %s",
                 (run_id,),
             ).fetchone()
@@ -197,6 +255,10 @@ class Executor:
         prompt_name = SYSTEM_PROMPT if run.feature == "LOCAL_SMOKE" else "chat"
         prompt_version_id, _ = self.registry.pin_for_run(prompt_name)
         with transaction(self.pool) as conn:
+            if prompt_name == "chat" and not self.settings.ai_rag_enabled:
+                prompt_version_id = conn.execute(
+                    "SELECT id FROM prompt_versions WHERE name='chat' AND version='v3'"
+                ).fetchone()[0]
             conn.execute(
                 "UPDATE ai_runs SET prompt_version_id = %s, provider = %s, model = %s, "
                 "pricing_version = %s, updated_at = now() "
@@ -216,7 +278,8 @@ class Executor:
         except BudgetUnavailable:
             raise PermanentProviderError("AI_BUDGET_UNAVAILABLE") from None
 
-    async def _call(self, job, run: Run, provider, messages, call_no: int) -> GenerationResult:
+    async def _call(self, job, run: Run, provider, messages, call_no: int,
+                    output_schema=None) -> GenerationResult:
         price = self._price(run.provider, run.model)
         if run.pricing_version and price.version != run.pricing_version:
             # Pricing config was replaced mid-run; the pinned version no longer resolves.
@@ -229,7 +292,7 @@ class Executor:
                                                                       "high"}
         try:
             result = await asyncio.to_thread(
-                provider.generate, messages, None, None, run.deadline_at,
+                provider.generate, messages, None, output_schema, run.deadline_at,
                 GenerationBudget(max_output), ModelConfig(run.model, thinking),
             )
         except OutputInvalidError as exc:  # answered and billed, but unusable

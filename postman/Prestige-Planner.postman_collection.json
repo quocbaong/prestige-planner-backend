@@ -98,6 +98,31 @@
       "key": "ai_replay_run_id",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "ai_citation_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ai_job_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ai_document_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ai_document_version",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ai_replay_expected_body",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -5992,7 +6017,7 @@
       ]
     },
     {
-      "name": "AI (P0 contract, not implemented)",
+      "name": "AI (contract, not implemented)",
       "description": "Proposed contract only. Use Gateway; configure collection variables and choose ai_expected_status for negative cases. For send replay, set ai_replay_message_id and ai_replay_run_id to the original response IDs and repeat the same clientMessageId/body. Clear ai_expected_status for normal success.",
       "item": [
         {
@@ -6665,7 +6690,7 @@
                   "  if ([401,403,404].includes(pm.response.code)) pm.test('Permission failure has no resource payload', function () { pm.expect(data).not.to.have.property('data'); });",
                   "} else {",
                   "  pm.test('Success response is a JSON object', function () { pm.expect(data).to.be.an('object'); });",
-                  "  pm.test('Required success fields', function () { ['id','title','sourceType','scope','eventId','ownerRef','documentVersion','version','approvalStatus','indexStatus','isActive','effectiveFrom','effectiveTo','locale','checksum','text','createdAt','updatedAt','reviewReason'].forEach(k => pm.expect(data).to.have.property(k)); });",
+                  "  pm.test('Required success fields', function () { ['id','title','sourceType','scope','eventId','ownerRef','documentVersion','version','approvalStatus','indexStatus','isActive','effectiveFrom','effectiveTo','locale','checksum','text','createdAt','updatedAt','reviewReason','review'].forEach(k => pm.expect(data).to.have.property(k)); });",
                   "}"
                 ]
               }
@@ -6767,6 +6792,617 @@
                 "ai",
                 "knowledge",
                 "documents"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get citation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected replay/permission/error status', () => { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "if (pm.response.code >= 400) { const data = pm.response.json(); pm.test('Safe error envelope', () => { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); pm.expect(data.details).to.be.an('array'); }); } else if (pm.response.code !== 204) { const data = pm.response.json(); pm.test('Success response is an object', () => pm.expect(data).to.be.an('object')); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/citations/{{ai_citation_id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "citations",
+                "{{ai_citation_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get knowledge document",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected replay/permission/error status', () => { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "if (pm.response.code >= 400) { const data = pm.response.json(); pm.test('Safe error envelope', () => { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); pm.expect(data.details).to.be.an('array'); }); } else if (pm.response.code !== 204) { const data = pm.response.json(); pm.test('Success response is an object', () => pm.expect(data).to.be.an('object')); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/knowledge/documents/{{ai_document_id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "knowledge",
+                "documents",
+                "{{ai_document_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete knowledge document",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [204];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected replay/permission/error status', () => { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "if (pm.response.code >= 400) { const data = pm.response.json(); pm.test('Safe error envelope', () => { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); pm.expect(data.details).to.be.an('array'); }); } else if (pm.response.code !== 204) { const data = pm.response.json(); pm.test('Success response is an object', () => pm.expect(data).to.be.an('object')); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/knowledge/documents/{{ai_document_id}}?expectedVersion={{ai_expected_version}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "knowledge",
+                "documents",
+                "{{ai_document_id}}"
+              ],
+              "query": [
+                {
+                  "key": "expectedVersion",
+                  "value": "{{ai_expected_version}}"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create knowledge version",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200,201];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected replay/permission/error status', () => { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "if (pm.response.code >= 400) { const data = pm.response.json(); pm.test('Safe error envelope', () => { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); pm.expect(data.details).to.be.an('array'); }); } else if (pm.response.code !== 204) { const data = pm.response.json(); pm.test('Success response is an object', () => pm.expect(data).to.be.an('object')); }",
+                  "if (pm.response.code < 300 && pm.collectionVariables.get('ai_replay_expected_body')) pm.test('Replay matches the saved response', () => pm.expect(pm.response.json()).to.eql(JSON.parse(pm.collectionVariables.get('ai_replay_expected_body'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/knowledge/documents/{{ai_document_id}}/versions",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "knowledge",
+                "documents",
+                "{{ai_document_id}}",
+                "versions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedVersion\": 1,\n  \"title\": \"Example FAQ\",\n  \"text\": \"Example policy.\",\n  \"locale\": \"vi-VN\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Submit knowledge version",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected replay/permission/error status', () => { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "if (pm.response.code >= 400) { const data = pm.response.json(); pm.test('Safe error envelope', () => { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); pm.expect(data.details).to.be.an('array'); }); } else if (pm.response.code !== 204) { const data = pm.response.json(); pm.test('Success response is an object', () => pm.expect(data).to.be.an('object')); }",
+                  "if (pm.response.code < 300 && pm.collectionVariables.get('ai_replay_expected_body')) pm.test('Replay matches the saved response', () => pm.expect(pm.response.json()).to.eql(JSON.parse(pm.collectionVariables.get('ai_replay_expected_body'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/knowledge/documents/{{ai_document_id}}/versions/{{ai_document_version}}/submit",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "knowledge",
+                "documents",
+                "{{ai_document_id}}",
+                "versions",
+                "{{ai_document_version}}",
+                "submit"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedVersion\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Review knowledge version",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected replay/permission/error status', () => { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "if (pm.response.code >= 400) { const data = pm.response.json(); pm.test('Safe error envelope', () => { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); pm.expect(data.details).to.be.an('array'); }); } else if (pm.response.code !== 204) { const data = pm.response.json(); pm.test('Success response is an object', () => pm.expect(data).to.be.an('object')); }",
+                  "if (pm.response.code < 300 && pm.collectionVariables.get('ai_replay_expected_body')) pm.test('Replay matches the saved response', () => pm.expect(pm.response.json()).to.eql(JSON.parse(pm.collectionVariables.get('ai_replay_expected_body'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/knowledge/documents/{{ai_document_id}}/versions/{{ai_document_version}}/review",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "knowledge",
+                "documents",
+                "{{ai_document_id}}",
+                "versions",
+                "{{ai_document_version}}",
+                "review"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedVersion\": 1,\n  \"decision\": \"APPROVE\",\n  \"reason\": \"Meets policy requirements\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Activate knowledge version",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected replay/permission/error status', () => { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "if (pm.response.code >= 400) { const data = pm.response.json(); pm.test('Safe error envelope', () => { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); pm.expect(data.details).to.be.an('array'); }); } else if (pm.response.code !== 204) { const data = pm.response.json(); pm.test('Success response is an object', () => pm.expect(data).to.be.an('object')); }",
+                  "if (pm.response.code < 300 && pm.collectionVariables.get('ai_replay_expected_body')) pm.test('Replay matches the saved response', () => pm.expect(pm.response.json()).to.eql(JSON.parse(pm.collectionVariables.get('ai_replay_expected_body'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/knowledge/documents/{{ai_document_id}}/versions/{{ai_document_version}}/activate",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "knowledge",
+                "documents",
+                "{{ai_document_id}}",
+                "versions",
+                "{{ai_document_version}}",
+                "activate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedVersion\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Withdraw knowledge version",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected replay/permission/error status', () => { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "if (pm.response.code >= 400) { const data = pm.response.json(); pm.test('Safe error envelope', () => { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); pm.expect(data.details).to.be.an('array'); }); } else if (pm.response.code !== 204) { const data = pm.response.json(); pm.test('Success response is an object', () => pm.expect(data).to.be.an('object')); }",
+                  "if (pm.response.code < 300 && pm.collectionVariables.get('ai_replay_expected_body')) pm.test('Replay matches the saved response', () => pm.expect(pm.response.json()).to.eql(JSON.parse(pm.collectionVariables.get('ai_replay_expected_body'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/knowledge/documents/{{ai_document_id}}/versions/{{ai_document_version}}/withdraw",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "knowledge",
+                "documents",
+                "{{ai_document_id}}",
+                "versions",
+                "{{ai_document_version}}",
+                "withdraw"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedVersion\": 1,\n  \"reason\": \"Source no longer applies\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reindex knowledge document",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [202];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected replay/permission/error status', () => { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "if (pm.response.code >= 400) { const data = pm.response.json(); pm.test('Safe error envelope', () => { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); pm.expect(data.details).to.be.an('array'); }); } else if (pm.response.code !== 204) { const data = pm.response.json(); pm.test('Success response is an object', () => pm.expect(data).to.be.an('object')); }",
+                  "if (pm.response.code < 300 && pm.collectionVariables.get('ai_replay_expected_body')) pm.test('Replay matches the saved response', () => pm.expect(pm.response.json()).to.eql(JSON.parse(pm.collectionVariables.get('ai_replay_expected_body'))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/knowledge/documents/{{ai_document_id}}/reindex",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "knowledge",
+                "documents",
+                "{{ai_document_id}}",
+                "reindex"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedVersion\": 1,\n  \"documentVersion\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get knowledge job",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const successStatuses = [200];",
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected success or selected replay/permission/error status', () => { if (expected) pm.expect(pm.response.code).to.eql(Number(expected)); else pm.expect(successStatuses).to.include(pm.response.code); });",
+                  "if (pm.response.code >= 400) { const data = pm.response.json(); pm.test('Safe error envelope', () => { pm.expect(Object.keys(data).sort()).to.eql(['code','correlationId','details','message']); pm.expect(data.details).to.be.an('array'); }); } else if (pm.response.code !== 204) { const data = pm.response.json(); pm.test('Success response is an object', () => pm.expect(data).to.be.an('object')); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/knowledge/jobs/{{ai_job_id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "knowledge",
+                "jobs",
+                "{{ai_job_id}}"
               ]
             }
           },

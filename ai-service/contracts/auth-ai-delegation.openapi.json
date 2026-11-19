@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Auth AI delegation and service identity P0",
+    "title": "Auth AI delegation and service identity",
     "version": "0.1.0",
     "description": "NEW / PROPOSED design for Auth owner review; no Gateway route for /internal/** or /api/v1/internal/**. Grant in memory only; introspect on every tool call. X-Service-Token is not delegation. Owner checks both service JWT and execution grant, current ownership, signature, audience, type, scope, subject, run, resources and expiry. Fail closed. Intent stores references, never access or refresh tokens. Operations are not implemented or routed."
   },

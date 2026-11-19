@@ -35,6 +35,17 @@ class Settings:
     ai_enabled: bool = False
     ai_chat_enabled: bool = False
     ai_rag_enabled: bool = False
+    ai_knowledge_enabled: bool = False
+    ai_knowledge_self_review_enabled: bool = False
+    ai_knowledge_max_sources_per_event: int = 10
+    ai_knowledge_max_active_jobs_per_scope: int = 2
+    ai_rag_top_k: int = 6
+    ai_rag_chunk_tokens: int = 600
+    ai_rag_chunk_overlap: int = 80
+    ai_embedding_index_version: str = ""
+    ai_event_access_timeout_seconds: int = 3
+    ai_knowledge_encryption_key: Secret = field(default_factory=Secret)
+    ai_knowledge_encryption_previous_keys: Secret = field(default_factory=Secret)
     ai_personal_tools_enabled: bool = False
     ai_copilot_enabled: bool = False
     ai_provider: str = ""
@@ -141,6 +152,10 @@ class Settings:
         providers = values.get("ai_inference_providers", defaults.ai_inference_providers).split(",")
         if any(p.strip() not in {"deepseek", "gemini"} for p in providers):
             raise ValueError("Invalid AI_INFERENCE_PROVIDERS")
+        if values.get("ai_rag_chunk_overlap", defaults.ai_rag_chunk_overlap) >= values.get(
+            "ai_rag_chunk_tokens", defaults.ai_rag_chunk_tokens
+        ):
+            raise ValueError("Invalid AI_RAG_CHUNK_OVERLAP")
         url = values.get("ai_base_url", "")
         if url:
             try:

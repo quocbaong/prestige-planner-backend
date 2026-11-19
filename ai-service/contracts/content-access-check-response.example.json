@@ -1,0 +1,16 @@
+{
+  "checkedAt": "2026-11-18T10:00:00Z",
+  "results": [
+    {
+      "ref": {
+        "owner": "ai-service",
+        "resourceType": "knowledge-document",
+        "resourceId": "00000000-0000-4000-8000-000000000001",
+        "revision": "1",
+        "accessScope": "PLATFORM_PUBLIC"
+      },
+      "available": true,
+      "reasonCode": null
+    }
+  ]
+}

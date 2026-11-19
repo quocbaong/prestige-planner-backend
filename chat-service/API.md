@@ -6,7 +6,7 @@ Conversation, participant and message database fields use snake_case. PostgreSQL
 
 ## AI_CHAT
 
-The [AI Chat OpenAPI contract](../ai-service/contracts/ai-chat-p0.openapi.json) defines the wire schemas. AI conversations have one owner (ATTENDEE or ORGANIZER); the assistant is a server-owned virtual actor, not a participant. P2 uses server-bound `PUBLIC_RAG` authorization and no personal tools.
+The [AI Chat OpenAPI contract](../ai-service/contracts/ai-chat.openapi.json) defines the wire schemas. AI conversations have one owner (ATTENDEE or ORGANIZER); the assistant is a server-owned virtual actor, not a participant. P2 uses server-bound `PUBLIC_RAG` authorization and no personal tools.
 
 * `POST /ai/conversations` takes `Idempotency-Key` and `{ "context": { "type": "EVENT", "eventId": "<event-id>" }, "locale": "vi-VN" }`; both fields are optional, locale defaults to `vi-VN` and also accepts `en-US`. Returns the conversation projection with 201, or 200 on replay. `GET /conversations?type=AI_CHAT` lists the caller's AI conversations; omitted type defaults to `HUMAN_CHAT`.
 * `POST /conversations/{id}/messages` accepts `{clientMessageId,kind:"TEXT",body}` (1–4000 Unicode characters after trimming), derives identity and role from authentication, and returns 201 or replay 200 `{message,aiRun,correlationId}`. Clients cannot submit sender role or assistant payload. Chat message fields stay snake_case and seq remains a decimal string. See the [full success fixture](../ai-service/contracts/ai-send-success.example.json).
@@ -123,3 +123,7 @@ Browser origins must be included in `GATEWAY_CORS_ALLOWED_ORIGINS`. `CHAT_SOCKET
 ## Operational endpoints
 
 The internal endpoints `/actuator/health/liveness` and `/actuator/health/readiness` do not require a JWT. `/api/v1/chat/health` and `/api/v1/chat/ready` require a bearer token. Readiness reports PostgreSQL, Redis and, after the Order event consumer is started, its Kafka consumer status. See [README.md](README.md) for configuration and deployment.
+
+For AI_CHAT history, source references are rechecked on each read. Withdrawn or forbidden sources permanently redact the assistant message and clear its preview; unavailable checks withhold its body and payload for that response without persisting a redaction. The message keeps its id and seq and returns `contentStatus: "REDACTED"` with null body and payload. AI owner socket event `message:redacted` contains exactly `{conversationId, messageId, contentStatus: "REDACTED"}`; human-chat events are unchanged.
+
+`POST /internal/v1/content-invalidations` accepts service JWT `sub=ai-service`, `aud=chat-service`, scope `chat:content-invalidate`. The Idempotency-Key equals the eventId. Body: `{schemaVersion:1,eventId,occurredAt,reason,refs:[{owner,resourceType,resourceId}]}`, with reason `WITHDRAWN`, `DELETED`, or `SCOPE_REVOKED`. It returns `{accepted:true,redactedCount}`; same-key replay returns the original response and a changed body returns 409 `IDEMPOTENCY_CONFLICT`.

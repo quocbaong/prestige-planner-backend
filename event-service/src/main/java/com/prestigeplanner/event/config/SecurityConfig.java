@@ -56,6 +56,44 @@ public class SecurityConfig {
     }
 
     @Bean
+    @org.springframework.core.annotation.Order(1)
+    SecurityFilterChain aiReadSecurity(HttpSecurity http, ObjectMapper mapper,
+            @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwks,
+            @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer,
+            @Value("${prestigeplanner.event.service-audience:event-service}") String audience) throws Exception {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwks).build();
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(issuer), jwt -> {
+                    boolean valid = "service".equals(jwt.getClaimAsString("typ"))
+                            && "ai-service".equals(jwt.getSubject()) && jwt.hasClaim("scope")
+                            && jwt.getAudience() != null && jwt.getAudience().contains(audience);
+                    return valid ? org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.success()
+                            : org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.failure(
+                                    new org.springframework.security.oauth2.core.OAuth2Error("invalid_token"));
+                }));
+        return http.securityMatcher("/api/v1/internal/ai-read/**")
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/internal/ai-read/event-access-decisions")
+                        .hasAuthority("SCOPE_event:access-decision").anyRequest().denyAll())
+                .oauth2ResourceServer(oauth -> oauth
+                        .authenticationEntryPoint((request, response, exception) ->
+                                SecurityErrorResponse.write(mapper, request, response, HttpStatus.UNAUTHORIZED,
+                                        "AUTHENTICATION_REQUIRED", "Authentication required"))
+                        .jwt(jwt -> jwt.decoder(decoder)))
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, exception) ->
+                                SecurityErrorResponse.write(mapper, request, response, HttpStatus.UNAUTHORIZED,
+                                        "AUTHENTICATION_REQUIRED", "Authentication required"))
+                        .accessDeniedHandler((request, response, exception) ->
+                                SecurityErrorResponse.write(mapper, request, response, HttpStatus.FORBIDDEN,
+                                        "EVENT_ACCESS_DENIED", "Access denied")))
+                .build();
+    }
+
+    @Bean
     SecurityFilterChain security(
             HttpSecurity http, JwtAuthenticationConverter jwtAuthenticationConverter,
             ObjectMapper objectMapper)

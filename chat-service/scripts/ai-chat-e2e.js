@@ -2,12 +2,12 @@
 const { randomUUID } = require('node:crypto');
 const { io } = require('socket.io-client');
 
-const required = ['P2_BASE_URL', 'P2_A_EMAIL', 'P2_A_PASSWORD', 'P2_B_EMAIL', 'P2_B_PASSWORD'];
+const required = ['AI_E2E_BASE_URL', 'AI_E2E_A_EMAIL', 'AI_E2E_A_PASSWORD', 'AI_E2E_B_EMAIL', 'AI_E2E_B_PASSWORD'];
 const missing = required.filter(name => !process.env[name]);
 if (missing.length) throw new Error(`Missing runtime variables: ${missing.join(', ')}`);
-const base = new URL(process.env.P2_BASE_URL);
+const base = new URL(process.env.AI_E2E_BASE_URL);
 if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.pathname !== '/' || base.search || base.hash) {
-  throw new Error('P2_BASE_URL must be a Gateway origin without credentials or path');
+  throw new Error('AI_E2E_BASE_URL must be a Gateway origin without credentials or path');
 }
 const origin = base.origin;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -30,8 +30,8 @@ async function login(email, password) {
   return result.data.accessToken;
 }
 async function main() {
-  const a = await login(process.env.P2_A_EMAIL, process.env.P2_A_PASSWORD);
-  const b = await login(process.env.P2_B_EMAIL, process.env.P2_B_PASSWORD);
+  const a = await login(process.env.AI_E2E_A_EMAIL, process.env.AI_E2E_A_PASSWORD);
+  const b = await login(process.env.AI_E2E_B_EMAIL, process.env.AI_E2E_B_PASSWORD);
   const capabilities = await request('/api/v1/ai/capabilities', { token: a });
   check(capabilities.status === 200 && capabilities.data.features?.aiChat?.enabled === true, 'AI chat capability unavailable');
   console.log('capabilities: aiChat enabled');
@@ -102,7 +102,7 @@ async function main() {
     });
     check(human.status === 201 && human.data.message?.id, `Human send failed (HTTP ${human.status})`);
     console.log(`human conversationId=${humanId} messageId=${human.data.message.id} status=201`);
-    console.log('PASS: P2 Gateway checks');
+    console.log('PASS: AI chat Gateway checks');
   } finally { socket.disconnect(); }
 }
 main().catch(error => { console.error(`FAIL: ${error.message}`); process.exitCode = 1; });

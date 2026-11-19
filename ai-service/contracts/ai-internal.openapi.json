@@ -3,7 +3,7 @@
   "info": {
     "title": "AI and Chat internal MVP-1 draft",
     "version": "0.1.0",
-    "description": "P0 MVP-1 internal design; endpoints are not public or implemented. Service authentication, delegated grant transport, Event context references and ACK response follow the agreed contract. Authorization, run binding, replay and token handling require integration verification."
+    "description": "Internal design; endpoints are not public or implemented. Service authentication, delegated grant transport, Event context references and ACK response follow the agreed contract. Authorization, run binding, replay and token handling require integration verification."
   },
   "security": [
     {
@@ -29,6 +29,16 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "Replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispatchResult"
+                }
+              }
+            }
+          },
           "202": {
             "description": "Success",
             "content": {
@@ -95,16 +105,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Replay",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DispatchResult"
                 }
               }
             }
@@ -824,6 +824,182 @@
           }
         }
       }
+    },
+    "/internal/v1/content-access-checks": {
+      "post": {
+        "description": "AI-owned. Caller chat-service; service JWT typ=service, aud=ai-service, sub=chat-service, scope ai:content-access:check. Results correspond to refs in request order; unknown owner or resourceType is unavailable with UNKNOWN.",
+        "security": [
+          {
+            "serviceJwt": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContentAccessCheckRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentAccessCheckResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/v1/content-invalidations": {
+      "post": {
+        "description": "Chat-owned. Caller ai-service; service JWT typ=service, aud=chat-service, sub=ai-service, scope chat:content-invalidate. Idempotency-Key equals eventId; same key and body replays the acknowledgement, different body returns 409 IDEMPOTENCY_CONFLICT.",
+        "security": [
+          {
+            "serviceJwt": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContentInvalidationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentInvalidationAck"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Safe error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1114,7 +1290,7 @@
           "accessVersion": {
             "type": "string",
             "minLength": 1,
-            "description": "Opaque value produced by Chat for PUBLIC_RAG as 'public_rag:' + checkedAt from the Auth access-check in this request. DELEGATED runs (P4) will carry Auth's introspected accessVersion instead."
+            "description": "Opaque value produced by Chat for PUBLIC_RAG as 'public_rag:' + checkedAt from the Auth access-check in this request. DELEGATED runs (not implemented yet) will carry Auth's introspected accessVersion instead."
           }
         },
         "required": [
@@ -1838,6 +2014,213 @@
               }
             }
           }
+        ]
+      },
+      "ContentAccessRef": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "owner": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 1
+          },
+          "accessScope": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "owner",
+          "resourceType",
+          "resourceId",
+          "revision",
+          "accessScope"
+        ]
+      },
+      "ContentAccessCheckRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "refs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/ContentAccessRef"
+            }
+          }
+        },
+        "required": [
+          "refs"
+        ]
+      },
+      "ContentAccessCheckResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/ContentAccessRef"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "reasonCode": {
+            "enum": [
+              null,
+              "WITHDRAWN",
+              "DELETED",
+              "FORBIDDEN",
+              "UNKNOWN"
+            ]
+          }
+        },
+        "required": [
+          "ref",
+          "available",
+          "reasonCode"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "available": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "reasonCode": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "reasonCode": {
+                  "enum": [
+                    "WITHDRAWN",
+                    "DELETED",
+                    "FORBIDDEN",
+                    "UNKNOWN"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ContentAccessCheckResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "results": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/ContentAccessCheckResult"
+            }
+          }
+        },
+        "required": [
+          "checkedAt",
+          "results"
+        ]
+      },
+      "InvalidationRef": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "owner": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resourceId": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "owner",
+          "resourceType",
+          "resourceId"
+        ]
+      },
+      "ContentInvalidationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "enum": [
+              "WITHDRAWN",
+              "DELETED",
+              "SCOPE_REVOKED"
+            ]
+          },
+          "refs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/InvalidationRef"
+            }
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "eventId",
+          "occurredAt",
+          "reason",
+          "refs"
+        ]
+      },
+      "ContentInvalidationAck": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "const": true
+          },
+          "redactedCount": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "accepted",
+          "redactedCount"
         ]
       }
     }

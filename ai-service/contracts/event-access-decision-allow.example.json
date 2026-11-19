@@ -1,0 +1,10 @@
+{
+  "eventId": "00000000-0000-4000-8000-000000000001",
+  "action": "KNOWLEDGE_MANAGE",
+  "allowed": true,
+  "reasonCode": null,
+  "visibility": "PUBLIC",
+  "ownerRef": "00000000-0000-4000-8000-000000000002",
+  "revision": "1",
+  "checkedAt": "2026-11-18T10:00:00Z"
+}

@@ -3,7 +3,7 @@
   "info": {
     "title": "AI knowledge and capabilities MVP-1 draft",
     "version": "0.1.0",
-    "description": "P0 target; operations are not implemented. Document summary and authorization require owner review."
+    "description": "Target design; operations are not implemented. Document summary and authorization require owner review."
   },
   "servers": [
     {
@@ -434,7 +434,7 @@
             }
           },
           "503": {
-            "description": "Safe error",
+            "description": "AI_KNOWLEDGE_ENCRYPTION_UNAVAILABLE: EVENT_OWNER_ONLY encryption key missing or unusable; retryable=false. Other service-unavailable errors may also occur.",
             "content": {
               "application/json": {
                 "schema": {
@@ -708,6 +708,17 @@
               "type": "integer",
               "minimum": 1
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
           }
         ],
         "responses": {
@@ -895,7 +906,7 @@
             }
           },
           "503": {
-            "description": "Safe error",
+            "description": "AI_KNOWLEDGE_ENCRYPTION_UNAVAILABLE: EVENT_OWNER_ONLY encryption key missing or unusable; retryable=false. Other service-unavailable errors may also occur.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1024,7 +1035,7 @@
             }
           },
           "503": {
-            "description": "Safe error",
+            "description": "AI_KNOWLEDGE_ENCRYPTION_UNAVAILABLE: EVENT_OWNER_ONLY encryption key missing or unusable; retryable=false. Other service-unavailable errors may also occur.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1049,7 +1060,7 @@
     "/knowledge/documents/{id}/versions/{n}/review": {
       "post": {
         "operationId": "reviewVersion",
-        "description": "Moderation permission; self-review controlled by backend policy, default off and off in production.",
+        "description": "Moderation permission; self-review is off by default and permitted only via the audited single-Admin exception AI_KNOWLEDGE_SELF_REVIEW_ENABLED.",
         "parameters": [
           {
             "name": "id",
@@ -2524,6 +2535,9 @@
               "string",
               "null"
             ]
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewCapability"
           }
         },
         "required": [
@@ -2545,7 +2559,8 @@
           "text",
           "createdAt",
           "updatedAt",
-          "reviewReason"
+          "reviewReason",
+          "review"
         ]
       },
       "DocumentPage": {
@@ -2695,7 +2710,8 @@
           "effectiveTo",
           "locale",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "review"
         ],
         "properties": {
           "id": {
@@ -2782,6 +2798,9 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewCapability"
           }
         }
       },
@@ -2911,6 +2930,23 @@
           "items",
           "hasMore",
           "nextCursor"
+        ]
+      },
+      "ReviewCapability": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "canReview": {
+            "type": "boolean"
+          },
+          "selfReviewException": {
+            "type": "boolean",
+            "description": "Caller is the creator/submitter and approval is allowed only through the audited single-Admin exception AI_KNOWLEDGE_SELF_REVIEW_ENABLED."
+          }
+        },
+        "required": [
+          "canReview",
+          "selfReviewException"
         ]
       }
     }

@@ -3,7 +3,7 @@
   "info": {
     "title": "PROPOSED owner AI minimal reads",
     "version": "0.1.0",
-    "description": "P0 design for owner review, not implemented. Reviews/export and sales-snapshots are P8/P9 and out of P0 scope. Event public search/detail DTOs are whitelist projections; visibility and access policy must be audited before use."
+    "description": "Design for owner review, not implemented. Reviews/export and sales-snapshots are later work, out of this contract's scope. Event public search/detail DTOs are whitelist projections; visibility and access policy must be audited before use."
   },
   "paths": {
     "/api/v1/internal/ai-read/orders/search": {

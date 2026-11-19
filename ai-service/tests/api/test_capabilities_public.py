@@ -65,3 +65,36 @@ def test_chat_dependencies(monkeypatch, changes, dependencies, enabled, reason):
     feature = TestClient(app).get("/api/v1/ai/capabilities").json()["features"]["aiChat"]
     assert feature == {"enabled": enabled, "reasonCode": reason}
 
+
+@pytest.mark.parametrize("role,ready,enabled,reason", [
+    ("ADMIN", True, True, None),
+    ("ORGANIZER", True, True, None),
+    ("ATTENDEE", True, False, "FEATURE_DISABLED"),
+    ("ADMIN", False, False, "AI_PROVIDER_UNAVAILABLE"),
+])
+def test_knowledge_capability(monkeypatch, role, ready, enabled, reason):
+    app = create_app(Settings(ai_enabled=True, ai_knowledge_enabled=True))
+    app.dependency_overrides[require_user] = lambda: Principal("alice", role)
+    monkeypatch.setattr("app.api.public_capabilities.dependency_status", lambda _: (ready, False))
+    feature = TestClient(app).get("/api/v1/ai/capabilities").json()["features"]["knowledge"]
+    assert feature == {"enabled": enabled, "reasonCode": reason}
+
+
+@pytest.mark.parametrize("rag,key,worker,enabled,reason", [
+    (True, True, True, True, None),
+    (False, True, True, False, "FEATURE_DISABLED"),
+    (True, False, True, False, "AI_PROVIDER_UNAVAILABLE"),
+    (True, True, False, False, "AI_PROVIDER_UNAVAILABLE"),
+])
+def test_rag_capability(monkeypatch, rag, key, worker, enabled, reason):
+    settings = Settings(ai_enabled=True, ai_chat_enabled=True, ai_rag_enabled=rag,
+                        deepseek_api_key=Secret("test"),
+                        gemini_api_key=Secret("test" if key else ""),
+                        chat_internal_url="http://chat", auth_internal_url="http://auth",
+                        service_client_secret_ai_service=Secret("test"))
+    app = create_app(settings)
+    app.dependency_overrides[require_user] = lambda: Principal("alice", "ATTENDEE")
+    monkeypatch.setattr("app.api.public_capabilities.dependency_status", lambda _: (True, worker))
+    feature = TestClient(app).get("/api/v1/ai/capabilities").json()["features"]["rag"]
+    assert feature == {"enabled": enabled, "reasonCode": reason}
+
