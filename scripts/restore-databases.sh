@@ -43,8 +43,8 @@ for service in $databases; do
 done
 
 # The dump drops and recreates every role, including the superuser this session runs as.
-# chat_db columns also carry a pg_attver column option that PostgreSQL 16 refuses to set
-# again; it holds no data, so those statements are skipped.
+# PostgreSQL 16.16 stamps a pg_attver option on every new column, and servers older than
+# 16.16 refuse to set it; it holds no data, so those statements are skipped.
 core_user="$($compose exec -T core-postgres sh -c 'printf %s "$POSTGRES_USER"')"
 gzip -dc "$1" \
   | sed -e "/^DROP ROLE IF EXISTS $core_user;\$/d" -e "/^CREATE ROLE $core_user;\$/d" \
