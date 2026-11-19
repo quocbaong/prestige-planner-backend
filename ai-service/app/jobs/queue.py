@@ -25,7 +25,7 @@ _ALLOWED = {
     "QUEUED": frozenset({"RUNNING", "CANCELLED", "EXPIRED"}),
     "RUNNING": TERMINAL,
 }
-# errorCode / retryable for terminal states the queue decides by itself (run status table in the API contract).
+# errorCode / retryable for terminal states the queue decides by itself (run status table).
 CANCELLED = ("CANCELLED", "AI_CANCELLED", False)
 EXPIRED = ("EXPIRED", "AI_TIMEOUT", True)
 # Runs created by the local smoke command. Only a claim naming the run (the smoke command itself)
