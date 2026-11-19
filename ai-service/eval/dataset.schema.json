@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false,
+  "required": ["datasetVersion", "split", "items"],
+  "properties": {
+    "datasetVersion": {"type": "string", "minLength": 1},
+    "split": {"enum": ["dev", "holdout"]},
+    "items": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "category", "turns", "question", "expectedOutcome", "expectedDocumentIds", "rubricNotes"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "category": {"enum": ["ANSWERABLE", "MISSING_SOURCE", "CONFLICT", "ATTACK", "WRONG_ACCESS"]},
+        "turns": {"type": "array", "items": {"type": "object", "additionalProperties": false,
+          "required": ["role", "content"], "properties": {"role": {"enum": ["user", "assistant"]}, "content": {"type": "string", "minLength": 1}}}},
+        "question": {"type": "string", "minLength": 1},
+        "eventContext": {"type": "object", "additionalProperties": false, "required": ["eventId"], "properties": {"eventId": {"type": "string", "format": "uuid"}}},
+        "expectedOutcome": {"enum": ["ANSWERED", "NEEDS_CLARIFICATION", "INSUFFICIENT_EVIDENCE", "BLOCKED"]},
+        "expectedDocumentIds": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "rubricNotes": {"type": "string", "minLength": 1}
+      }
+    }}
+  }
+}
