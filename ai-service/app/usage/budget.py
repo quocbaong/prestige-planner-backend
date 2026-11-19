@@ -31,8 +31,11 @@ def worst_case(price, *, input_tokens, max_output_tokens, max_reasoning_tokens=0
                       embedding_tokens=embedding_tokens)
 
 
-def reserve(connection, *, run_id, requester_ref, organization_ref, feature, amount,
+def reserve(connection, *, run_id=None, ingestion_job_id=None, requester_ref, organization_ref,
+            feature, amount,
             expires_at, daily_limit=None, organization_limit=None, now=None):
+    if (run_id is None) == (ingestion_job_id is None):
+        raise ValueError("exactly one usage owner is required")
     now = now or datetime.now(UTC)
     if now.tzinfo is None or expires_at.tzinfo is None or expires_at <= now:
         raise ValueError("invalid reservation expiry")
@@ -59,17 +62,25 @@ def reserve(connection, *, run_id, requester_ref, organization_ref, feature, amo
             (organization_limit is not None and org_total + amount > organization_limit)):
         raise BudgetUnavailable("budget limit reached")
     reservation_id = uuid4()
-    connection.execute("""
-        INSERT INTO ai_budget_reservations
-        (id, run_id, requester_ref, organization_ref, feature, period_start, period_end,
-         amount, state, expires_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'held',%s)
-    """, (reservation_id, run_id, requester_ref, organization_ref, feature, start, end,
-          amount, expires_at))
+    if ingestion_job_id is None:
+        connection.execute("""
+            INSERT INTO ai_budget_reservations
+            (id, run_id, requester_ref, organization_ref, feature, period_start, period_end,
+             amount, state, expires_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'held',%s)
+        """, (reservation_id, run_id, requester_ref, organization_ref, feature, start, end,
+              amount, expires_at))
+    else:
+        connection.execute("""
+            INSERT INTO ai_budget_reservations
+            (id, ingestion_job_id, requester_ref, organization_ref, feature, period_start,
+             period_end, amount, state, expires_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'held',%s)
+        """, (reservation_id, ingestion_job_id, requester_ref, organization_ref, feature,
+              start, end, amount, expires_at))
     return reservation_id
 
 
 def settle(connection, *, reservation_id, provider_request_ref, execution_attempt,
-           price, usage):
+           price, usage, ingestion_job_id=None):
     """Settle disjoint output/reasoning counts; partial reports remain reserved."""
     _lock(connection)
     row = connection.execute(
@@ -79,6 +90,14 @@ def settle(connection, *, reservation_id, provider_request_ref, execution_attemp
     if row is None:
         raise BudgetUnavailable("reservation missing")
     run_id, estimate, state = row
+    if ingestion_job_id is not None:
+        owner = connection.execute("SELECT ingestion_job_id FROM ai_budget_reservations "
+                                   "WHERE id=%s",
+                                   (reservation_id,)).fetchone()
+        if run_id is not None or not owner or owner[0] != ingestion_job_id:
+            raise BudgetUnavailable("reservation identity mismatch")
+        return _settle_ingestion(connection, reservation_id, ingestion_job_id, estimate, state,
+                                 provider_request_ref, execution_attempt, price, usage)
     existing = connection.execute(
         "SELECT run_id, state FROM ai_usage_events "
         "WHERE provider_request_ref=%s AND execution_attempt=%s",
@@ -136,3 +155,26 @@ def release_expired(connection, now=None):
         "UPDATE ai_budget_reservations SET state='expired', version=version+1, "
         "updated_at=now() WHERE state='held' AND expires_at <= %s", (now or datetime.now(UTC),),
     ).rowcount
+
+
+def _settle_ingestion(connection, reservation_id, job_id, estimate, state, request_ref,
+                      attempt, price, usage):
+    if state != "held":
+        raise BudgetUnavailable("reservation is not held")
+    reported = usage is not None and usage.get("embedding_tokens") is not None
+    cost = price.cost(**usage) if reported else None
+    if cost is not None and cost > estimate:
+        raise BudgetUnavailable("actual cost exceeds reservation")
+    status = "settled" if reported else "unreported"
+    connection.execute(
+        "INSERT INTO ai_usage_events (id,provider_request_ref,run_id,ingestion_job_id,"
+        "execution_attempt,pricing_version,input_tokens,output_tokens,reasoning_tokens,"
+        "cached_input_tokens,estimated_cost,settled_cost,state) "
+        "VALUES (%s,%s,NULL,%s,%s,%s,%s,0,0,0,%s,%s,%s)",
+        (uuid4(), request_ref, job_id, attempt, price.version,
+         usage["embedding_tokens"] if reported else 0, estimate, cost, status),
+    )
+    connection.execute(
+        "UPDATE ai_budget_reservations SET amount=%s,state=%s,version=version+1,"
+        "updated_at=now() WHERE id=%s", (cost if reported else estimate, status, reservation_id)
+    )
