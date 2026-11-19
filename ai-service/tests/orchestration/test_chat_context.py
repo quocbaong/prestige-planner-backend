@@ -45,8 +45,11 @@ async def test_request_and_provider_messages():
         return httpx.Response(200, json=payload())
 
     source = ChatContextSource("http://chat", Tokens(), transport=httpx.MockTransport(handler))
-    assert await source.messages(item) == [{"role": "user", "content": "hello"},
-                                           {"role": "assistant", "content": "hi"}]
+    context = await source.messages(item)
+    assert context.messages == [{"role": "user", "content": "hello"},
+                                {"role": "assistant", "content": "hi"}]
+    assert context.context_refs == []
+    assert context.access_version == 1
 
 
 @pytest.mark.anyio

@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from psycopg import Connection
 
 from app.orchestration.crypto import ResultCipher
+from app.providers.errors import PermanentProviderError
 
 _RUN = """
     SELECT turn_id, attempt, correlation_id, source_message_id, causation_id, execution_version
@@ -51,11 +52,37 @@ def _insert(conn: Connection, cipher: ResultCipher, run_id: UUID, event_id: UUID
 
 
 def write_answer(conn: Connection, cipher: ResultCipher, run_id: UUID, answer: str,
-                 retention_days: int) -> None:
+                 retention_days: int, outcome: str, citations: list, content_access_refs: list,
+                 chunks: list, embedding_version: str, embedding_model: str) -> None:
+    for citation, chunk in zip(citations, chunks, strict=True):
+        chunk_id, document_id, version, _, _, scope, event_id, _ = chunk
+        row = conn.execute(
+            "SELECT d.id FROM knowledge_documents d JOIN knowledge_document_versions v "
+            "ON v.document_id=d.id AND v.document_version=d.active_version "
+            "JOIN knowledge_chunks c ON c.document_id=v.document_id "
+            "AND c.document_version=v.document_version WHERE d.id=%s AND c.id=%s "
+            "AND v.document_version=%s AND d.deleted_at IS NULL "
+            "AND v.approval_status='APPROVED' AND v.index_status='READY' "
+            "AND v.withdrawn_at IS NULL AND (v.effective_from IS NULL OR v.effective_from<=now()) "
+            "AND (v.effective_to IS NULL OR now()<v.effective_to) "
+            "AND d.scope=%s AND c.scope=d.scope AND d.event_id IS NOT DISTINCT FROM %s "
+            "AND c.content IS NOT NULL AND c.embedding_provider='gemini' "
+            "AND c.embedding_dim=768 AND c.embedding_version=%s AND c.embedding_model=%s "
+            "FOR SHARE OF d,v,c", (document_id, chunk_id, version, scope, event_id,
+                                   embedding_version, embedding_model),
+        ).fetchone()
+        if not row or scope not in {"PLATFORM_PUBLIC", "EVENT_PUBLIC"}:
+            raise PermanentProviderError("AI_CONTEXT_REVOKED")
+        conn.execute(
+            "INSERT INTO ai_citations (id,run_id,chunk_id,document_id,document_version,"
+            "title,source_type,scope,event_id) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (UUID(citation["id"]), run_id, chunk_id, document_id, version,
+             citation["title"], citation["sourceType"], scope, event_id),
+        )
     event_id = uuid4()
     payload = _base(conn, run_id, "SUCCEEDED", event_id)
-    payload.update(outcome="ANSWERED", answer=answer, citations=[], cards=[],
-                   contentAccessRefs=[])
+    payload.update(outcome=outcome, answer=answer, citations=citations, cards=[],
+                   contentAccessRefs=content_access_refs)
     _insert(conn, cipher, run_id, event_id, payload, retention_days)
 
 
