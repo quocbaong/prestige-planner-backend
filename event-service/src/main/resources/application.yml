@@ -51,6 +51,7 @@ prestigeplanner:
   phase: 6
   service: event-service
   event:
+    service-audience: ${EVENT_SERVICE_AUDIENCE:event-service}
     frontend-url: ${FRONTEND_URL:http://localhost:5173}
     events-topic: ${EVENT_EVENTS_TOPIC:prestige-planner.event.events.v1}
     notification-commands-topic: ${NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
