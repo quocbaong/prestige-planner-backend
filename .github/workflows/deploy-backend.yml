@@ -1,0 +1,148 @@
+name: Deploy backend
+
+# Run by hand from the Actions tab; the branch picker chooses the code to build.
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Redeploy an already-built commit (full 40-character SHA). Leave empty to build the selected branch."
+        required: false
+        default: ""
+      skip_deploy:
+        description: "Only build and push the images; do not touch the server."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+# Never two deploys at once; a queued one waits instead of cancelling a running one.
+concurrency:
+  group: deploy-backend-production
+  cancel-in-progress: false
+
+env:
+  APP_DIR: /opt/prestige-planner
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      build: ${{ steps.tag.outputs.build }}
+      registry: ${{ steps.tag.outputs.registry }}
+    steps:
+      - id: tag
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            if ! printf '%s' "$INPUT_TAG" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "::error::image_tag must be a full 40-character lowercase commit SHA"
+              exit 1
+            fi
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: gateway-service, context: ., dockerfile: gateway-service/Dockerfile }
+          - { name: auth-service, context: ., dockerfile: auth-service/Dockerfile }
+          - { name: user-service, context: ., dockerfile: user-service/Dockerfile }
+          - { name: event-service, context: ., dockerfile: event-service/Dockerfile }
+          - { name: ticket-service, context: ., dockerfile: ticket-service/Dockerfile }
+          - { name: order-service, context: ., dockerfile: order-service/Dockerfile }
+          - { name: payment-service, context: ., dockerfile: payment-service/Dockerfile }
+          - { name: marketplace-service, context: ., dockerfile: marketplace-service/Dockerfile }
+          - { name: notification-service, context: ., dockerfile: notification-service/Dockerfile }
+          - { name: chat-service, context: chat-service, dockerfile: chat-service/Dockerfile }
+          # One image serves ai-migrate, ai-service and ai-worker.
+          - { name: ai-service, context: ai-service, dockerfile: ai-service/Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          # Single-platform image with no attestation manifest, so each build is one package version.
+          provenance: false
+          tags: ${{ needs.resolve.outputs.registry }}/prestige-planner-${{ matrix.name }}:${{ needs.resolve.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.resolve.outputs.tag }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  prune:
+    needs: build
+    runs-on: ubuntu-latest
+    # Housekeeping only: a failure here must not hide a good build or block a deploy.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [gateway-service, auth-service, user-service, event-service, ticket-service, order-service,
+               payment-service, marketplace-service, notification-service, chat-service, ai-service]
+    steps:
+      - uses: actions/delete-package-versions@v5
+        with:
+          package-name: prestige-planner-${{ matrix.name }}
+          package-type: container
+          min-versions-to-keep: 10
+
+  deploy:
+    needs: [resolve, build]
+    if: >-
+      always() && !cancelled() && !inputs.skip_deploy &&
+      needs.resolve.result == 'success' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      # The compose files and scripts come from the same commit as the images, so a rollback
+      # also rolls back their configuration.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.tag }}
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Copy compose files and scripts
+        env:
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          tar -czf - docker-compose.yml docker-compose.prod.yml init-databases.sh scripts \
+            | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$TARGET" \
+                "mkdir -p '$APP_DIR' && tar -xzf - -C '$APP_DIR'"
+      - name: Deploy
+        env:
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+          TAG: ${{ needs.resolve.outputs.tag }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$TARGET" \
+            "cd '$APP_DIR' && IMAGE_TAG='$TAG' sh scripts/deploy.sh"
