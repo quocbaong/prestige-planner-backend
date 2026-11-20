@@ -26,6 +26,12 @@ public class GatewayRouteProperties {
     public static class RateLimit {
         private boolean enabled = true;
         private int requestsPerMinute = 120;
+        private int trustedProxyHops = 0;
+        public int getTrustedProxyHops() { return trustedProxyHops; }
+        public void setTrustedProxyHops(int trustedProxyHops) {
+            if (trustedProxyHops < 0) throw new IllegalArgumentException("trustedProxyHops must be non-negative");
+            this.trustedProxyHops = trustedProxyHops;
+        }
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public int getRequestsPerMinute() { return requestsPerMinute; }

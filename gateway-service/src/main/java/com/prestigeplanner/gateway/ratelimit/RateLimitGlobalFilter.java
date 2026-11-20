@@ -4,6 +4,8 @@ import com.prestigeplanner.gateway.filter.CorrelationIdFilter;
 import com.prestigeplanner.gateway.security.JwtVerificationGlobalFilter;
 
 import org.springframework.core.Ordered;
+import org.springframework.beans.factory.annotation.Autowired;
+import io.netty.util.NetUtil;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.http.HttpStatus;
@@ -11,17 +13,28 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
-import java.time.Instant;
+import java.net.InetSocketAddress;
+import java.time.Clock;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 @Component
 public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
     private static final String PAYMENT_WEBHOOK_PATH = "/api/v1/payments/webhooks/";
     private final GatewayRouteProperties.RateLimit configuration;
+    private final Clock clock;
+    private final AtomicLong lastSweepSecond = new AtomicLong(Long.MIN_VALUE);
     private final ConcurrentHashMap<String, Window> windows = new ConcurrentHashMap<>();
 
+    @Autowired
     public RateLimitGlobalFilter(GatewayRouteProperties properties) {
+        this(properties, Clock.systemUTC());
+    }
+
+    public RateLimitGlobalFilter(GatewayRouteProperties properties, Clock clock) {
         this.configuration = properties.getRateLimit();
+        this.clock = clock;
     }
 
     @Override
@@ -36,10 +49,12 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
             // would make the money path depend on a per-IP request budget it cannot control.
             return chain.filter(exchange);
         }
-        String key = exchange.getRequest().getRemoteAddress() == null
-                ? "unknown"
-                : exchange.getRequest().getRemoteAddress().getAddress().getHostAddress();
-        long now = Instant.now().getEpochSecond();
+        String key = clientKey(exchange);
+        long now = clock.instant().getEpochSecond();
+        long lastSweep = lastSweepSecond.get();
+        if (now > lastSweep && lastSweepSecond.compareAndSet(lastSweep, now)) {
+            windows.entrySet().removeIf(entry -> now - entry.getValue().startedAt >= 60);
+        }
         Window window = windows.compute(key, (ignored, current) -> {
             if (current == null || now - current.startedAt >= 60) return new Window(now, 1);
             return new Window(current.startedAt, current.count + 1);
@@ -53,6 +68,28 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
                     "Rate limit exceeded");
         }
         return chain.filter(exchange);
+    }
+
+    private String clientKey(ServerWebExchange exchange) {
+        int remainingHops = configuration.getTrustedProxyHops();
+        if (remainingHops > 0) {
+            List<String> headers = exchange.getRequest().getHeaders().get("X-Forwarded-For");
+            if (headers != null) {
+                for (int i = headers.size() - 1; i >= 0; i--) {
+                    String[] entries = headers.get(i).split(",", -1);
+                    if (remainingHops <= entries.length) {
+                        String candidate = entries[entries.length - remainingHops].trim();
+                        if (NetUtil.isValidIpV4Address(candidate) || NetUtil.isValidIpV6Address(candidate)) {
+                            return candidate;
+                        }
+                        break;
+                    }
+                    remainingHops -= entries.length;
+                }
+            }
+        }
+        InetSocketAddress remote = exchange.getRequest().getRemoteAddress();
+        return remote == null || remote.getAddress() == null ? "unknown" : remote.getAddress().getHostAddress();
     }
 
     private record Window(long startedAt, int count) { }

@@ -234,6 +234,7 @@ services:
     profiles: [core, all]
     build: {context: ., dockerfile: event-service/Dockerfile}
     environment:
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       SPRING_PROFILES_ACTIVE: docker
       EVENT_DATABASE_URL: jdbc:postgresql://core-postgres:5432/event_db
       EVENT_DB_USER: event_owner
@@ -395,6 +396,7 @@ services:
       retries: 15
       start_period: 30s
     environment:
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       SPRING_PROFILES_ACTIVE: docker
       NOTIFICATION_DATABASE_URL: jdbc:postgresql://core-postgres:5432/notification_db
       NOTIFICATION_DB_USER: notification_owner
