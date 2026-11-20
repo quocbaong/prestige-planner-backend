@@ -10,7 +10,12 @@ set -eu
 cd "$(dirname "$0")/.."
 
 if [ ! -f .env ]; then
-  echo "Missing .env. Copy .env.example and set production secrets first." >&2
+  echo "Missing .env. Run scripts/vps-setup.sh (it generates one) or create it from .env.example." >&2
+  exit 2
+fi
+if grep -q '^[^#]*__FILL_ME__' .env; then
+  echo "Fill every __FILL_ME__ value in .env first:" >&2
+  grep '^[^#]*__FILL_ME__' .env | cut -d= -f1 >&2
   exit 2
 fi
 
