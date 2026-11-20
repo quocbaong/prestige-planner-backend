@@ -69,6 +69,7 @@ management:
 prestigeplanner:
   service: notification-service
   notification:
+    frontend-url: ${FRONTEND_URL:http://localhost:5173}
     internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-token}
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
     email-from: ${EMAIL_FROM:no-reply@localhost}

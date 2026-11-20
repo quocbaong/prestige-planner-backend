@@ -27,7 +27,8 @@ services:
   core-postgres:
     <<: *default-logging
     profiles: [core, commerce, communication, observability, all]
-    image: postgres:16-alpine
+    # Pinned: a floating tag once moved this stack from 16.16 back to 16.15. Bump on purpose, never down.
+    image: postgres:16.16-alpine
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: core_owner
@@ -43,7 +44,6 @@ services:
     volumes:
       - core-pgdata:/var/lib/postgresql/data
       - ./init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
-      - ./seed-accounts.sql:/docker-entrypoint-initdb.d/20-seed-accounts.sql:ro
     networks: [prestige-net]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U core_owner -d postgres"]
@@ -54,7 +54,8 @@ services:
   payment-postgres:
     <<: *default-logging
     profiles: [commerce, observability, all]
-    image: postgres:16-alpine
+    # Pinned: a floating tag once moved this stack from 16.16 back to 16.15. Bump on purpose, never down.
+    image: postgres:16.16-alpine
     environment:
       POSTGRES_DB: payment_db
       POSTGRES_USER: payment_owner
@@ -233,6 +234,7 @@ services:
     profiles: [core, all]
     build: {context: ., dockerfile: event-service/Dockerfile}
     environment:
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       SPRING_PROFILES_ACTIVE: docker
       EVENT_DATABASE_URL: jdbc:postgresql://core-postgres:5432/event_db
       EVENT_DB_USER: event_owner
@@ -394,6 +396,7 @@ services:
       retries: 15
       start_period: 30s
     environment:
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       SPRING_PROFILES_ACTIVE: docker
       NOTIFICATION_DATABASE_URL: jdbc:postgresql://core-postgres:5432/notification_db
       NOTIFICATION_DB_USER: notification_owner
@@ -495,7 +498,8 @@ services:
       retries: 15
       start_period: 10s
   ai-postgres:
-    image: pgvector/pgvector:pg16
+    # PostgreSQL 16.16 + pgvector 0.8.7. The 0.8.7-pg16 tag alone still moves with PostgreSQL minors, so the digest pins it.
+    image: pgvector/pgvector:0.8.7-pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     profiles: [ai, all]
     environment:
       POSTGRES_DB: ${AI_DB_NAME:-ai_db}

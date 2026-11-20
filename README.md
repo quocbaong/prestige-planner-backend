@@ -73,20 +73,16 @@ PostgreSQL databases are initialized by `init-databases.sh`. Each Java service t
 
 ## Single VPS or EC2 deployment
 
-This repository uses Docker Compose rather than Terraform for a single-host deployment. Install Docker Engine and the Compose plugin, copy `.env.example` to `.env`, replace every placeholder with a secret value, and run:
+This repository uses Docker Compose rather than Terraform for a single-host deployment. Install Docker Engine and the Compose plugin, copy `.env.example` to `.env`, and replace every placeholder with a secret value.
+
+Images are built by the **Deploy backend** GitHub Actions workflow (`.github/workflows/deploy-backend.yml`, run by hand with a chosen branch), pushed to GHCR as `ghcr.io/<owner>/prestige-planner-<service>:<commit sha>`, and deployed over SSH. The server never builds. To deploy or roll back by hand on the server:
 
 ```bash
-sh ./scripts/deploy.sh
+IMAGE_TAG=<full commit sha> sh ./scripts/deploy.sh   # pull that commit's images
+BUILD_LOCAL=1 sh ./scripts/deploy.sh                 # fallback: build on the server
 ```
 
-The equivalent command is:
-
-```bash
-docker compose --profile all \
-  -f docker-compose.yml \
-  -f docker-compose.prod.yml \
-  up -d --build
-```
+The script backs up the databases first, retags the images `:deployed` (what `docker-compose.prod.yml` runs when `IMAGE_TAG` is unset), waits until every service is ready, records the tag in `.deployed-tag`, and prunes unused images older than 7 days.
 
 The production override removes host access to PostgreSQL, Kafka UI, and other data services. Gateway binds to `127.0.0.1:8080`; terminate HTTPS with Caddy, Nginx, or the cloud load balancer and proxy to that address. Open only ports 22, 80, and 443 in the VPS firewall or EC2 security group. Restrict SSH to trusted source addresses.
 

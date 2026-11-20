@@ -8,3 +8,7 @@ spring:
     open-in-view: false
 server:
   port: 8081
+prestigeplanner:
+  auth:
+    google:
+      allow-mock-tokens: ${AUTH_GOOGLE_ALLOW_MOCK_TOKENS:true}

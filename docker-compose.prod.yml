@@ -1,10 +1,30 @@
 name: prestige-planner
 
+# Images come from GHCR, built by .github/workflows/deploy-backend.yml. scripts/deploy.sh pulls
+# one commit's images and retags them ":deployed", so a plain "docker compose" run on the server
+# always means the version that is live. BUILD_LOCAL=1 scripts/deploy.sh builds that tag instead.
+
+# Caps, not reservations: idle use was 320-470 MiB per Spring service. Heap is held to 60% so
+# metaspace, threads and buffers fit under the limit; a JVM that still runs out exits and the
+# restart policy brings it back instead of it limping on.
+x-jvm-limits: &jvm-limits
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError
+
+x-ai-prod-secrets: &ai-prod-secrets
+  AI_DB_PASSWORD: ${AI_DB_PASSWORD:?Set AI_DB_PASSWORD in .env}
+  SERVICE_CLIENT_SECRET_AI_SERVICE: ${SERVICE_CLIENT_SECRET_AI_SERVICE:?Set SERVICE_CLIENT_SECRET_AI_SERVICE in .env}
+  AI_RESULT_ENCRYPTION_KEY: ${AI_RESULT_ENCRYPTION_KEY:?Set AI_RESULT_ENCRYPTION_KEY in .env}
+  AI_KNOWLEDGE_ENCRYPTION_KEY: ${AI_KNOWLEDGE_ENCRYPTION_KEY:?Set AI_KNOWLEDGE_ENCRYPTION_KEY in .env}
+
 # Production override for one VPS or EC2 instance. Apply together with
-# docker-compose.yml; only the Gateway is bound to the host loopback interface.
+# docker-compose.yml; the Gateway and MinIO API bind to host loopback.
 services:
   core-postgres:
     restart: unless-stopped
+    # The seed contains demo accounts with a public password and fails on an empty volume.
+    volumes: !override
+      - core-pgdata:/var/lib/postgresql/data
+      - ./init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
     ports: !reset []
     environment:
       POSTGRES_PASSWORD: ${CORE_DB_PASSWORD:?Set CORE_DB_PASSWORD in .env}
@@ -24,8 +44,12 @@ services:
 
   kafka:
     restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
 
   kafka-ui:
+    profiles: !override ["local-tools"]
     ports: !reset []
 
   redis:
@@ -33,17 +57,29 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"]
 
   gateway-service:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-gateway-service:${IMAGE_TAG:-deployed}
+    mem_limit: 768m
     restart: unless-stopped
     ports: !override ["127.0.0.1:8080:8080"]
     environment:
+      <<: *jvm-limits
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
+      # Caddy is the only proxy; the gateway binds to 127.0.0.1 only.
+      GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS: "1"
       SPRING_PROFILES_ACTIVE: prod
       NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:?Set NOTIFICATION_INTERNAL_TOKEN in .env}
 
   auth-service:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-auth-service:${IMAGE_TAG:-deployed}
+    mem_limit: 768m
     restart: unless-stopped
     environment:
+      <<: *jvm-limits
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
       SPRING_PROFILES_ACTIVE: prod
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env}
+      SERVICE_CLIENT_SECRET_AI_SERVICE: ${SERVICE_CLIENT_SECRET_AI_SERVICE:?Set SERVICE_CLIENT_SECRET_AI_SERVICE in .env}
+      SERVICE_CLIENT_SECRET_CHAT_SERVICE: ${SERVICE_CLIENT_SECRET_CHAT_SERVICE:?Set SERVICE_CLIENT_SECRET_CHAT_SERVICE in .env}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       # Auth now calls notification-service to send and check OTPs. Same token notification
       # already requires; this only adds a second reader. Port is 8088 here, not the 8080 the
@@ -55,22 +91,35 @@ services:
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
 
   user-service:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-user-service:${IMAGE_TAG:-deployed}
+    mem_limit: 768m
     restart: unless-stopped
     environment:
+      <<: *jvm-limits
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
       SPRING_PROFILES_ACTIVE: prod
       USER_DB_PASSWORD: ${USER_DB_PASSWORD:?Set USER_DB_PASSWORD in .env}
 
   event-service:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-event-service:${IMAGE_TAG:-deployed}
+    mem_limit: 768m
     restart: unless-stopped
     environment:
+      <<: *jvm-limits
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
+      FRONTEND_URL: ${FRONTEND_URL:?Set FRONTEND_URL in .env}
       SPRING_PROFILES_ACTIVE: prod
       EVENT_DB_PASSWORD: ${EVENT_DB_PASSWORD:?Set EVENT_DB_PASSWORD in .env}
       EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:?Set EVENT_COMPATIBILITY_TOKEN in .env}
       TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:?Set TICKET_COMPATIBILITY_TOKEN in .env}
 
   ticket-service:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-ticket-service:${IMAGE_TAG:-deployed}
+    mem_limit: 768m
     restart: unless-stopped
     environment:
+      <<: *jvm-limits
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
       SPRING_PROFILES_ACTIVE: prod
       TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:?Set TICKET_DB_PASSWORD in .env}
       TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:?Set TICKET_COMPATIBILITY_TOKEN in .env}
@@ -80,8 +129,12 @@ services:
       AUTH_ISSUER: http://auth-service:8081
 
   order-service:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-order-service:${IMAGE_TAG:-deployed}
+    mem_limit: 768m
     restart: unless-stopped
     environment:
+      <<: *jvm-limits
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
       SPRING_PROFILES_ACTIVE: prod
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in .env}
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:?Set PAYMENT_SERVICE_TOKEN in .env}
@@ -89,8 +142,12 @@ services:
       AUTH_ISSUER: http://auth-service:8081
 
   payment-service:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-payment-service:${IMAGE_TAG:-deployed}
+    mem_limit: 768m
     restart: unless-stopped
     environment:
+      <<: *jvm-limits
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
       SPRING_PROFILES_ACTIVE: prod
       EVENT_SERVICE_URL: http://event-service:8080
       EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:?Set EVENT_COMPATIBILITY_TOKEN in .env}
@@ -108,26 +165,74 @@ services:
       PAYOS_CANCEL_URL: ${PAYOS_CANCEL_URL:?Set PAYOS_CANCEL_URL in .env}
 
   marketplace-service:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-marketplace-service:${IMAGE_TAG:-deployed}
+    mem_limit: 768m
     restart: unless-stopped
     environment:
+      <<: *jvm-limits
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
       SPRING_PROFILES_ACTIVE: prod
       CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:?Set CHAT_MARKETPLACE_INTERNAL_TOKEN in .env}
 
   notification-service:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-notification-service:${IMAGE_TAG:-deployed}
+    mem_limit: 768m
     restart: unless-stopped
     environment:
+      <<: *jvm-limits
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
+      FRONTEND_URL: ${FRONTEND_URL:?Set FRONTEND_URL in .env}
       SPRING_PROFILES_ACTIVE: prod
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in .env}
       NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:?Set NOTIFICATION_INTERNAL_TOKEN in .env}
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST in .env}
+      SMTP_PORT: ${SMTP_PORT:?Set SMTP_PORT in .env}
+      SMTP_USER: ${SMTP_USER:?Set SMTP_USER in .env}
+      SMTP_PASS: ${SMTP_PASS:?Set SMTP_PASS in .env}
+      SMTP_AUTH: "true"
+      SMTP_STARTTLS: "true"
+
+  mailpit:
+    profiles: !override ["local-mail"]
+
+  minio:
+    restart: unless-stopped
+    ports: !override ["127.0.0.1:9000:9000"]
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_S3_ACCESS_KEY:?Set STORAGE_S3_ACCESS_KEY in .env}
+      MINIO_ROOT_PASSWORD: ${STORAGE_S3_SECRET_KEY:?Set STORAGE_S3_SECRET_KEY in .env}
 
   chat-service:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-chat-service:${IMAGE_TAG:-deployed}
     restart: unless-stopped
     environment:
       NODE_ENV: production
       CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:?Set CHAT_DB_PASSWORD in .env}
       CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:?Set CHAT_MARKETPLACE_INTERNAL_TOKEN in .env}
+      STORAGE_S3_PUBLIC_ENDPOINT: ${STORAGE_S3_PUBLIC_ENDPOINT:?Set STORAGE_S3_PUBLIC_ENDPOINT in .env}
+      STORAGE_S3_ACCESS_KEY: ${STORAGE_S3_ACCESS_KEY:?Set STORAGE_S3_ACCESS_KEY in .env}
+      STORAGE_S3_SECRET_KEY: ${STORAGE_S3_SECRET_KEY:?Set STORAGE_S3_SECRET_KEY in .env}
+      SERVICE_CLIENT_SECRET_CHAT_SERVICE: ${SERVICE_CLIENT_SECRET_CHAT_SERVICE:?Set SERVICE_CLIENT_SECRET_CHAT_SERVICE in .env}
 
-  ai-service:
+  ai-postgres:
     restart: unless-stopped
     environment:
+      POSTGRES_PASSWORD: ${AI_DB_PASSWORD:?Set AI_DB_PASSWORD in .env}
+
+  ai-migrate:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-ai-service:${IMAGE_TAG:-deployed}
+    environment:
+      <<: *ai-prod-secrets
+
+  ai-service:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-ai-service:${IMAGE_TAG:-deployed}
+    restart: unless-stopped
+    environment:
+      <<: *ai-prod-secrets
       APP_ENV: production
+
+  ai-worker:
+    image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-ai-service:${IMAGE_TAG:-deployed}
+    restart: unless-stopped
+    environment:
+      <<: *ai-prod-secrets

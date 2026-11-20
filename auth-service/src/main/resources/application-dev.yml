@@ -2,3 +2,7 @@ spring:
   config:
     activate:
       on-profile: dev
+prestigeplanner:
+  auth:
+    google:
+      allow-mock-tokens: ${AUTH_GOOGLE_ALLOW_MOCK_TOKENS:true}

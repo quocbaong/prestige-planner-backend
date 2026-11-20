@@ -4,6 +4,7 @@ import com.prestigeplanner.notification.dto.InternalEventRequest;
 import com.prestigeplanner.notification.repository.InboxEventRepository;
 import com.prestigeplanner.notification.repository.NotificationRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -25,7 +26,12 @@ class NotificationEventServiceIdempotencyTest {
     @Mock NotificationRepository notifications;
     @Mock EmailDeliveryService emails;
     @Mock OtpChallengeService otpChallenges;
-    @InjectMocks NotificationEventService service;
+    NotificationEventService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new NotificationEventService(inboxEvents, notifications, emails, otpChallenges, null, null, "https://example.test/");
+    }
 
     @Test
     void duplicateRegistrationConfirmedCreatesOneNotificationPerRecipientAndOneEmail() {
@@ -109,6 +115,14 @@ class NotificationEventServiceIdempotencyTest {
     }
 
     @Test
+    void fallbackInvitationUsesConfiguredFrontendUrl() {
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        service.accept(InternalEventRequest.builder().eventId(UUID.randomUUID()).eventType("invitation.created")
+                .payload(Map.of("inviteeEmail", "invitee@example.test", "token", "token-1")).build());
+        verify(emails).queue(argThat(email -> "https://example.test/invitations/token-1".equals(email.getVariables().get("inviteLink"))));
+    }
+
+    @Test
     void duplicateWithdrawalEventFromPaymentQueuesOneResultEmail() {
         UUID eventId = UUID.randomUUID();
         UUID withdrawalId = UUID.randomUUID();
@@ -164,6 +178,7 @@ class NotificationEventServiceIdempotencyTest {
 
         verify(emails).queue(argThat(email -> email.getIdempotencyKey().equals("event-approved:" + eventId)
                 && email.getTo().equals("organizer@example.test")
-                && email.getTemplate().equals("event-approved")));
+                && email.getTemplate().equals("event-approved")
+                && "https://example.test/organizer/events".equals(email.getVariables().get("dashboardUrl"))));
     }
 }

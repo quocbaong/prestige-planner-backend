@@ -11,6 +11,7 @@ import com.prestigeplanner.notification.repository.InboxEventRepository;
 import com.prestigeplanner.notification.repository.NotificationRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,19 +29,22 @@ public class NotificationEventService {
     private final OtpChallengeService otpChallenges;
     private final ObjectMapper objectMapper;
     private final UserDirectoryClient users;
+    private final String frontendUrl;
 
     @Autowired
     public NotificationEventService(InboxEventRepository inboxEvents, NotificationRepository notifications,
                                     EmailDeliveryService emails, OtpChallengeService otpChallenges,
-                                    ObjectMapper objectMapper, @Nullable UserDirectoryClient users) {
+                                    ObjectMapper objectMapper, @Nullable UserDirectoryClient users,
+                                    @Value("${prestigeplanner.notification.frontend-url:http://localhost:5173}") String frontendUrl) {
         this.inboxEvents = inboxEvents; this.notifications = notifications; this.emails = emails;
         this.otpChallenges = otpChallenges; this.objectMapper = objectMapper; this.users = users;
+        this.frontendUrl = frontendUrl.replaceAll("/+$", "");
     }
 
     public NotificationEventService(InboxEventRepository inboxEvents, NotificationRepository notifications,
                                     EmailDeliveryService emails, OtpChallengeService otpChallenges,
                                     ObjectMapper objectMapper) {
-        this(inboxEvents, notifications, emails, otpChallenges, objectMapper, null);
+        this(inboxEvents, notifications, emails, otpChallenges, objectMapper, null, "http://localhost:5173");
     }
 
     @Transactional
@@ -141,7 +145,7 @@ public class NotificationEventService {
         if (email == null || token == null) { log.warn("invitation.created missing invitee email or token eventId={}", eventId); return; }
         String invitationId = text(p, "invitationId", eventId.toString()), eventTitle = text(p, "eventTitle", "Sự kiện");
         InvitationEmailPayload emailPayload = new InvitationEmailPayload(eventTitle,
-                text(p, "inviteLink", "http://localhost:5173/invitations/" + token));
+                text(p, "inviteLink", frontendUrl + "/invitations/" + token));
         emails.queue(EmailRequest.builder()
                 .idempotencyKey("invitation-created:" + invitationId).to(email)
                 .subject("Lời mời tham dự sự kiện: " + eventTitle).template("invitation")
@@ -196,7 +200,7 @@ public class NotificationEventService {
             templateVars.put("organizerName", organizerName);
             templateVars.put("eventTitle", eventTitle);
             templateVars.put("eventId", eventIdVal != null ? eventIdVal.toString() : eventId.toString());
-            templateVars.put("dashboardUrl", "http://localhost:5173/organizer/events");
+            templateVars.put("dashboardUrl", frontendUrl + "/organizer/events");
 
             emails.queue(EmailRequest.builder()
                     .idempotencyKey("event-approved:" + eventId)

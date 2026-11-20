@@ -42,6 +42,7 @@ prestigeplanner:
     rate-limit:
       enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
       requests-per-minute: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_MINUTE:120}
+      trusted-proxy-hops: ${GATEWAY_RATE_LIMIT_TRUSTED_PROXY_HOPS:0}
     cors:
       allowed-origins: ${GATEWAY_CORS_ALLOWED_ORIGINS:http://localhost:5173}
     jwt:
