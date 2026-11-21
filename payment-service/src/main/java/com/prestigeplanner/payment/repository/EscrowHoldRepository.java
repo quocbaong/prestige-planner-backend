@@ -96,6 +96,19 @@ public interface EscrowHoldRepository extends JpaRepository<EscrowHold, UUID> {
             + "released_at=now(),updated_at=now() WHERE id=:id AND status='HELD'", nativeQuery = true)
     int markReleased(@Param("id") UUID id, @Param("fee") BigDecimal fee, @Param("net") BigDecimal net);
 
+    /** A hold that is owed back to the attendee leaves HELD, so no release can match it any more. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional
+    @Query(value = "UPDATE escrow_holds SET status='REFUND_PENDING',updated_at=now() WHERE id=:id AND status='HELD'",
+            nativeQuery = true)
+    int markRefundPending(@Param("id") UUID id);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional
+    @Query(value = "UPDATE escrow_holds SET status='REFUNDED',updated_at=now() "
+            + "WHERE id=:id AND status IN ('HELD','REFUND_PENDING')", nativeQuery = true)
+    int markRefunded(@Param("id") UUID id);
+
     @Modifying
     @Transactional
     @Query(value = "INSERT INTO escrow_transitions(id,hold_id,from_status,to_status,actor_id,reason,journal_entry_id) "

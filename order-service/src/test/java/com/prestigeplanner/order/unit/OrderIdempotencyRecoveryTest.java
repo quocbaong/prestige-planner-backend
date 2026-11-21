@@ -79,7 +79,8 @@ class OrderIdempotencyRecoveryTest {
                         .formatted(eventId, ticketTypeId));
         json(
                 "/api/v1/internal/tickets/fulfillment-state",
-                "{\"itemsMatch\":true,\"qrComplete\":false,\"tickets\":[]}");
+                // The winner's register already held its seats, which is what lets it hand out the link.
+                "{\"itemsMatch\":true,\"qrComplete\":true,\"tickets\":[]}");
         server.start();
 
         store = mock(RegistrationRepository.class);

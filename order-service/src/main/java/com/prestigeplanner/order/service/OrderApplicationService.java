@@ -30,7 +30,6 @@ import java.util.*;
 @ConditionalOnProperty(name = "prestigeplanner.order.persistence-enabled", havingValue = "true")
 public class OrderApplicationService {
     private enum Target {
-        ISSUED,
         CONFIRMED
     }
 
@@ -135,17 +134,27 @@ public class OrderApplicationService {
                         eventId, attendeeId, name, email, request, idempotencyKey, hash);
             }
         }
-        Target target = quote.getTotalAmount().signum() == 0 ? Target.CONFIRMED : Target.ISSUED;
+        boolean priced = quote.getTotalAmount().signum() > 0;
         try {
             issue(id, eventId, attendeeId, name, email, store.items(id));
         } catch (RuntimeException failure) {
             throw downstreamConflict(failure, id, idempotencyKey);
         }
-        List<OrderTicketItemResponse> items = fulfill(id, eventId, target, idempotencyKey);
+        // Every booking, priced or free, takes its seats under ticket-service's lock before anything else.
+        // A priced one used to stop at issue, which only checks the stock: two attendees racing for the
+        // last seat both got a payment link, and the one who paid second paid for a seat that was gone.
+        // A priced booking stays PENDING here; the webhook still decides when its tickets become usable.
+        List<OrderTicketItemResponse> items;
+        try {
+            items = fulfill(id, eventId, Target.CONFIRMED, idempotencyKey);
+        } catch (RuntimeException holdFailure) {
+            releaseAfterFailure(id, holdFailure);
+            throw holdFailure;
+        }
         if (idempotencyKey != null && !idempotencyKey.isBlank())
             store.markIdempotency(attendeeId, idempotencyKey, "COMPLETED");
         String paymentUrl = null;
-        if (target == Target.ISSUED) {
+        if (priced) {
             try {
                 paymentUrl = payment.authorize(
                                 id,
@@ -197,21 +206,22 @@ public class OrderApplicationService {
         String wanted = requestHash(attendeeId, eventId, request);
         if (!wanted.equals(store.storedOrderHash(r)))
             throw coded("IDEMPOTENCY_PAYLOAD_MISMATCH");
-        Target target =
-                money(r.get("final_amount")).signum() == 0 ? Target.CONFIRMED : Target.ISSUED;
+        boolean priced = money(r.get("final_amount")).signum() > 0;
         FulfillmentStateResponse before = fulfillmentState(id, eventId, store.items(id));
-        if (target == Target.ISSUED
+        // The shortcut is only for a booking whose seats are already held; anything else goes through
+        // the locked hold below before a link is handed out.
+        if (priced
                 && "PENDING".equals(String.valueOf(r.get("status")))
-                && before.isItemsMatch()) {
+                && before.isItemsMatch() && before.isQrComplete()) {
             String url =
                     payment.authorize(id, attendeeId, eventId, snapshot(eventId).getOrganizerId(), money(r.get("final_amount")), "Ticket purchase")
                             .getPaymentUrl();
             return detail(r, snapshot(eventId), before.getTickets(), url);
         }
-        List<OrderTicketItemResponse> items = fulfill(id, eventId, target, key);
+        List<OrderTicketItemResponse> items = fulfill(id, eventId, Target.CONFIRMED, key);
         if (key != null) store.markIdempotency(attendeeId, key, "COMPLETED");
         String url =
-                target == Target.ISSUED
+                priced
                                 && "PENDING"
                                         .equals(
                                                 String.valueOf(
@@ -267,7 +277,7 @@ public class OrderApplicationService {
             if (Set.of("PAID", "NEEDS_REVIEW", "AMOUNT_MISMATCH").contains(cancellation.getStatus())) {
                 // Cancellation raced a payment that had already reached the gateway. The order stays
                 // cancelled, but the money now has a durable work item instead of only a log line.
-                store.refundRequired(registrationId, amount,
+                requireRefund(registrationId, amount,
                         "Payment received while the registration was being cancelled");
                 log.error("REFUND REQUIRED: registration {} amount {} payment status {}",
                         registrationId, amount, cancellation.getStatus());
@@ -307,21 +317,29 @@ public class OrderApplicationService {
      * is attached to the original error, never allowed to hide it.
      */
     private void compensateFailedPaymentAuthorization(UUID registrationId, RuntimeException paymentFailure) {
-        try {
-            releaseTickets(registrationId);
-            log.warn("Released ticket inventory for registration {} after payment authorization failed",
-                    registrationId);
-        } catch (RuntimeException releaseFailure) {
-            paymentFailure.addSuppressed(releaseFailure);
-            log.error("Could not release ticket inventory for registration {} after payment authorization failed; "
-                    + "manual cleanup is required", registrationId, releaseFailure);
-        }
+        releaseAfterFailure(registrationId, paymentFailure);
         try {
             payment.cancel(registrationId, "Payment authorization failed during registration");
         } catch (RuntimeException cancelFailure) {
             paymentFailure.addSuppressed(cancelFailure);
             log.error("Could not close a possible payment link for registration {} after authorization failed; "
                     + "it will expire at the gateway", registrationId, cancelFailure);
+        }
+    }
+
+    /**
+     * The order row is about to roll back, so the cleanup job will never see it: whatever ticket-service
+     * already issued or held for it is given back here. A failed release is attached to the original
+     * error, never allowed to hide it.
+     */
+    private void releaseAfterFailure(UUID registrationId, RuntimeException failure) {
+        try {
+            releaseTickets(registrationId);
+            log.warn("Released ticket inventory for registration {} after the booking failed", registrationId);
+        } catch (RuntimeException releaseFailure) {
+            failure.addSuppressed(releaseFailure);
+            log.error("Could not release ticket inventory for registration {} after the booking failed; "
+                    + "manual cleanup is required", registrationId, releaseFailure);
         }
     }
 
@@ -341,7 +359,6 @@ public class OrderApplicationService {
             UUID id, UUID eventId, Target target, String key) {
         List<TicketSelectionRequest> lines = store.items(id);
         FulfillmentStateResponse state = repaired(id, eventId, lines, key);
-        if (target == Target.ISSUED) return state.getTickets();
         state = prepared(id, eventId, lines, state, key);
         Map<String, Object> current = store.registration(id);
         // Money moves only when the gateway's webhook has been verified, so a priced booking stops
@@ -388,7 +405,7 @@ public class OrderApplicationService {
             if ("CANCELLED".equals(r.get("status"))) {
                 BigDecimal amount = money(r.get("final_amount"));
                 if (amount.signum() > 0) {
-                    store.refundRequired(registrationId, amount,
+                    requireRefund(registrationId, amount,
                             "Payment received after the registration was cancelled");
                     log.error("REFUND REQUIRED: registration {} amount {} was paid after cancellation",
                             registrationId, amount);
@@ -431,8 +448,46 @@ public class OrderApplicationService {
         if (refund.signum() <= 0) return;
         String why = reason == null || reason.isBlank()
                 ? "Payment received after the registration was cancelled" : reason;
-        store.refundRequired(registrationId, refund, why);
+        requireRefund(registrationId, refund, why);
         log.error("REFUND REQUIRED: registration {} amount {} reason {}", registrationId, refund, why);
+    }
+
+    /**
+     * The one place a refund work item is born. The escrow freeze rides the same transaction: when
+     * payment-service cannot park the money, the work item rolls back with it and the message that
+     * brought us here is redelivered, so a recorded refund never leaves its sale on the release path.
+     * Both writes are keyed on the registration, so repeating them is harmless.
+     */
+    private void requireRefund(UUID registrationId, BigDecimal amount, String reason) {
+        store.refundRequired(registrationId, amount, reason);
+        String escrow = payment.holdForRefund(registrationId, reason);
+        if ("RELEASED".equals(escrow)) {
+            log.error("REFUND REQUIRED: registration {} was already paid out to the organizer; "
+                    + "the refund must be recovered manually", registrationId);
+        }
+    }
+
+    /**
+     * The event will not happen (rejected or suspended by an admin). Orders still waiting for money are
+     * cancelled the normal way -- seats back, payment link closed, a refund item if the money beat us --
+     * and every paid confirmed order becomes a refund item with its escrow frozen. Redelivery is
+     * harmless: a cancelled order is no longer listed and each refund write is keyed on the registration.
+     */
+    @Transactional
+    public void cancelForEvent(UUID eventId, String reason) {
+        String why = reason == null || reason.isBlank() ? "Event cancelled" : "Event cancelled: " + reason;
+        for (com.prestigeplanner.order.entity.Registration r
+                : store.findByEventIdAndStatusIn(eventId, List.of("PENDING", "CONFIRMED"))) {
+            BigDecimal amount = money(r.getFinalAmount());
+            if ("PENDING".equals(r.getStatus())) {
+                if (store.cancel(r.getId()) == 1) {
+                    releaseTickets(r.getId());
+                    cancelPaymentLink(r.getId(), amount, why);
+                }
+            } else if (amount.signum() > 0) {
+                requireRefund(r.getId(), amount, why);
+            }
+        }
     }
 
     /** Re-creates missing tickets so the caller can tell whether the registration is fulfilled. */

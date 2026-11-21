@@ -41,9 +41,9 @@ import java.util.UUID;
  * on {@code ESCROW_LIABILITY} until an admin releases it, and only the release splits it into the platform
  * fee and what the organizer may withdraw.
  *
- * <p>Only the edges whose money rule is implemented here are accepted. A freeze or a refund has a posting
- * of its own and will arrive with it; recording the status without the posting would be a promise the
- * books do not keep.
+ * <p>Only the edges whose money rule is implemented here are accepted by {@link #transition}. A refund
+ * has its own entry points: {@link #freezeForRefund} parks a hold where no release can reach it, and
+ * {@link #refund} posts the money back out of escrow.
  *
  * <p>Every transition writes one audit row carrying the actor, the reason and the journal entry that
  * moved the money, which is the only thing that makes a release explainable months later.
@@ -92,7 +92,7 @@ public class EscrowService {
 
     private static String escrowStatus(String status) {
         String value = status == null ? "HELD" : status.trim().toUpperCase(Locale.ROOT);
-        if (!Set.of("HELD", "RELEASED").contains(value))
+        if (!Set.of("HELD", "RELEASED", "REFUND_PENDING", "REFUNDED").contains(value))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid escrow status");
         return value;
     }
@@ -165,6 +165,63 @@ public class EscrowService {
     @Transactional
     public EscrowRelease release(UUID holdId, UUID actorId, String reason) {
         return transition(holdId, "RELEASED", actorId, reason);
+    }
+
+    /**
+     * order-service owes this sale back to the attendee (paid after cancellation, or the event was
+     * cancelled). The hold leaves HELD so no release can pay it to the organizer; the money stays on
+     * {@code ESCROW_LIABILITY}, which is why this edge needs no posting. Answers the hold's status
+     * afterwards, or {@code NO_HOLD} when the payment was never captured; repeating it is harmless.
+     */
+    @Transactional
+    public String freezeForRefund(UUID registrationId, String reason) {
+        EscrowHold hold = holds.findByRegistrationId(registrationId).orElse(null);
+        if (hold == null) return "NO_HOLD";
+        if ("HELD".equals(hold.getStatus()) && holds.markRefundPending(hold.getId()) == 1) {
+            holds.insertTransition(UUID.randomUUID(), hold.getId(), "HELD", "REFUND_PENDING", null,
+                    reason == null || reason.isBlank() ? "Refund required" : reason, null);
+            return "REFUND_PENDING";
+        }
+        String status = holds.findById(hold.getId()).map(EscrowHold::getStatus).orElse(hold.getStatus());
+        if ("RELEASED".equals(status)) {
+            log.error("REFUND REQUIRED for registration {} but its escrow was already released to organizer {}",
+                    registrationId, hold.getOrganizerId());
+        }
+        return status;
+    }
+
+    /**
+     * The admin has returned the money to the attendee: it leaves escrow and the provider account
+     * together, and is recorded as a REFUND against the organizer's revenue. A hold already released
+     * is refused, because the organizer may have withdrawn it and taking it back is a manual decision.
+     */
+    @Transactional
+    public String refund(UUID registrationId, UUID actorId, String note) {
+        EscrowHold hold = holds.findByRegistrationId(registrationId).orElse(null);
+        if (hold == null) return "NO_HOLD";
+        if ("REFUNDED".equals(hold.getStatus())) return "REFUNDED";
+        if (!Set.of("HELD", "REFUND_PENDING").contains(hold.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Escrow for registration " + registrationId
+                    + " was already released to the organizer; recover the refund manually");
+        }
+        String reason = note == null || note.isBlank() ? "Refunded to attendee" : note.trim();
+        UUID entry = journal.postEntry("REFUND", "ESCROW_HOLD", hold.getId(), "escrow-refund:" + hold.getId(),
+                "Refund for registration " + registrationId + ": " + reason,
+                List.of(Posting.debit(LedgerAccount.ESCROW_LIABILITY, hold.getOrganizerId(), hold.getAmount()),
+                        Posting.credit(LedgerAccount.CASH_AT_PROVIDER, hold.getOrganizerId(), hold.getAmount())));
+        // A concurrent call posted the same refund first; its transaction owns the status change.
+        if (entry == null) return "REFUNDED";
+        if (holds.markRefunded(hold.getId()) != 1) {
+            throw new IllegalStateException("Escrow hold " + hold.getId() + " changed while it was being refunded");
+        }
+        holds.insertTransition(UUID.randomUUID(), hold.getId(), hold.getStatus(), "REFUNDED", actorId, reason, entry);
+        PaymentAuthorization authorization = authorizations.findByRegistrationId(registrationId).orElse(null);
+        transactions.insertRefund(
+                UUID.nameUUIDFromBytes(("refund:" + hold.getId()).getBytes(StandardCharsets.UTF_8)),
+                authorization != null && authorization.getUserId() != null ? authorization.getUserId() : hold.getOrganizerId(),
+                hold.getOrganizerId(), authorization == null ? null : authorization.getEventId(), hold.getAmount(),
+                "Refund for registration " + registrationId, registrationId.toString());
+        return "REFUNDED";
     }
 
     /** Verify the event outside the transaction, then release its holds atomically. */

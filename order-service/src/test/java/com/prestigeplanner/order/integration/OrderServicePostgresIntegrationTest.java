@@ -14,6 +14,7 @@ import com.prestigeplanner.order.service.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import com.prestigeplanner.order.service.PaymentProvider;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -61,6 +62,8 @@ class OrderServicePostgresIntegrationTest {
     @Autowired OrderOutboxClaimService outboxClaims;
     @Autowired OutboxEventRepository outboxEvents;
     @MockBean KafkaTemplate<String, String> kafkaTemplate;
+    // Resolving a refund now posts it in payment-service first; that peer is stubbed, not started.
+    @MockBean PaymentProvider payment;
 
     @Test
     void flywayCreatesOnlyOrderOwnedSchemaFromEmptyDatabase() {
@@ -237,6 +240,7 @@ class OrderServicePostgresIntegrationTest {
         assertThat(row.getAmount()).isEqualByComparingTo("50.00");
 
         UUID adminId = UUID.randomUUID();
+        org.mockito.Mockito.when(payment.refund(registrationId, adminId, "bank reference 123")).thenReturn("REFUNDED");
         RefundRequestResponse resolved = refundAdmin.resolve(row.getId(), adminId, "bank reference 123");
 
         assertThat(resolved.getStatus()).isEqualTo("RESOLVED");
@@ -251,6 +255,9 @@ class OrderServicePostgresIntegrationTest {
         assertThat(jdbc.queryForObject(
                         "select resolved_by from refund_requests where id = ?", UUID.class, row.getId()))
                 .isEqualTo(adminId);
+        assertThat(resolved.getRegistrationStatus()).isEqualTo("REFUNDED");
+        assertThat(store.findByEventIdAndStatusIn(eventId, List.of("REFUNDED")))
+                .extracting(r -> r.getId()).containsExactly(registrationId);
     }
 
     @Test

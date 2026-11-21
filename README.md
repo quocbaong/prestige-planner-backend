@@ -73,7 +73,7 @@ PostgreSQL databases are initialized by `init-databases.sh`. Each Java service t
 
 ## Single VPS or EC2 deployment
 
-This repository uses Docker Compose rather than Terraform for a single-host deployment. Install Docker Engine and the Compose plugin, copy `.env.example` to `.env`, and replace every placeholder with a secret value.
+This repository uses Docker Compose rather than Terraform for a single-host deployment. On a fresh Ubuntu 24.04 server, copy `docker-compose*.yml`, `init-databases.sh`, `scripts/` and `deploy/` to `/opt/prestige-planner` and run `sh scripts/vps-setup.sh` as root. It installs Docker, Caddy (`deploy/Caddyfile`) and rclone, opens only ports 22/80/443, adds swap, creates the `deploy` user, schedules the daily off-site backup (`scripts/offsite-backup.sh`), and generates `.env` with random secrets; fill the `__FILL_ME__` values it leaves.
 
 Images are built by the **Deploy backend** GitHub Actions workflow (`.github/workflows/deploy-backend.yml`, run by hand with a chosen branch), pushed to GHCR as `ghcr.io/<owner>/prestige-planner-<service>:<commit sha>`, and deployed over SSH. The server never builds. To deploy or roll back by hand on the server:
 

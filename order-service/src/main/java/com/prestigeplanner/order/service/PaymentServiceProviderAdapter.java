@@ -55,4 +55,33 @@ public class PaymentServiceProviderAdapter implements PaymentProvider {
                 .retrieve()
                 .body(PaymentCancellationResponse.class);
     }
+
+    @Override
+    public String holdForRefund(UUID registrationId, String reason) {
+        return status(payment.post()
+                .uri("/api/v1/internal/payments/{registrationId}/refund-hold", registrationId)
+                .header("X-Service-Token", token)
+                .body(Map.of("reason", reason == null || reason.isBlank() ? "Refund required" : reason))
+                .retrieve()
+                .body(Map.class));
+    }
+
+    @Override
+    public String refund(UUID registrationId, UUID actorId, String note) {
+        Map<String, Object> body = new java.util.HashMap<>();
+        if (actorId != null) body.put("actorId", actorId.toString());
+        if (note != null) body.put("note", note);
+        return status(payment.post()
+                .uri("/api/v1/internal/payments/{registrationId}/refund", registrationId)
+                .header("X-Service-Token", token)
+                .body(body)
+                .retrieve()
+                .body(Map.class));
+    }
+
+    private static String status(Map<?, ?> response) {
+        Object status = response == null ? null : response.get("status");
+        if (status == null) throw new IllegalStateException("payment-service answered without an escrow status");
+        return status.toString();
+    }
 }

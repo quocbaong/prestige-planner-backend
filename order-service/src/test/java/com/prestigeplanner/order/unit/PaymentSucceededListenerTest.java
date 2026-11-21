@@ -1,6 +1,7 @@
 package com.prestigeplanner.order.unit;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prestigeplanner.order.kafka.consumer.EventCancelledListener;
 import com.prestigeplanner.order.kafka.consumer.PaymentSucceededListener;
 import com.prestigeplanner.order.service.OrderApplicationService;
 import org.junit.jupiter.api.Test;
@@ -52,5 +53,24 @@ class PaymentSucceededListenerTest {
         listener.consume("{\"eventType\":\"registration.confirmed\"}");
 
         verifyNoInteractions(orders);
+    }
+
+    /** An admin-cancelled event reaches order-service; other event lifecycle messages are ignored. */
+    @Test
+    void anEventCancelledMessageCancelsTheEventsOrders() throws Exception {
+        OrderApplicationService orders = mock(OrderApplicationService.class);
+        EventCancelledListener listener = new EventCancelledListener(orders, new ObjectMapper());
+        UUID eventId = UUID.randomUUID();
+
+        listener.consume("""
+                {"eventType":"EventPublished","payload":{"eventId":"%s"}}
+                """.formatted(eventId));
+        verifyNoInteractions(orders);
+
+        listener.consume("""
+                {"eventType":"EventCancelled","payload":{"eventId":"%s","organizerId":"%s",
+                 "reason":"Suspended by admin"}}
+                """.formatted(eventId, UUID.randomUUID()));
+        verify(orders).cancelForEvent(eventId, "Suspended by admin");
     }
 }

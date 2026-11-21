@@ -1,0 +1,43 @@
+# Installed to /etc/caddy/Caddyfile by scripts/vps-setup.sh. HTTPS certificates are automatic
+# once DNS points both names at the server.
+# The domains can be overridden with APP_DOMAIN / FILES_DOMAIN (used only for local testing).
+
+{$APP_DOMAIN:prestigeplanner.id.vn} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# API and the chat WebSocket (socket.io under /api/v1/chat/socket) go to the gateway, which
+	# listens on loopback only. Caddy adds X-Forwarded-For, which the gateway rate limit keys on.
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# Frontend: the deploy workflow switches the "current" symlink to a new release.
+	handle {
+		root * /srv/prestige-planner/frontend/current
+
+		# Vite puts a content hash in every file name under /assets, so they never change.
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		# Everything else (index.html above all) must be revalidated so a deploy shows up at once.
+		@unhashed not path /assets/*
+		header @unhashed Cache-Control "no-cache"
+
+		# Client-side routes such as /events/123 have no file; the SPA handles them.
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Chat attachments: presigned MinIO URLs are signed for this host name, and Caddy keeps the
+# original Host header when proxying, so the signatures stay valid.
+{$FILES_DOMAIN:files.prestigeplanner.id.vn} {
+	header -Server
+	reverse_proxy 127.0.0.1:9000
+}
