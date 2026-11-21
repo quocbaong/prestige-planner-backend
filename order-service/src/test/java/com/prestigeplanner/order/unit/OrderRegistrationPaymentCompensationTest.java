@@ -4,6 +4,7 @@ import com.prestigeplanner.order.dto.request.RegisterEventRequest;
 import com.prestigeplanner.order.dto.request.TicketSelectionRequest;
 import com.prestigeplanner.order.dto.response.PaymentCancellationResponse;
 import com.prestigeplanner.order.entity.Registration;
+import com.prestigeplanner.order.exception.OrderApiException;
 import com.prestigeplanner.order.repository.RegistrationRepository;
 import com.prestigeplanner.order.service.OrderApplicationService;
 import com.prestigeplanner.order.service.PaymentProvider;
@@ -53,6 +54,8 @@ class OrderRegistrationPaymentCompensationTest {
                     .thenReturn(registrationId);
             when(store.items(registrationId))
                     .thenReturn(List.of(new TicketSelectionRequest(ticketTypeId, 1)));
+            when(store.registration(registrationId)).thenReturn(Map.of("status", "PENDING",
+                    "final_amount", new BigDecimal("10.00"), "attendee_id", attendeeId));
             when(payment.authorize(any(), any(), any(), any(), any(), any()))
                     .thenThrow(new IllegalStateException("payment-service is down"));
             when(payment.cancel(eq(registrationId), any()))
@@ -132,6 +135,121 @@ class OrderRegistrationPaymentCompensationTest {
 
         verify(store).refundRequired(eq(registrationId), eq(new BigDecimal("40.00")), any());
         verify(payment).holdForRefund(eq(registrationId), any());
+    }
+
+    /**
+     * Two attendees racing for the last seat of a priced event both used to get a payment link, because a
+     * priced booking only checked the stock and reserved nothing until the money arrived. The seat is now
+     * held (ticket-service's locked prepare) before the link is minted, so the loser is told "sold out"
+     * before paying instead of paying for a seat that no longer exists.
+     */
+    @Test
+    void aPricedBookingThatCannotHoldItsSeatGetsNoPaymentLink() throws Exception {
+        List<String> actions = Collections.synchronizedList(new ArrayList<>());
+        UUID registrationId = UUID.randomUUID();
+        HttpServer server = holdServer(true, actions);
+        server.start();
+        try {
+            PaymentProvider payment = mock(PaymentProvider.class);
+            OrderApplicationService service = pricedBooking(registrationId, payment, server);
+
+            assertThatThrownBy(() -> service.register(UUID.randomUUID(), UUID.randomUUID(), "Bob", "bob@example.test",
+                    new RegisterEventRequest(List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, null)))
+                    .isInstanceOfSatisfying(OrderApiException.class,
+                            e -> assertThat(e.getCode()).isEqualTo("FULFILLMENT_CAPACITY_CONFLICT"));
+
+            assertThat(actions).containsExactly("issue", "prepare", "release");
+            verify(payment, never()).authorize(any(), any(), any(), any(), any(), any());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void aPricedBookingHoldsItsSeatBeforeThePaymentLinkIsMinted() throws Exception {
+        List<String> actions = Collections.synchronizedList(new ArrayList<>());
+        UUID registrationId = UUID.randomUUID();
+        HttpServer server = holdServer(false, actions);
+        server.start();
+        try {
+            PaymentProvider payment = mock(PaymentProvider.class);
+            when(payment.authorize(any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
+                actions.add("authorize");
+                throw new IllegalStateException("stop after the link request");
+            });
+            OrderApplicationService service = pricedBooking(registrationId, payment, server);
+
+            assertThatThrownBy(() -> service.register(UUID.randomUUID(), UUID.randomUUID(), "Alice", "alice@example.test",
+                    new RegisterEventRequest(List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, null)))
+                    .hasMessageContaining("stop after the link request");
+
+            // The held seat is given back when the link cannot be created.
+            assertThat(actions).containsExactly("issue", "prepare", "authorize", "release");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static OrderApplicationService pricedBooking(UUID registrationId, PaymentProvider payment,
+                                                         HttpServer server) {
+        RegistrationRepository store = mock(RegistrationRepository.class);
+        when(store.insert(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(registrationId);
+        when(store.items(registrationId)).thenReturn(List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)));
+        when(store.registration(registrationId)).thenReturn(Map.of("status", "PENDING",
+                "final_amount", new BigDecimal("10.00"), "attendee_id", UUID.randomUUID()));
+        when(payment.cancel(any(), any())).thenReturn(new PaymentCancellationResponse("NO_PAYMENT", "nothing"));
+        MockEnvironment env = new MockEnvironment()
+                .withProperty("prestigeplanner.order.ticket-service-url", base(server))
+                .withProperty("prestigeplanner.order.event-service-url", base(server));
+        return new OrderApplicationService(store, payment, env);
+    }
+
+    /** ticket-service with one seat left: prepare either takes it or answers the real 409 body. */
+    private static HttpServer holdServer(boolean soldOut, List<String> actions) throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean held = new java.util.concurrent.atomic.AtomicBoolean();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            int status = 200;
+            String json;
+            if (path.endsWith("/ownership")) {
+                json = """
+                        {"eventId":"%s","organizerId":"%s","title":"Launch event","status":"PUBLISHED",
+                         "isSalesActive":true,"startDate":"2030-01-01T00:00:00Z","maxAttendees":100}
+                        """.formatted(UUID.randomUUID(), UUID.randomUUID());
+            } else if (path.endsWith("/quote")) {
+                json = """
+                        {"tickets":[{"ticketTypeId":"%s","name":"VIP","price":10.00,"maxPerOrder":10,
+                         "availableQuantity":1,"active":true}],"totalAmount":10.00}
+                        """.formatted(UUID.randomUUID());
+            } else if (path.endsWith("/issue")) {
+                actions.add("issue");
+                json = "[]";
+            } else if (path.endsWith("/prepare")) {
+                actions.add("prepare");
+                if (soldOut) {
+                    status = 409;
+                    json = "{\"code\":\"FULFILLMENT_CAPACITY_CONFLICT\",\"message\":\"Not enough tickets remain\"}";
+                } else {
+                    held.set(true);
+                    json = "[]";
+                }
+            } else if (path.endsWith("/release")) {
+                actions.add("release");
+                json = "[]";
+            } else {
+                json = """
+                        {"itemsMatch":true,"qrComplete":%s,"tickets":[{"id":"%s","ticketCode":"TKT-1",
+                         "status":"PENDING"}]}
+                        """.formatted(held.get(), UUID.randomUUID());
+            }
+            byte[] body = json.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(status, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        return server;
     }
 
     private static HttpServer server(UUID eventId, UUID ticketTypeId, UUID registrationId,

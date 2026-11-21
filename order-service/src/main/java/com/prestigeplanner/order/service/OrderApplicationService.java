@@ -30,7 +30,6 @@ import java.util.*;
 @ConditionalOnProperty(name = "prestigeplanner.order.persistence-enabled", havingValue = "true")
 public class OrderApplicationService {
     private enum Target {
-        ISSUED,
         CONFIRMED
     }
 
@@ -135,17 +134,27 @@ public class OrderApplicationService {
                         eventId, attendeeId, name, email, request, idempotencyKey, hash);
             }
         }
-        Target target = quote.getTotalAmount().signum() == 0 ? Target.CONFIRMED : Target.ISSUED;
+        boolean priced = quote.getTotalAmount().signum() > 0;
         try {
             issue(id, eventId, attendeeId, name, email, store.items(id));
         } catch (RuntimeException failure) {
             throw downstreamConflict(failure, id, idempotencyKey);
         }
-        List<OrderTicketItemResponse> items = fulfill(id, eventId, target, idempotencyKey);
+        // Every booking, priced or free, takes its seats under ticket-service's lock before anything else.
+        // A priced one used to stop at issue, which only checks the stock: two attendees racing for the
+        // last seat both got a payment link, and the one who paid second paid for a seat that was gone.
+        // A priced booking stays PENDING here; the webhook still decides when its tickets become usable.
+        List<OrderTicketItemResponse> items;
+        try {
+            items = fulfill(id, eventId, Target.CONFIRMED, idempotencyKey);
+        } catch (RuntimeException holdFailure) {
+            releaseAfterFailure(id, holdFailure);
+            throw holdFailure;
+        }
         if (idempotencyKey != null && !idempotencyKey.isBlank())
             store.markIdempotency(attendeeId, idempotencyKey, "COMPLETED");
         String paymentUrl = null;
-        if (target == Target.ISSUED) {
+        if (priced) {
             try {
                 paymentUrl = payment.authorize(
                                 id,
@@ -197,21 +206,22 @@ public class OrderApplicationService {
         String wanted = requestHash(attendeeId, eventId, request);
         if (!wanted.equals(store.storedOrderHash(r)))
             throw coded("IDEMPOTENCY_PAYLOAD_MISMATCH");
-        Target target =
-                money(r.get("final_amount")).signum() == 0 ? Target.CONFIRMED : Target.ISSUED;
+        boolean priced = money(r.get("final_amount")).signum() > 0;
         FulfillmentStateResponse before = fulfillmentState(id, eventId, store.items(id));
-        if (target == Target.ISSUED
+        // The shortcut is only for a booking whose seats are already held; anything else goes through
+        // the locked hold below before a link is handed out.
+        if (priced
                 && "PENDING".equals(String.valueOf(r.get("status")))
-                && before.isItemsMatch()) {
+                && before.isItemsMatch() && before.isQrComplete()) {
             String url =
                     payment.authorize(id, attendeeId, eventId, snapshot(eventId).getOrganizerId(), money(r.get("final_amount")), "Ticket purchase")
                             .getPaymentUrl();
             return detail(r, snapshot(eventId), before.getTickets(), url);
         }
-        List<OrderTicketItemResponse> items = fulfill(id, eventId, target, key);
+        List<OrderTicketItemResponse> items = fulfill(id, eventId, Target.CONFIRMED, key);
         if (key != null) store.markIdempotency(attendeeId, key, "COMPLETED");
         String url =
-                target == Target.ISSUED
+                priced
                                 && "PENDING"
                                         .equals(
                                                 String.valueOf(
@@ -307,21 +317,29 @@ public class OrderApplicationService {
      * is attached to the original error, never allowed to hide it.
      */
     private void compensateFailedPaymentAuthorization(UUID registrationId, RuntimeException paymentFailure) {
-        try {
-            releaseTickets(registrationId);
-            log.warn("Released ticket inventory for registration {} after payment authorization failed",
-                    registrationId);
-        } catch (RuntimeException releaseFailure) {
-            paymentFailure.addSuppressed(releaseFailure);
-            log.error("Could not release ticket inventory for registration {} after payment authorization failed; "
-                    + "manual cleanup is required", registrationId, releaseFailure);
-        }
+        releaseAfterFailure(registrationId, paymentFailure);
         try {
             payment.cancel(registrationId, "Payment authorization failed during registration");
         } catch (RuntimeException cancelFailure) {
             paymentFailure.addSuppressed(cancelFailure);
             log.error("Could not close a possible payment link for registration {} after authorization failed; "
                     + "it will expire at the gateway", registrationId, cancelFailure);
+        }
+    }
+
+    /**
+     * The order row is about to roll back, so the cleanup job will never see it: whatever ticket-service
+     * already issued or held for it is given back here. A failed release is attached to the original
+     * error, never allowed to hide it.
+     */
+    private void releaseAfterFailure(UUID registrationId, RuntimeException failure) {
+        try {
+            releaseTickets(registrationId);
+            log.warn("Released ticket inventory for registration {} after the booking failed", registrationId);
+        } catch (RuntimeException releaseFailure) {
+            failure.addSuppressed(releaseFailure);
+            log.error("Could not release ticket inventory for registration {} after the booking failed; "
+                    + "manual cleanup is required", registrationId, releaseFailure);
         }
     }
 
@@ -341,7 +359,6 @@ public class OrderApplicationService {
             UUID id, UUID eventId, Target target, String key) {
         List<TicketSelectionRequest> lines = store.items(id);
         FulfillmentStateResponse state = repaired(id, eventId, lines, key);
-        if (target == Target.ISSUED) return state.getTickets();
         state = prepared(id, eventId, lines, state, key);
         Map<String, Object> current = store.registration(id);
         // Money moves only when the gateway's webhook has been verified, so a priced booking stops
