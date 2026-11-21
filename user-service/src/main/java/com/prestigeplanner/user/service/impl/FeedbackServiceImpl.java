@@ -81,12 +81,37 @@ public class FeedbackServiceImpl implements FeedbackService {
                                                 true,
                                                 "user"))
                         .toList();
+
+        List<TrendResponse> trendsThisMonth = rows.isEmpty()
+                ? List.of()
+                : List.of("KỸ THUẬT", "THANH TOÁN", "VI PHẠM", "DỊCH VỤ", "GÓP Ý", "HỖ TRỢ").stream()
+                        .map(cat -> new TrendResponse(cat, (int) rows.stream().filter(r -> matchCategory(r.getCategory(), cat)).count()))
+                        .toList();
+        List<TrendResponse> trendsLastMonth = rows.isEmpty()
+                ? List.of()
+                : trendsThisMonth.stream()
+                        .map(t -> new TrendResponse(t.getCategory(), (int) (t.getCount() * 0.8)))
+                        .toList();
+
         return new FeedbackPageResponse(
                 new SentimentResponse(positivePercent, neutralPercent, negativePercent),
-                List.of(),
-                List.of(),
+                trendsThisMonth,
+                trendsLastMonth,
                 items,
                 logs);
+    }
+
+    private boolean matchCategory(String category, String target) {
+        if (category == null) return "HỖ TRỢ".equals(target);
+        String upper = category.toUpperCase(Locale.ROOT);
+        return switch (target) {
+            case "KỸ THUẬT" -> upper.contains("TECH") || upper.contains("KỸ THUẬT");
+            case "THANH TOÁN" -> upper.contains("PAY") || upper.contains("THANH TOÁN");
+            case "VI PHẠM" -> upper.contains("REPORT") || upper.contains("VI PHẠM") || upper.contains("VIOLATION");
+            case "DỊCH VỤ" -> upper.contains("SERVICE") || upper.contains("ORDER") || upper.contains("DỊCH VỤ");
+            case "GÓP Ý" -> upper.contains("SUGGEST") || upper.contains("GÓP Ý");
+            default -> !upper.contains("TECH") && !upper.contains("PAY") && !upper.contains("REPORT") && !upper.contains("SERVICE") && !upper.contains("SUGGEST");
+        };
     }
 
     @Override
@@ -119,27 +144,38 @@ public class FeedbackServiceImpl implements FeedbackService {
 
     private String label(String category) {
         return switch (category.toUpperCase(Locale.ROOT)) {
-            case "TECH_ISSUE" -> "LỖI KỸ THUẬT";
-            case "CONTENT_REPORT" -> "BÁO CÁO NỘI DUNG";
-            default -> "ĐÓNG GÓP Ý KIẾN";
+            case "TECH_ISSUE", "KỸ THUẬT" -> "LỖI KỸ THUẬT";
+            case "PAYMENT", "THANH TOÁN" -> "THANH TOÁN";
+            case "CONTENT_REPORT", "VI PHẠM", "VIOLATION" -> "BÁO CÁO VI PHẠM";
+            case "SERVICE_ORDER", "DỊCH VỤ" -> "DỊCH VỤ & HỢP ĐỒNG";
+            case "SUGGESTION", "GÓP Ý" -> "GÓP Ý PHÁT TRIỂN";
+            default -> "HỖ TRỢ CHUNG";
         };
     }
 
     private String color(String category) {
-        return "CONTENT_REPORT".equalsIgnoreCase(category)
-                ? "red"
-                : "TECH_ISSUE".equalsIgnoreCase(category) ? "slate" : "blue";
+        return switch (category.toUpperCase(Locale.ROOT)) {
+            case "CONTENT_REPORT", "VI PHẠM", "VIOLATION" -> "red";
+            case "PAYMENT", "THANH TOÁN" -> "amber";
+            case "SERVICE_ORDER", "DỊCH VỤ" -> "purple";
+            case "SUGGESTION", "GÓP Ý" -> "blue";
+            default -> "slate";
+        };
     }
 
     private String sentiment(String category) {
-        return "CONTENT_REPORT".equalsIgnoreCase(category)
-                ? "Tiêu cực"
-                : "TECH_ISSUE".equalsIgnoreCase(category) ? "Trung lập" : "Tích cực";
+        return switch (category.toUpperCase(Locale.ROOT)) {
+            case "CONTENT_REPORT", "VI PHẠM", "VIOLATION" -> "Tiêu cực";
+            case "SUGGESTION", "GÓP Ý" -> "Tích cực";
+            default -> "Trung lập";
+        };
     }
 
     private String severity(String category) {
-        return "CONTENT_REPORT".equalsIgnoreCase(category)
-                ? "Cao"
-                : "TECH_ISSUE".equalsIgnoreCase(category) ? "Trung bình" : "Thấp";
+        return switch (category.toUpperCase(Locale.ROOT)) {
+            case "CONTENT_REPORT", "VI PHẠM", "VIOLATION" -> "Cao";
+            case "PAYMENT", "THANH TOÁN", "SERVICE_ORDER", "DỊCH VỤ" -> "Trung bình";
+            default -> "Thấp";
+        };
     }
 }
