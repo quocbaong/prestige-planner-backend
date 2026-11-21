@@ -217,13 +217,15 @@ configure_caddy() {
 }
 
 configure_backup_cron() {
-  # Ubuntu's cron has no CRON_TZ: the time below is in the server's own time zone, which is UTC on
-  # a fresh VPS. 19:30 UTC is 02:30 in Vietnam.
-  log "Daily off-site backup at 19:30 server time (timezone: $(cat /etc/timezone 2>/dev/null || echo unknown))"
+  # Ubuntu's cron has no CRON_TZ: the time below is in the server's own time zone, and providers
+  # ship either UTC or Vietnam time. Pin the zone so 02:30 means 02:30 in Vietnam on every server.
+  # Containers keep their own clock and the deploy/backup scripts use UTC, so nothing else moves.
+  timedatectl set-timezone Asia/Ho_Chi_Minh
+  log "Daily off-site backup at 02:30 Vietnam time"
   touch /var/log/prestige-planner-backup.log
   chown "$DEPLOY_USER:$DEPLOY_USER" /var/log/prestige-planner-backup.log
   cat > /etc/cron.d/prestige-planner-backup <<EOF
-30 19 * * * $DEPLOY_USER cd $APP_DIR && sh scripts/offsite-backup.sh >> /var/log/prestige-planner-backup.log 2>&1
+30 2 * * * $DEPLOY_USER cd $APP_DIR && sh scripts/offsite-backup.sh >> /var/log/prestige-planner-backup.log 2>&1
 EOF
   chmod 644 /etc/cron.d/prestige-planner-backup
   printf '/var/log/prestige-planner-backup.log {\n  weekly\n  rotate 8\n  compress\n  missingok\n  notifempty\n}\n' \
