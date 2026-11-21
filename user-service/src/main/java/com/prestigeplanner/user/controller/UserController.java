@@ -66,7 +66,7 @@ public class UserController {
     @PutMapping("/api/v1/users/profile")
     UserResponse update(
             @org.springframework.security.core.annotation.AuthenticationPrincipal Jwt jwt,
-            @RequestBody UpdateProfileRequest request) {
+            @Valid @RequestBody UpdateProfileRequest request) {
         UUID id = UUID.fromString(jwt.getClaimAsString("userId"));
         return users.update(id, request);
     }

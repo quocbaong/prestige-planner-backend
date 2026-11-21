@@ -605,6 +605,39 @@ public class AuthApplicationService {
     }
 
     /**
+     * Changes the password of a signed-in user who still knows the current one; anyone who does not
+     * (a Google-created account never chose one) goes through {@link #forgotPassword} instead.
+     *
+     * <p>A wrong current password is a 400, never a 401: the web client reads every 401 as an expired
+     * access token, refreshes and replays, so the user would never see why the change failed. Every
+     * other session is ended -- that is the point of changing a password someone else may know -- but
+     * the one making the change keeps working when its refresh token is presented. Same transaction
+     * shape as {@link #resetPassword}, for the same reason.
+     */
+    public void changePassword(UUID userId, ChangePasswordRequest request, String currentRefreshToken) {
+        Credential c =
+                credentials
+                        .byId(userId)
+                        .filter(Credential::isActive)
+                        .orElseThrow(
+                                () ->
+                                        new ResponseStatusException(
+                                                HttpStatus.FORBIDDEN, "Tài khoản đã bị vô hiệu hóa"));
+        if (!passwords.matches(request.getCurrentPassword(), c.getPasswordHash()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mật khẩu hiện tại không đúng");
+        String hash = passwords.encode(request.getNewPassword());
+        boolean keepCurrent = currentRefreshToken != null && !currentRefreshToken.isBlank();
+        transactions.executeWithoutResult(
+                status -> {
+                    credentials.password(userId, hash);
+                    if (keepCurrent)
+                        sessions.revokeUserExcept(
+                                userId, hash(currentRefreshToken), currentRefreshToken);
+                    else sessions.revokeUser(userId);
+                });
+    }
+
+    /**
      * Mints a refresh token, stores only its hash, and returns the raw value.
      *
      * <p>Split out of {@link #tokens} when the profile read left it: minting a session is a pure
@@ -632,28 +665,17 @@ public class AuthApplicationService {
         try {
             profile = loadProfile(c);
         } catch (Exception e) {
-            profile = new UserResponse(
-                    c.getUserId(),
-                    c.getEmail(),
-                    fallbackFullName != null && !fallbackFullName.isBlank() ? fallbackFullName : c.getEmail().split("@")[0],
-                    c.getRole(),
-                    c.isVerified(),
-                    null,
-                    null,
-                    null);
+            profile = UserResponse.builder()
+                    .id(c.getUserId())
+                    .email(c.getEmail())
+                    .fullName(fallbackFullName != null && !fallbackFullName.isBlank() ? fallbackFullName : c.getEmail().split("@")[0])
+                    .role(c.getRole())
+                    .isVerified(c.isVerified())
+                    .build();
         }
-        if (!profile.getIsVerified().equals(c.isVerified())) {
-            profile =
-                    new UserResponse(
-                            profile.getId(),
-                            profile.getEmail(),
-                            profile.getFullName(),
-                            profile.getRole(),
-                            c.isVerified(),
-                            profile.getPhone(),
-                            profile.getWebsite(),
-                            profile.getAddress());
-        }
+        // Corrects the flag in place rather than copying field by field, which dropped every field the
+        // copy did not list.
+        profile = reconcileVerification(profile, c);
         String name = profile.getFullName();
         if (name == null || name.isBlank()) {
             name = c.getFullName() != null && !c.getFullName().isBlank() ? c.getFullName() : fallbackFullName;

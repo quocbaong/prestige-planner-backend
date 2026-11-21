@@ -76,14 +76,23 @@ public class UserServiceImpl implements UserService {
     }
 
     private static UserResponse toResponse(UserProfile profile) {
-        return new UserResponse(
-                profile.getId(),
-                profile.getEmail(),
-                profile.getFullName(),
-                profile.getRole(),
-                profile.getVerified(),
-                profile.getPhone(),
-                profile.getWebsite(),
-                profile.getAddress());
+        return UserResponse.builder()
+                .id(profile.getId())
+                .email(profile.getEmail())
+                .fullName(profile.getFullName())
+                .role(profile.getRole())
+                .isVerified(profile.getVerified())
+                .phone(profile.getPhone())
+                .website(profile.getWebsite())
+                .address(profile.getAddress())
+                .taxCode(profile.getTaxCode())
+                .representative(profile.getRepresentative())
+                .category(profile.getCategory())
+                .dob(profile.getDob())
+                .gender(profile.getGender())
+                .interests(profile.getInterests())
+                .department(profile.getDepartment())
+                .bio(profile.getBio())
+                .build();
     }
 }

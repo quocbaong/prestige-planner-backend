@@ -1,6 +1,7 @@
 package com.prestigeplanner.user.integration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.prestigeplanner.user.dto.request.UpdateProfileRequest;
 import com.prestigeplanner.user.entity.AttendeeProfile;
 import com.prestigeplanner.user.entity.Feedback;
 import com.prestigeplanner.user.entity.OrganizerProfile;
@@ -31,6 +32,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -106,21 +108,67 @@ class UserProfilePersistenceTest {
                 .containsExactly(email, "Original Name", "ATTENDEE", false,
                         "0900000000", "Ha Noi");
 
-        users.update(userId, new com.prestigeplanner.user.dto.request.UpdateProfileRequest(
-                "Updated Name", "0911111111", null, "Ho Chi Minh"));
+        users.update(userId, UpdateProfileRequest.builder()
+                .fullName("Updated Name").phone("0911111111").address("Ho Chi Minh").build());
 
         assertThat(users.find(userId)).get()
                 .extracting("fullName", "phone", "website", "address")
                 .containsExactly("Updated Name", "0911111111", null, "Ho Chi Minh");
     }
 
+    /**
+     * Every field the profile forms show must survive a save and come back on the next read; before V6
+     * the update silently dropped all of these while the form still reported success.
+     */
+    @Test
+    void attendeeProfileStoresDateOfBirthGenderInterestsAndDepartment() {
+        UUID userId = UUID.randomUUID();
+        users.create(userId, "attendee-" + userId + "@example.test", "ATTENDEE", true);
+        attendees.save(AttendeeProfile.builder()
+                .id(UUID.randomUUID())
+                .userId(userId)
+                .displayName("An")
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+
+        users.update(userId, UpdateProfileRequest.builder()
+                .dob(LocalDate.of(2001, 5, 17))
+                .gender("FEMALE")
+                .interests("Âm nhạc, Hội thảo")
+                .department("Phòng Vận hành")
+                .bio("Thích sự kiện công nghệ")
+                .build());
+
+        assertThat(users.find(userId)).get()
+                .extracting("fullName", "dob", "gender", "interests", "department", "bio")
+                .containsExactly("An", LocalDate.of(2001, 5, 17), "FEMALE", "Âm nhạc, Hội thảo",
+                        "Phòng Vận hành", "Thích sự kiện công nghệ");
+    }
+
+    @Test
+    void organizerProfileStoresTaxCodeRepresentativeAndCategoryAndKeepsThemWhenOmitted() {
+        UUID userId = seedOrganizer("bio");
+
+        users.update(userId, UpdateProfileRequest.builder()
+                .taxCode("0316998877")
+                .representative("Nguyễn Văn A")
+                .category("Hội nghị doanh nghiệp")
+                .build());
+        // A later save that leaves them out must not erase them.
+        users.update(userId, UpdateProfileRequest.builder().phone("0909000000").build());
+
+        assertThat(users.find(userId)).get()
+                .extracting("fullName", "phone", "taxCode", "representative", "category")
+                .containsExactly("Prestige Events JSC", "0909000000", "0316998877", "Nguyễn Văn A",
+                        "Hội nghị doanh nghiệp");
+    }
+
     @Test
     void organizerProfileUpdateStoresAndReturnsSubmittedAddress() {
         UUID userId = seedOrganizer("Chuyen to chuc hoi nghi va su kien cao cap");
 
-        users.update(userId, new com.prestigeplanner.user.dto.request.UpdateProfileRequest(
-                "Prestige Events JSC", "0901234567", "https://prestigeplanner.vn",
-                "Quan 7, TP. Ho Chi Minh"));
+        users.update(userId, organizerUpdate());
 
         assertThat(jdbc.queryForObject(
                 "select address from organizer_profiles where user_id = ?", String.class, userId))
@@ -135,13 +183,20 @@ class UserProfilePersistenceTest {
     void organizerProfileUpdateKeepsExistingBio() {
         UUID userId = seedOrganizer("Chuyen to chuc hoi nghi va su kien cao cap");
 
-        users.update(userId, new com.prestigeplanner.user.dto.request.UpdateProfileRequest(
-                "Prestige Events JSC", "0901234567", "https://prestigeplanner.vn",
-                "Quan 7, TP. Ho Chi Minh"));
+        users.update(userId, organizerUpdate());
 
         assertThat(jdbc.queryForObject(
                 "select bio from organizer_profiles where user_id = ?", String.class, userId))
                 .isEqualTo("Chuyen to chuc hoi nghi va su kien cao cap");
+    }
+
+    private static UpdateProfileRequest organizerUpdate() {
+        return UpdateProfileRequest.builder()
+                .fullName("Prestige Events JSC")
+                .phone("0901234567")
+                .website("https://prestigeplanner.vn")
+                .address("Quan 7, TP. Ho Chi Minh")
+                .build();
     }
 
     private UUID seedOrganizer(String bio) {

@@ -27,4 +27,22 @@ public class UserResponse {
     private String website;
 
     private String address;
+
+    // Passed through from user-service unchanged, so the login response carries the whole profile the
+    // forms edit; without them a fresh sign-in showed the fields empty again.
+    private String taxCode;
+
+    private String representative;
+
+    private String category;
+
+    private java.time.LocalDate dob;
+
+    private String gender;
+
+    private String interests;
+
+    private String department;
+
+    private String bio;
 }

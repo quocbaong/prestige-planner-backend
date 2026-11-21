@@ -51,6 +51,8 @@ public class SecurityConfig {
                                         .permitAll()
                                 .requestMatchers("/api/v1/internal/account-access-checks")
                                         .authenticated()
+                                .requestMatchers("/api/v1/auth/change-password")
+                                        .authenticated()
                                 .requestMatchers("/api/v1/admin/settings/security")
                                         .hasRole("ADMIN")
                                 .anyRequest()

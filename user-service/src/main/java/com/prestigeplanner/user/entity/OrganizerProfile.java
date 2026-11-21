@@ -48,6 +48,15 @@ public class OrganizerProfile {
     @Column(name = "logo_url")
     private String logoUrl;
 
+    @Column(name = "tax_code")
+    private String taxCode;
+
+    @Column(name = "representative")
+    private String representative;
+
+    @Column(name = "category")
+    private String category;
+
     @Column(name = "bank_account")
     private String bankAccount;
 

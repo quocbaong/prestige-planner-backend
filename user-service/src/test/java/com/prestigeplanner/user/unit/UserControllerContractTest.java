@@ -35,9 +35,11 @@ class UserControllerContractTest {
     @Test
     void internalUserResponseKeepsProfileContract() throws Exception {
         UUID id = UUID.randomUUID();
-        when(users.find(id)).thenReturn(new UserResponse(
-                id, "user@example.test", "User Name", "ATTENDEE", false,
-                "0900000000", null, "Ha Noi"));
+        when(users.find(id)).thenReturn(UserResponse.builder()
+                .id(id).email("user@example.test").fullName("User Name").role("ATTENDEE")
+                .isVerified(false).phone("0900000000").address("Ha Noi")
+                .dob(java.time.LocalDate.of(2001, 5, 17))
+                .build());
 
         mvc.perform(get("/internal/users/{id}", id))
                 .andExpect(status().isOk())
@@ -47,7 +49,10 @@ class UserControllerContractTest {
                 .andExpect(jsonPath("$.role").value("ATTENDEE"))
                 .andExpect(jsonPath("$.isVerified").value(false))
                 .andExpect(jsonPath("$.phone").value("0900000000"))
-                .andExpect(jsonPath("$.address").value("Ha Noi"));
+                .andExpect(jsonPath("$.address").value("Ha Noi"))
+                // auth-service reads this straight into a LocalDate and the browser shows it in a
+                // date input; both expect an ISO date string, not a timestamp array.
+                .andExpect(jsonPath("$.dob").value("2001-05-17"));
     }
 
     @Test
