@@ -267,7 +267,7 @@ public class OrderApplicationService {
             if (Set.of("PAID", "NEEDS_REVIEW", "AMOUNT_MISMATCH").contains(cancellation.getStatus())) {
                 // Cancellation raced a payment that had already reached the gateway. The order stays
                 // cancelled, but the money now has a durable work item instead of only a log line.
-                store.refundRequired(registrationId, amount,
+                requireRefund(registrationId, amount,
                         "Payment received while the registration was being cancelled");
                 log.error("REFUND REQUIRED: registration {} amount {} payment status {}",
                         registrationId, amount, cancellation.getStatus());
@@ -388,7 +388,7 @@ public class OrderApplicationService {
             if ("CANCELLED".equals(r.get("status"))) {
                 BigDecimal amount = money(r.get("final_amount"));
                 if (amount.signum() > 0) {
-                    store.refundRequired(registrationId, amount,
+                    requireRefund(registrationId, amount,
                             "Payment received after the registration was cancelled");
                     log.error("REFUND REQUIRED: registration {} amount {} was paid after cancellation",
                             registrationId, amount);
@@ -431,8 +431,46 @@ public class OrderApplicationService {
         if (refund.signum() <= 0) return;
         String why = reason == null || reason.isBlank()
                 ? "Payment received after the registration was cancelled" : reason;
-        store.refundRequired(registrationId, refund, why);
+        requireRefund(registrationId, refund, why);
         log.error("REFUND REQUIRED: registration {} amount {} reason {}", registrationId, refund, why);
+    }
+
+    /**
+     * The one place a refund work item is born. The escrow freeze rides the same transaction: when
+     * payment-service cannot park the money, the work item rolls back with it and the message that
+     * brought us here is redelivered, so a recorded refund never leaves its sale on the release path.
+     * Both writes are keyed on the registration, so repeating them is harmless.
+     */
+    private void requireRefund(UUID registrationId, BigDecimal amount, String reason) {
+        store.refundRequired(registrationId, amount, reason);
+        String escrow = payment.holdForRefund(registrationId, reason);
+        if ("RELEASED".equals(escrow)) {
+            log.error("REFUND REQUIRED: registration {} was already paid out to the organizer; "
+                    + "the refund must be recovered manually", registrationId);
+        }
+    }
+
+    /**
+     * The event will not happen (rejected or suspended by an admin). Orders still waiting for money are
+     * cancelled the normal way -- seats back, payment link closed, a refund item if the money beat us --
+     * and every paid confirmed order becomes a refund item with its escrow frozen. Redelivery is
+     * harmless: a cancelled order is no longer listed and each refund write is keyed on the registration.
+     */
+    @Transactional
+    public void cancelForEvent(UUID eventId, String reason) {
+        String why = reason == null || reason.isBlank() ? "Event cancelled" : "Event cancelled: " + reason;
+        for (com.prestigeplanner.order.entity.Registration r
+                : store.findByEventIdAndStatusIn(eventId, List.of("PENDING", "CONFIRMED"))) {
+            BigDecimal amount = money(r.getFinalAmount());
+            if ("PENDING".equals(r.getStatus())) {
+                if (store.cancel(r.getId()) == 1) {
+                    releaseTickets(r.getId());
+                    cancelPaymentLink(r.getId(), amount, why);
+                }
+            } else if (amount.signum() > 0) {
+                requireRefund(r.getId(), amount, why);
+            }
+        }
     }
 
     /** Re-creates missing tickets so the caller can tell whether the registration is fulfilled. */

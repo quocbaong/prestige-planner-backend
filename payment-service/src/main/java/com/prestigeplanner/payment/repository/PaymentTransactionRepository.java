@@ -44,6 +44,19 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
                           @Param("amount") BigDecimal amount, @Param("description") String description,
                           @Param("reference") String reference);
 
+    /** registration_id stays null: the sale row already owns that unique column, so the reference carries it. */
+    @Modifying
+    @Transactional
+    @Query(value = """
+            INSERT INTO transactions(id,user_id,organizer_id,event_id,type,status,amount,description,reference)
+            VALUES (:id,:userId,:organizerId,:eventId,'REFUND','SUCCESS',:amount,:description,:reference)
+            ON CONFLICT (id) DO NOTHING
+            """, nativeQuery = true)
+    int insertRefund(@Param("id") UUID id, @Param("userId") UUID userId,
+                     @Param("organizerId") UUID organizerId, @Param("eventId") UUID eventId,
+                     @Param("amount") BigDecimal amount, @Param("description") String description,
+                     @Param("reference") String reference);
+
     @Modifying
     @Query(value = """
             INSERT INTO transactions(id,user_id,organizer_id,withdrawal_id,type,status,amount,

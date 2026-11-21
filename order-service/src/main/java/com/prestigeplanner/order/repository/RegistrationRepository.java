@@ -26,6 +26,14 @@ public interface RegistrationRepository
 
     List<Registration> findByStatusAndCreatedAtBefore(String status, Instant createdAt);
 
+    List<Registration> findByEventIdAndStatusIn(UUID eventId, List<String> statuses);
+
+    /** The admin has returned the money; the booking (confirmed for a cancelled event, or cancelled) ends here. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query("update Registration r set r.status = 'REFUNDED', r.updatedAt = :at where r.id = :id and r.status in ('CONFIRMED','CANCELLED')")
+    int markRefunded(@Param("id") UUID id, @Param("at") Instant at);
+
     // Bulk updates bypass managed entities; subsequent fulfillment reads must see the new status.
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Transactional

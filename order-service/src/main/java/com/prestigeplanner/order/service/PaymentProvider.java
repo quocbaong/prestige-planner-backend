@@ -22,4 +22,18 @@ public interface PaymentProvider {
     default PaymentCancellationResponse cancel(UUID registrationId, String reason) {
         return new PaymentCancellationResponse("SKIPPED", "Payment provider cannot cancel a link");
     }
+
+    /**
+     * Parks a captured sale's escrow so no release can pay money owed back to the attendee to the
+     * organizer. Answers the escrow status (REFUND_PENDING, NO_HOLD, RELEASED, REFUNDED). There is no
+     * pretend default: a provider that cannot do this must fail, so the refund item rolls back with it.
+     */
+    default String holdForRefund(UUID registrationId, String reason) {
+        throw new UnsupportedOperationException("Payment provider cannot freeze escrow for a refund");
+    }
+
+    /** Takes a refunded sale out of escrow once an admin has returned the money; idempotent. */
+    default String refund(UUID registrationId, UUID actorId, String note) {
+        throw new UnsupportedOperationException("Payment provider cannot record a refund");
+    }
 }

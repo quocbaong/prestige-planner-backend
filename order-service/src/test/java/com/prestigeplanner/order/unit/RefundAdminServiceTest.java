@@ -2,6 +2,9 @@ package com.prestigeplanner.order.unit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -11,6 +14,7 @@ import com.prestigeplanner.order.entity.RefundRequest;
 import com.prestigeplanner.order.entity.Registration;
 import com.prestigeplanner.order.repository.RefundRequestRepository;
 import com.prestigeplanner.order.repository.RegistrationRepository;
+import com.prestigeplanner.order.service.PaymentProvider;
 import com.prestigeplanner.order.service.impl.RefundAdminServiceImpl;
 
 import org.junit.jupiter.api.Test;
@@ -28,7 +32,8 @@ class RefundAdminServiceTest {
     private final RefundRequestRepository refunds = org.mockito.Mockito.mock(RefundRequestRepository.class);
     private final RegistrationRepository registrations =
             org.mockito.Mockito.mock(RegistrationRepository.class);
-    private final RefundAdminServiceImpl service = new RefundAdminServiceImpl(refunds, registrations);
+    private final PaymentProvider payment = org.mockito.Mockito.mock(PaymentProvider.class);
+    private final RefundAdminServiceImpl service = new RefundAdminServiceImpl(refunds, registrations, payment);
 
     @Test
     void queueJoinsTheRegistrationContextOperatorsNeed() {
@@ -97,8 +102,11 @@ class RefundAdminServiceTest {
                 .resolutionNote("bank reference 123")
                 .build();
         Registration registration = Registration.builder().id(registrationId).eventId(UUID.randomUUID()).build();
+        RefundRequest required = RefundRequest.builder().id(refundId).registrationId(registrationId)
+                .amount(new BigDecimal("50.00")).status("REQUIRED").build();
         when(refunds.resolveIfRequired(refundId, adminId, "bank reference 123")).thenReturn(1);
-        when(refunds.findById(refundId)).thenReturn(Optional.of(resolved));
+        when(refunds.findById(refundId)).thenReturn(Optional.of(required), Optional.of(resolved));
+        when(payment.refund(registrationId, adminId, "bank reference 123")).thenReturn("REFUNDED");
         when(registrations.findById(registrationId)).thenReturn(Optional.of(registration));
 
         RefundRequestResponse row = service.resolve(refundId, adminId, "  bank reference 123  ");
@@ -107,7 +115,30 @@ class RefundAdminServiceTest {
         assertThat(row.getResolvedBy()).isEqualTo(adminId);
         assertThat(row.getResolvedAt()).isEqualTo(resolvedAt);
         assertThat(row.getResolutionNote()).isEqualTo("bank reference 123");
-        verify(refunds).resolveIfRequired(refundId, adminId, "bank reference 123");
+        // The escrow is refunded before the work item closes, and the booking ends as REFUNDED.
+        var order = inOrder(payment, refunds, registrations);
+        order.verify(payment).refund(registrationId, adminId, "bank reference 123");
+        order.verify(refunds).resolveIfRequired(refundId, adminId, "bank reference 123");
+        order.verify(registrations).markRefunded(eq(registrationId), any());
+    }
+
+    @Test
+    void aRefundPaymentServiceRefusesStaysOpen() {
+        UUID refundId = UUID.randomUUID();
+        UUID registrationId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        when(refunds.findById(refundId)).thenReturn(Optional.of(RefundRequest.builder()
+                .id(refundId).registrationId(registrationId).status("REQUIRED").build()));
+        when(payment.refund(registrationId, adminId, null)).thenThrow(
+                org.springframework.web.client.HttpClientErrorException.create(HttpStatus.CONFLICT, "Conflict",
+                        null, "already released".getBytes(), null));
+
+        ResponseStatusException conflict = catchThrowableOfType(
+                () -> service.resolve(refundId, adminId, null), ResponseStatusException.class);
+
+        assertThat(conflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        verify(refunds, never()).resolveIfRequired(any(), any(), any());
+        verify(registrations, never()).markRefunded(any(), any());
     }
 
     @Test
@@ -119,7 +150,6 @@ class RefundAdminServiceTest {
                 .registrationId(UUID.randomUUID())
                 .status("RESOLVED")
                 .build();
-        when(refunds.resolveIfRequired(refundId, adminId, null)).thenReturn(0);
         when(refunds.findById(refundId)).thenReturn(Optional.of(resolved));
 
         ResponseStatusException conflict = catchThrowableOfType(
@@ -127,5 +157,6 @@ class RefundAdminServiceTest {
 
         assertThat(conflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         verify(registrations, never()).findById(resolved.getRegistrationId());
+        verify(payment, never()).refund(any(), any(), any());
     }
 }

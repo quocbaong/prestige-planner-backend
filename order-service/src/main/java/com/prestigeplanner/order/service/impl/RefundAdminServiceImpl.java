@@ -6,6 +6,7 @@ import com.prestigeplanner.order.entity.Registration;
 import com.prestigeplanner.order.repository.RefundRequestRepository;
 import com.prestigeplanner.order.repository.RegistrationRepository;
 import com.prestigeplanner.order.service.RefundAdminService;
+import com.prestigeplanner.order.service.PaymentProvider;
 
 import lombok.RequiredArgsConstructor;
 
@@ -14,8 +15,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.util.List;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -31,6 +35,7 @@ public class RefundAdminServiceImpl implements RefundAdminService {
 
     private final RefundRequestRepository refunds;
     private final RegistrationRepository registrations;
+    private final PaymentProvider payment;
 
     @Override
     @Transactional(readOnly = true)
@@ -60,15 +65,31 @@ public class RefundAdminServiceImpl implements RefundAdminService {
     @Transactional
     public RefundRequestResponse resolve(UUID id, UUID resolvedBy, String note) {
         String cleanNote = note == null || note.isBlank() ? null : note.trim();
-        int changed = refunds.resolveIfRequired(id, resolvedBy, cleanNote);
-        RefundRequest row = refunds.findById(id).orElseThrow(
+        RefundRequest current = refunds.findById(id).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Refund request not found"));
-        if (changed == 0 && "RESOLVED".equals(row.getStatus())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Refund request is already resolved");
+        if (!"REQUIRED".equals(current.getStatus())) throw alreadyResolved();
+        // The money moves first and is idempotent: if the status write below fails, the admin's retry
+        // finds the escrow already refunded instead of refunding it twice. Without this call the sale
+        // stayed in escrow and a later release paid the organizer the money the attendee got back.
+        try {
+            payment.refund(current.getRegistrationId(), resolvedBy, cleanNote);
+        } catch (RestClientResponseException refused) {
+            throw new ResponseStatusException(
+                    refused.getStatusCode().value() == 409 ? HttpStatus.CONFLICT : HttpStatus.BAD_GATEWAY,
+                    "Payment service did not record the refund: " + refused.getResponseBodyAsString());
+        } catch (RestClientException unreachable) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "Payment service did not record the refund; try again", unreachable);
         }
+        if (refunds.resolveIfRequired(id, resolvedBy, cleanNote) == 0) throw alreadyResolved();
+        registrations.markRefunded(current.getRegistrationId(), Instant.now());
+        RefundRequest row = refunds.findById(id).orElseThrow();
         return response(row, registrations.findById(row.getRegistrationId()).orElse(null));
+    }
+
+    private static ResponseStatusException alreadyResolved() {
+        return new ResponseStatusException(HttpStatus.CONFLICT, "Refund request is already resolved");
     }
 
     private static RefundRequestResponse response(RefundRequest row, Registration registration) {

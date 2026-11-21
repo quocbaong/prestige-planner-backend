@@ -69,6 +69,22 @@ public class PaymentFinanceController {
         return service.cancel(registrationId, body == null ? null : body.get("reason"));
     }
 
+    /** order-service recorded a refund work item: park the sale's escrow so no release pays it out. */
+    @PostMapping("/internal/payments/{registrationId}/refund-hold")
+    public Map<String, String> freezeForRefund(@PathVariable UUID registrationId,
+                                               @RequestBody(required = false) Map<String, String> body) {
+        return Map.of("status", escrow.freezeForRefund(registrationId, body == null ? null : body.get("reason")));
+    }
+
+    /** An admin resolved the refund in order-service: take the money out of escrow and the provider cash. */
+    @PostMapping("/internal/payments/{registrationId}/refund")
+    public Map<String, String> refund(@PathVariable UUID registrationId,
+                                      @RequestBody(required = false) Map<String, String> body) {
+        String actor = body == null ? null : body.get("actorId");
+        return Map.of("status", escrow.refund(registrationId,
+                actor == null || actor.isBlank() ? null : UUID.fromString(actor), body == null ? null : body.get("note")));
+    }
+
     @GetMapping("/organizer/finance/overview")
     public FinanceOverviewResponse overview(Authentication auth, HttpServletRequest request) { return service.overview(PaymentIdentity.user(auth, request)); }
     @GetMapping("/organizer/finance/transactions")

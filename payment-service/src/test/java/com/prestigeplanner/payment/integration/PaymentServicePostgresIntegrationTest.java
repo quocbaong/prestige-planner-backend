@@ -298,6 +298,82 @@ class PaymentServicePostgresIntegrationTest {
                 .isEqualByComparingTo(BigDecimal.ZERO);
     }
 
+    /**
+     * Money that order-service has to give back must never reach the organizer: a refund request freezes
+     * the hold so no release can pay it out, and resolving the refund takes it out of escrow and out of
+     * the provider cash -- the organizer's payable never sees it.
+     */
+    @Test
+    void aRefundedSaleIsFrozenInEscrowAndNeverPaidToTheOrganizer() {
+        UUID organizer = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        UUID event = UUID.randomUUID();
+        UUID refunded = UUID.randomUUID();
+        UUID kept = UUID.randomUUID();
+        stubCompletedEvent(event, organizer);
+        jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
+                organizer, new BigDecimal("0.00"), new BigDecimal("0.00"));
+        finance.authorize(refunded, UUID.randomUUID(), event, organizer, new BigDecimal("500.00"), "Ticket", "TESTGW");
+        finance.authorize(kept, UUID.randomUUID(), event, organizer, new BigDecimal("200.00"), "Ticket", "TESTGW");
+        finance.capture(refunded);
+        finance.capture(kept);
+        UUID frozenHold = holdId(refunded);
+
+        assertThat(escrow.freezeForRefund(refunded, "Paid after cancellation")).isEqualTo("REFUND_PENDING");
+        assertThat(escrow.freezeForRefund(refunded, "redelivered")).isEqualTo("REFUND_PENDING");
+        assertThatThrownBy(() -> escrow.release(frozenHold, admin, "delivered"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+
+        // The event release pays out only the sale that stands.
+        assertThat(escrow.releaseEvent(event, admin, "Event delivered"))
+                .extracting(EscrowService.EscrowRelease::registrationId).containsExactly(kept);
+        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("170.00");
+
+        assertThat(escrow.refund(refunded, admin, "FT123 returned to attendee")).isEqualTo("REFUNDED");
+        assertThat(escrow.refund(refunded, admin, "retry")).isEqualTo("REFUNDED");
+
+        assertThat(jdbc.queryForObject("select status from escrow_holds where id=?", String.class, frozenHold))
+                .isEqualTo("REFUNDED");
+        assertThat(netCredit(organizer, "ESCROW_LIABILITY")).isEqualByComparingTo("0.00");
+        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("170.00");
+        assertThat(jdbc.queryForObject("select count(*) from transactions where type='REFUND' and reference=?",
+                Integer.class, refunded.toString())).isEqualTo(1);
+        var overview = finance.overview(organizer);
+        assertThat(overview.getRefund()).isEqualByComparingTo("500.00");
+        assertThat(overview.getAvailableBalance()).isEqualByComparingTo("170.00");
+        assertThat(jdbc.queryForObject("select count(*) from escrow_transitions where hold_id=? "
+                + "and to_status in ('REFUND_PENDING','REFUNDED')", Integer.class, frozenHold)).isEqualTo(2);
+    }
+
+    /** A refund may arrive without a freeze first, may find no hold at all, and may not undo a payout. */
+    @Test
+    void aRefundTakesAHeldSaleDirectlyAndRefusesOneAlreadyPaidOut() {
+        UUID organizer = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        UUID event = UUID.randomUUID();
+        UUID held = UUID.randomUUID();
+        UUID released = UUID.randomUUID();
+        stubCompletedEvent(event, organizer);
+        jdbc.update("insert into organizer_finance_balances(organizer_id,total_revenue,available_balance) values(?,?,?)",
+                organizer, new BigDecimal("0.00"), new BigDecimal("0.00"));
+        finance.authorize(held, UUID.randomUUID(), event, organizer, new BigDecimal("300.00"), "Ticket", "TESTGW");
+        finance.authorize(released, UUID.randomUUID(), event, organizer, new BigDecimal("400.00"), "Ticket", "TESTGW");
+        finance.capture(held);
+        finance.capture(released);
+        escrow.release(holdId(released), admin, "delivered");
+
+        assertThat(escrow.refund(held, admin, "Event cancelled")).isEqualTo("REFUNDED");
+        assertThat(escrow.refund(UUID.randomUUID(), admin, "never captured")).isEqualTo("NO_HOLD");
+        assertThat(escrow.freezeForRefund(UUID.randomUUID(), "never captured")).isEqualTo("NO_HOLD");
+        assertThat(escrow.freezeForRefund(released, "too late")).isEqualTo("RELEASED");
+        assertThatThrownBy(() -> escrow.refund(released, admin, "too late"))
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        assertThat(netCredit(organizer, "ESCROW_LIABILITY")).isEqualByComparingTo("0.00");
+        assertThat(netCredit(organizer, "ORGANIZER_PAYABLE")).isEqualByComparingTo("340.00");
+    }
+
     /** The gate: revenue is visible, but held money is not on the balance the withdrawal screen reads. */
     @Test
     void heldMoneyIsRevenueButIsNotWithdrawableUntilReleased() {
