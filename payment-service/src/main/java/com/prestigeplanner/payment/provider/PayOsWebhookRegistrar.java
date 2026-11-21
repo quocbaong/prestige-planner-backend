@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -18,7 +19,8 @@ import java.time.Instant;
  * than treated as a startup failure -- the service can still create payment links.
  *
  * <p>A failed registration is logged and swallowed for the same reason: PayOS being unreachable must not
- * keep this service from starting, and the next restart retries.
+ * keep this service from starting. It is retried on a timer: on a cold start the gateway is still down when
+ * this service becomes ready, so the first attempt fails for a reason that clears a minute later.
  */
 @Component
 public class PayOsWebhookRegistrar {
@@ -63,6 +65,15 @@ public class PayOsWebhookRegistrar {
         } catch (RuntimeException e) {
             registration = new Registration(Status.FAILED, webhookUrl, e.toString(), null);
             log.warn("Could not register PayOS webhook {}: {}", webhookUrl, e.toString());
+        }
+    }
+
+    /** Tries again while the last attempt failed; a registered or unconfigured callback is left alone. */
+    @Scheduled(initialDelayString = "${prestigeplanner.payment.payos.webhook-retry-ms:30000}",
+               fixedDelayString = "${prestigeplanner.payment.payos.webhook-retry-ms:30000}")
+    public void retryIfFailed() {
+        if (registration.status() == Status.FAILED) {
+            register();
         }
     }
 }

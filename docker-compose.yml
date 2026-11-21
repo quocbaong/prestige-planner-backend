@@ -450,6 +450,8 @@ services:
     <<: *default-logging
     profiles: [communication, all]
     build: {context: ./chat-service, dockerfile: Dockerfile}
+    # Migrations are idempotent (pgmigrations table), so apply them on every start before serving.
+    command: ["sh", "-c", "node scripts/migrate.js && exec node src/server.js"]
     environment:
       NODE_ENV: production
       PORT: "8080"
