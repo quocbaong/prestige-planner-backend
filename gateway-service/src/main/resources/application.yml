@@ -80,6 +80,11 @@ prestigeplanner:
         target: ${AUTH_SERVICE_URL:http://localhost:8081}
         enabled: ${ROUTE_AUTH_SERVICE_ENABLED:false}
         order: 5
+      - id: auth-service-admin-user-role
+        path: /api/v1/admin/users/*/role
+        target: ${AUTH_SERVICE_URL:http://localhost:8081}
+        enabled: ${ROUTE_AUTH_SERVICE_ENABLED:false}
+        order: 5
       - id: user-service-users
         path: /api/v1/users/**
         target: ${USER_SERVICE_URL:http://localhost:8082}

@@ -6,6 +6,7 @@ import com.prestigeplanner.user.entity.AttendeeProfile;
 import com.prestigeplanner.user.entity.Feedback;
 import com.prestigeplanner.user.entity.OrganizerProfile;
 import com.prestigeplanner.user.entity.UserInboxEvent;
+import com.prestigeplanner.user.entity.UserProfile;
 import com.prestigeplanner.user.kafka.consumer.UserRegisteredConsumer;
 import com.prestigeplanner.user.repository.AttendeeProfileRepository;
 import com.prestigeplanner.user.repository.BrandingSettingRepository;
@@ -239,6 +240,39 @@ class UserProfilePersistenceTest {
         assertThat(organizer.getAvailableBalance()).isEqualByComparingTo("0");
     }
 
+    /**
+     * An admin promotes an attendee (auth-service publishes UserRoleChanged). A VENDOR keeps its
+     * attendee profile; an ORGANIZER gets the organizer profile its events and payouts need, and from
+     * then on the profile reads -- and its edits land in -- the organizer row.
+     */
+    @Test
+    void userRoleChangedPromotesAnAttendeeOnceAndTheProfileFollowsTheNewRole() {
+        var consumer = new UserRegisteredConsumer(
+                inbox, users, organizers, attendees, new ObjectMapper());
+        UUID vendorId = UUID.randomUUID();
+        UUID organizerId = UUID.randomUUID();
+        consumeInTransaction(consumer, userRegisteredEvent(
+                UUID.randomUUID(), vendorId, "ATTENDEE", "Vendor Person", "", "v-" + vendorId + "@example.test"));
+        consumeInTransaction(consumer, userRegisteredEvent(
+                UUID.randomUUID(), organizerId, "ATTENDEE", "Future Organizer", "", "o-" + organizerId + "@example.test"));
+
+        UUID vendorEvent = UUID.randomUUID();
+        consumeInTransaction(consumer, userRoleChangedEvent(vendorEvent, vendorId, "VENDOR", "Vendor Person"));
+        consumeInTransaction(consumer, userRoleChangedEvent(vendorEvent, vendorId, "VENDOR", "Vendor Person"));
+        consumeInTransaction(consumer, userRoleChangedEvent(UUID.randomUUID(), organizerId, "ORGANIZER", ""));
+
+        assertThat(users.find(vendorId)).get()
+                .extracting(UserProfile::getRole, UserProfile::getFullName)
+                .containsExactly("VENDOR", "Vendor Person");
+        assertThat(organizers.existsByUserId(vendorId)).isFalse();
+
+        assertThat(users.find(organizerId).orElseThrow().getRole()).isEqualTo("ORGANIZER");
+        assertThat(organizers.findByUserId(organizerId).orElseThrow().getCompanyName())
+                .isEqualTo("Future Organizer");
+        users.update(organizerId, UpdateProfileRequest.builder().fullName("Organizer Co").build());
+        assertThat(users.find(organizerId).orElseThrow().getFullName()).isEqualTo("Organizer Co");
+    }
+
     @Test
     void feedbackProjectionFilterSortingAndPaginationPreserveContract() {
         UUID olderId = saveFeedback("older", "PENDING", Instant.now().minusSeconds(30));
@@ -336,6 +370,12 @@ class UserProfilePersistenceTest {
                 throw new IllegalStateException(error);
             }
         });
+    }
+
+    private static String userRoleChangedEvent(UUID eventId, UUID userId, String role, String fullName) {
+        return """
+                {"eventId":"%s","eventType":"UserRoleChanged","correlationId":"role-%s","payload":{"userId":"%s","role":"%s","fullName":"%s"}}
+                """.formatted(eventId, eventId, userId, role, fullName);
     }
 
     private static String userRegisteredEvent(

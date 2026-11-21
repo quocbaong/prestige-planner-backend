@@ -53,6 +53,7 @@ class GatewayProductionRoutingTest {
         assertThat(routes).isNotNull();
         assertThat(routes).extracting(Route::getId).contains(
                 "auth-service-admin-security-settings",
+                "auth-service-admin-user-role",
                 "user-service-admin-branding-settings",
                 "notification-service-admin-settings",
                 "event-service-admin-event-settings",

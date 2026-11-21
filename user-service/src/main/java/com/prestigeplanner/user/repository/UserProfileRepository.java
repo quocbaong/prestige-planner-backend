@@ -20,13 +20,13 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
     @Query(value = """
             select u.user_id as id,
                    u.email as email,
-                   coalesce(a.display_name, o.company_name) as full_name,
+                   case when u.role = 'ORGANIZER' then coalesce(o.company_name, a.display_name) else coalesce(a.display_name, o.company_name) end as full_name,
                    u.role as role,
                    u.is_verified as verified,
                    u.updated_at as updated_at,
-                   coalesce(a.phone, o.phone) as phone,
+                   case when u.role = 'ORGANIZER' then coalesce(o.phone, a.phone) else coalesce(a.phone, o.phone) end as phone,
                    o.website as website,
-                   coalesce(a.address, o.address) as address,
+                   case when u.role = 'ORGANIZER' then coalesce(o.address, a.address) else coalesce(a.address, o.address) end as address,
                    o.tax_code as tax_code,
                    o.representative as representative,
                    o.category as category,
@@ -34,7 +34,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                    a.gender as gender,
                    a.interests as interests,
                    a.department as department,
-                   coalesce(a.bio, o.bio) as bio
+                   case when u.role = 'ORGANIZER' then coalesce(o.bio, a.bio) else coalesce(a.bio, o.bio) end as bio
               from user_profiles u
               left join attendee_profiles a on a.user_id = u.user_id
               left join organizer_profiles o on o.user_id = u.user_id
@@ -45,13 +45,13 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
     @Query(value = """
             select u.user_id as id,
                    u.email as email,
-                   coalesce(a.display_name, o.company_name, u.email) as full_name,
+                   coalesce(case when u.role = 'ORGANIZER' then coalesce(o.company_name, a.display_name) else coalesce(a.display_name, o.company_name) end, u.email) as full_name,
                    u.role as role,
                    u.is_verified as verified,
                    u.updated_at as updated_at,
-                   coalesce(a.phone, o.phone) as phone,
+                   case when u.role = 'ORGANIZER' then coalesce(o.phone, a.phone) else coalesce(a.phone, o.phone) end as phone,
                    o.website as website,
-                   coalesce(a.address, o.address) as address,
+                   case when u.role = 'ORGANIZER' then coalesce(o.address, a.address) else coalesce(a.address, o.address) end as address,
                    o.tax_code as tax_code,
                    o.representative as representative,
                    o.category as category,
@@ -59,7 +59,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                    a.gender as gender,
                    a.interests as interests,
                    a.department as department,
-                   coalesce(a.bio, o.bio) as bio
+                   case when u.role = 'ORGANIZER' then coalesce(o.bio, a.bio) else coalesce(a.bio, o.bio) end as bio
               from user_profiles u
               left join attendee_profiles a on a.user_id = u.user_id
               left join organizer_profiles o on o.user_id = u.user_id
@@ -96,6 +96,11 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
     default void updateVerified(UUID id, boolean verified) {
         updateVerifiedById(id, verified);
     }
+
+    @Modifying
+    @Transactional
+    @Query("update UserProfile u set u.role = :role, u.updatedAt = CURRENT_TIMESTAMP where u.id = :id")
+    int updateRole(@Param("id") UUID id, @Param("role") String role);
 
     @Query("select u.role from UserProfile u where u.id = :id")
     String findRoleById(@Param("id") UUID id);
@@ -182,7 +187,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
     @Query(value = """
             select u.user_id as id,
                    u.email as email,
-                   coalesce(a.display_name, o.company_name, u.email) as full_name,
+                   coalesce(case when u.role = 'ORGANIZER' then coalesce(o.company_name, a.display_name) else coalesce(a.display_name, o.company_name) end, u.email) as full_name,
                    u.role as role
               from user_profiles u
               left join attendee_profiles a on a.user_id = u.user_id
@@ -194,7 +199,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
     @Query(value = """
             select u.user_id as id,
                    u.email as email,
-                   coalesce(a.display_name, o.company_name, u.email) as full_name,
+                   coalesce(case when u.role = 'ORGANIZER' then coalesce(o.company_name, a.display_name) else coalesce(a.display_name, o.company_name) end, u.email) as full_name,
                    u.role as role
               from user_profiles u
               left join attendee_profiles a on a.user_id = u.user_id

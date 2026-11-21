@@ -10,6 +10,7 @@ import com.prestigeplanner.auth.kafka.event.AuthOtpRequestedEvent;
 import com.prestigeplanner.auth.kafka.event.KafkaEventEnvelope;
 import com.prestigeplanner.auth.kafka.event.UserRegisteredEvent;
 import com.prestigeplanner.auth.kafka.event.UserVerificationChangedEvent;
+import com.prestigeplanner.auth.kafka.event.UserRoleChangedEvent;
 import com.prestigeplanner.auth.repository.AuthOutboxRepository;
 import com.prestigeplanner.auth.repository.CredentialRepository;
 import com.prestigeplanner.auth.repository.LoginAuditRepository;
@@ -637,6 +638,54 @@ public class AuthApplicationService {
                 });
     }
 
+    /** Roles an admin may grant. Registration still only offers ORGANIZER and ATTENDEE. */
+    public static final java.util.Set<String> GRANTABLE_ROLES = java.util.Set.of("ORGANIZER", "VENDOR");
+
+    /**
+     * Promotes an ATTENDEE to ORGANIZER or VENDOR. Every session of that user is revoked: the role
+     * is a claim inside the access token, so the user has to sign in again to receive it.
+     * user-service learns the new role from the UserRoleChanged event.
+     *
+     * @return the role now stored
+     */
+    public String grantRole(UUID userId, String requestedRole) {
+        String role = requestedRole == null ? "" : requestedRole.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!GRANTABLE_ROLES.contains(role))
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Vai trò chỉ được là ORGANIZER hoặc VENDOR");
+        Credential c =
+                credentials
+                        .byId(userId)
+                        .orElseThrow(
+                                () ->
+                                        new ResponseStatusException(
+                                                HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"));
+        if (!"ATTENDEE".equals(c.getRole()))
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Chỉ tài khoản người tham dự mới được nâng cấp vai trò");
+        transactions.executeWithoutResult(
+                status -> {
+                    // Re-checked in the UPDATE itself: two admins clicking at once promote once.
+                    if (credentials.promoteAttendee(userId, role) != 1)
+                        throw new ResponseStatusException(
+                                HttpStatus.CONFLICT,
+                                "Chỉ tài khoản người tham dự mới được nâng cấp vai trò");
+                    sessions.revokeUser(userId);
+                    UUID id = UUID.randomUUID();
+                    outbox.append(
+                            id,
+                            "UserRoleChanged",
+                            userId,
+                            toJson(
+                                    envelope(
+                                            id,
+                                            "UserRoleChanged",
+                                            userId,
+                                            new UserRoleChangedEvent(userId, role, c.getFullName()))));
+                });
+        return role;
+    }
+
     /**
      * Mints a refresh token, stores only its hash, and returns the raw value.
      *
@@ -770,6 +819,9 @@ public class AuthApplicationService {
     private static UserResponse reconcileVerification(UserResponse profile, Credential c) {
         if (!Boolean.valueOf(c.isVerified()).equals(profile.getIsVerified()))
             profile.setIsVerified(c.isVerified());
+        // The credential decides the role (it is what the token carries); user-service only catches
+        // up once it has consumed UserRoleChanged.
+        if (c.getRole() != null && !c.getRole().equals(profile.getRole())) profile.setRole(c.getRole());
         return profile;
     }
 
