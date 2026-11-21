@@ -26,4 +26,9 @@ public class PasswordRecoveryServiceImpl implements PasswordRecoveryService {
     public void reset(ResetPasswordRequest request) {
         auth.resetPassword(request);
     }
+
+    @Override
+    public void change(java.util.UUID userId, ChangePasswordRequest request, String currentRefreshToken) {
+        auth.changePassword(userId, request, currentRefreshToken);
+    }
 }

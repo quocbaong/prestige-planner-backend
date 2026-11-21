@@ -26,7 +26,15 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                    u.updated_at as updated_at,
                    coalesce(a.phone, o.phone) as phone,
                    o.website as website,
-                   coalesce(a.address, o.address) as address
+                   coalesce(a.address, o.address) as address,
+                   o.tax_code as tax_code,
+                   o.representative as representative,
+                   o.category as category,
+                   a.date_of_birth as dob,
+                   a.gender as gender,
+                   a.interests as interests,
+                   a.department as department,
+                   coalesce(a.bio, o.bio) as bio
               from user_profiles u
               left join attendee_profiles a on a.user_id = u.user_id
               left join organizer_profiles o on o.user_id = u.user_id
@@ -43,7 +51,15 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                    u.updated_at as updated_at,
                    coalesce(a.phone, o.phone) as phone,
                    o.website as website,
-                   coalesce(a.address, o.address) as address
+                   coalesce(a.address, o.address) as address,
+                   o.tax_code as tax_code,
+                   o.representative as representative,
+                   o.category as category,
+                   a.date_of_birth as dob,
+                   a.gender as gender,
+                   a.interests as interests,
+                   a.department as department,
+                   coalesce(a.bio, o.bio) as bio
               from user_profiles u
               left join attendee_profiles a on a.user_id = u.user_id
               left join organizer_profiles o on o.user_id = u.user_id
@@ -92,6 +108,10 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                    p.phone = coalesce(:phone, p.phone),
                    p.website = coalesce(:website, p.website),
                    p.address = coalesce(:address, p.address),
+                   p.taxCode = coalesce(:taxCode, p.taxCode),
+                   p.representative = coalesce(:representative, p.representative),
+                   p.category = coalesce(:category, p.category),
+                   p.bio = coalesce(:bio, p.bio),
                    p.updatedAt = CURRENT_TIMESTAMP
              where p.userId = :id
             """)
@@ -100,7 +120,11 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
             @Param("fullName") String fullName,
             @Param("phone") String phone,
             @Param("website") String website,
-            @Param("address") String address);
+            @Param("address") String address,
+            @Param("taxCode") String taxCode,
+            @Param("representative") String representative,
+            @Param("category") String category,
+            @Param("bio") String bio);
 
     @Modifying
     @Transactional
@@ -109,6 +133,11 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                set p.displayName = coalesce(:fullName, p.displayName),
                    p.phone = coalesce(:phone, p.phone),
                    p.address = coalesce(:address, p.address),
+                   p.dateOfBirth = coalesce(:dob, p.dateOfBirth),
+                   p.gender = coalesce(:gender, p.gender),
+                   p.interests = coalesce(:interests, p.interests),
+                   p.department = coalesce(:department, p.department),
+                   p.bio = coalesce(:bio, p.bio),
                    p.updatedAt = CURRENT_TIMESTAMP
              where p.userId = :id
             """)
@@ -116,7 +145,12 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
             @Param("id") UUID id,
             @Param("fullName") String fullName,
             @Param("phone") String phone,
-            @Param("address") String address);
+            @Param("address") String address,
+            @Param("dob") java.time.LocalDate dob,
+            @Param("gender") String gender,
+            @Param("interests") String interests,
+            @Param("department") String department,
+            @Param("bio") String bio);
 
     @Transactional
     default void update(UUID id, UpdateProfileRequest request) {
@@ -126,10 +160,22 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                     request.getFullName(),
                     request.getPhone(),
                     request.getWebsite(),
-                    request.getAddress());
+                    request.getAddress(),
+                    request.getTaxCode(),
+                    request.getRepresentative(),
+                    request.getCategory(),
+                    request.getBio());
         } else {
             updateAttendeeProfile(
-                    id, request.getFullName(), request.getPhone(), request.getAddress());
+                    id,
+                    request.getFullName(),
+                    request.getPhone(),
+                    request.getAddress(),
+                    request.getDob(),
+                    request.getGender(),
+                    request.getInterests(),
+                    request.getDepartment(),
+                    request.getBio());
         }
     }
 
@@ -183,7 +229,15 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                 view.getUpdatedAt(),
                 view.getPhone(),
                 view.getWebsite(),
-                view.getAddress());
+                view.getAddress(),
+                view.getTaxCode(),
+                view.getRepresentative(),
+                view.getCategory(),
+                view.getDob(),
+                view.getGender(),
+                view.getInterests(),
+                view.getDepartment(),
+                view.getBio());
     }
 
     interface UserProfileProjection {
@@ -196,6 +250,14 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
         String getPhone();
         String getWebsite();
         String getAddress();
+        String getTaxCode();
+        String getRepresentative();
+        String getCategory();
+        java.time.LocalDate getDob();
+        String getGender();
+        String getInterests();
+        String getDepartment();
+        String getBio();
     }
 
     interface NotificationRecipientProjection {

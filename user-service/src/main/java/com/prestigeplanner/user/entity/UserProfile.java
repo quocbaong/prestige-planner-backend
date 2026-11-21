@@ -46,4 +46,20 @@ public class UserProfile {
     @Transient private String website;
 
     @Transient private String address;
+
+    @Transient private String taxCode;
+
+    @Transient private String representative;
+
+    @Transient private String category;
+
+    @Transient private java.time.LocalDate dob;
+
+    @Transient private String gender;
+
+    @Transient private String interests;
+
+    @Transient private String department;
+
+    @Transient private String bio;
 }

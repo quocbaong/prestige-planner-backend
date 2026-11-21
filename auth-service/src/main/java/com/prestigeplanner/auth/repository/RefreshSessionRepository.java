@@ -50,4 +50,12 @@ public interface RefreshSessionRepository extends JpaRepository<RefreshSession, 
             "update RefreshSession s set s.revoked = true, s.revokedAt = CURRENT_TIMESTAMP where"
                     + " s.userId = :userId and s.revoked = false")
     void revokeUser(@Param("userId") UUID userId);
+
+    /** Every live session of the user except the one the given token names: the device making the change. */
+    @Modifying
+    @Query(
+            "update RefreshSession s set s.revoked = true, s.revokedAt = CURRENT_TIMESTAMP where"
+                    + " s.userId = :userId and s.revoked = false and s.tokenHash not in (:hash, :legacyRaw)")
+    void revokeUserExcept(
+            @Param("userId") UUID userId, @Param("hash") String hash, @Param("legacyRaw") String legacyRaw);
 }

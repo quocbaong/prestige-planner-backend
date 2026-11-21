@@ -27,4 +27,20 @@ public class UserResponse {
     private String website;
 
     private String address;
+
+    private String taxCode;
+
+    private String representative;
+
+    private String category;
+
+    private java.time.LocalDate dob;
+
+    private String gender;
+
+    private String interests;
+
+    private String department;
+
+    private String bio;
 }

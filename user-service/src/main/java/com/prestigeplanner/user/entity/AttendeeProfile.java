@@ -45,6 +45,18 @@ public class AttendeeProfile {
     @Column(name = "address")
     private String address;
 
+    @Column(name = "gender")
+    private String gender;
+
+    @Column(name = "interests")
+    private String interests;
+
+    @Column(name = "department")
+    private String department;
+
+    @Column(name = "bio")
+    private String bio;
+
     @Column(name = "created_at")
     private Instant createdAt;
 
