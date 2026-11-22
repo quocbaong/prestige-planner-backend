@@ -64,56 +64,26 @@ class AuthRoleGuardTest {
     // ---- C1: ADMIN must not be self-assignable ----
 
     @Test
-    void allowedRolesDoesNotContainAdmin() {
-        assertFalse(AuthApplicationService.ALLOWED_ROLES.contains("ADMIN"));
-        assertTrue(AuthApplicationService.ALLOWED_ROLES.contains("ATTENDEE"));
-        assertTrue(AuthApplicationService.ALLOWED_ROLES.contains("ORGANIZER"));
-    }
-
-    @Test
-    void registerRejectsAdminRole() {
+    void registerAlwaysCreatesAttendeeAndAnnouncesIt() {
         CredentialRepository credentials = mock(CredentialRepository.class);
-        AuthApplicationService service =
-                newService(credentials, mock(RefreshSessionRepository.class),
-                        mock(LoginAuditRepository.class), mock(PasswordEncoder.class));
-
-        for (String attempt : new String[] {"ADMIN", "admin", "AdMiN"}) {
-            ResponseStatusException ex =
-                    assertThrows(
-                            ResponseStatusException.class,
-                            () ->
-                                    service.register(
-                                            new RegisterRequest(
-                                                    "Kẻ mạo danh",
-                                                    "attacker@example.test",
-                                                    "password123",
-                                                    attempt,
-                                                    null)),
-                            "role=" + attempt + " must not be registrable");
-            assertEquals(400, ex.getStatusCode().value(), "role=" + attempt);
-        }
-
-        verify(credentials, never()).insert(any());
-    }
-
-    @Test
-    void registerStillAcceptsOrganizer() {
-        CredentialRepository credentials = mock(CredentialRepository.class);
+        AuthOutboxRepository outbox = mock(AuthOutboxRepository.class);
         PasswordEncoder passwords = mock(PasswordEncoder.class);
-        when(credentials.existsEmail("org@example.test")).thenReturn(false);
         when(passwords.encode("password123")).thenReturn("bcrypt-hash");
         AuthApplicationService service =
                 newService(credentials, mock(RefreshSessionRepository.class),
-                        mock(LoginAuditRepository.class), passwords);
+                        mock(LoginAuditRepository.class), passwords, outbox);
 
-        assertDoesNotThrow(
-                () ->
-                        service.register(
-                                new RegisterRequest(
-                                        "Ban tổ chức", "org@example.test", "password123", "ORGANIZER", "Công ty")));
+        for (String attempt : new String[] {"ORGANIZER", "VENDOR", "ADMIN", "admin", "unknown"}) {
+            String email = attempt + "@example.test";
+            assertDoesNotThrow(() -> service.register(
+                    new RegisterRequest("Test user", email, "password123", attempt, null)));
 
-        verify(credentials)
-                .insert(argThat(c -> c.getRole().equals("ORGANIZER") && !c.isVerified()));
+            verify(credentials).insert(argThat(c -> c.getEmail().equals(email)
+                    && c.getRole().equals("ATTENDEE") && !c.isVerified()));
+            verify(outbox).append(any(UUID.class), eq("UserRegistered"), any(UUID.class),
+                    argThat(payload -> payload.contains(email)
+                            && payload.contains("\"role\":\"ATTENDEE\"")));
+        }
     }
 
     // ---- C2: unverified accounts must not obtain tokens ----
@@ -163,7 +133,7 @@ class AuthRoleGuardTest {
     }
 
     @Test
-    void loginStillRejectsInactiveAccountWith401() {
+    void loginRejectsInactiveAccountWith403() {
         CredentialRepository credentials = mock(CredentialRepository.class);
         PasswordEncoder passwords = mock(PasswordEncoder.class);
         when(credentials.byEmail("user@example.test")).thenReturn(Optional.of(credential(true, false)));
@@ -177,7 +147,8 @@ class AuthRoleGuardTest {
                         ResponseStatusException.class,
                         () -> service.login(new LoginRequest("user@example.test", "password123", false)));
 
-        assertEquals(401, ex.getStatusCode().value());
+        assertEquals(403, ex.getStatusCode().value());
+        assertEquals("Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.", ex.getReason());
     }
 
     @Test
