@@ -75,10 +75,11 @@ class UserTokenTypeTest {
     }
     private static String token(String type) throws Exception {
         JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder().issuer(ISSUER).subject(USER.toString())
-                .issueTime(new Date()).expirationTime(new Date(System.currentTimeMillis() + 60000)).claim("role", "ATTENDEE");
+                .issueTime(new Date()).expirationTime(new Date(System.currentTimeMillis() + 60000)).claim("role", "ADMIN");
         if (!"missing".equals(type)) claims.claim("typ", type);
         SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KEY.getKeyID()).build(), claims.build());
         jwt.sign(new RSASSASigner(KEY));
         return jwt.serialize();
     }
 }
+
