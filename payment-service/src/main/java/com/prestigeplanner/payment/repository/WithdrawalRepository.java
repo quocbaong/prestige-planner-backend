@@ -98,6 +98,10 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
     List<Withdrawal> findByOrganizerIdOrderByCreatedAtDesc(UUID organizerId);
     List<Withdrawal> findAllByOrderByCreatedAtDesc();
 
+    @Query("select count(w) from Withdrawal w where w.organizerId = :organizerId "
+            + "and w.status not in ('COMPLETED','REJECTED')")
+    long countOpenObligations(@Param("organizerId") UUID organizerId);
+
     @Query("select coalesce(sum(w.amount), 0) from Withdrawal w where w.organizerId = :organizerId "
             + "and w.status in ('PENDING','PROCESSING')")
     BigDecimal pendingAmount(@Param("organizerId") UUID organizerId);

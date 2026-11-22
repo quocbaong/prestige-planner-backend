@@ -44,19 +44,19 @@ public class UserController {
 
     @GetMapping("/api/v1/users/me/bank-account")
     UserService.BankAccount bankAccount(@org.springframework.security.core.annotation.AuthenticationPrincipal Jwt jwt) {
-        return users.findBankAccount(organizerId(jwt));
+        return users.findBankAccount(bankAccountUserId(jwt), jwt.getClaimAsString("role"));
     }
 
     @PutMapping("/api/v1/users/me/bank-account")
     UserService.BankAccount updateBankAccount(
             @org.springframework.security.core.annotation.AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody UserService.BankAccount account) {
-        return users.updateBankAccount(organizerId(jwt), account);
+        return users.updateBankAccount(bankAccountUserId(jwt), jwt.getClaimAsString("role"), account);
     }
 
-    private static UUID organizerId(Jwt jwt) {
-        if (jwt == null || !"ORGANIZER".equals(jwt.getClaimAsString("role")))
-            throw new AccessDeniedException("Organizer authentication required");
+    private static UUID bankAccountUserId(Jwt jwt) {
+        if (jwt == null || !("ORGANIZER".equals(jwt.getClaimAsString("role")) || "VENDOR".equals(jwt.getClaimAsString("role"))))
+            throw new AccessDeniedException("Organizer or vendor authentication required");
         String id = jwt.getClaimAsString("userId");
         if (id == null || id.isBlank()) id = jwt.getSubject();
         try { return UUID.fromString(id); }

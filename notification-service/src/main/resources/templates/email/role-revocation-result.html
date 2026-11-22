@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"><title th:text="${title}">Thông báo</title></head>
+<body>
+<p>Xin chào <span th:text="${fullName}">bạn</span>,</p>
+<h1 th:text="${title}">Thông báo</h1>
+<p th:if="${status == 'PENDING'}">Yêu cầu từ bỏ vai trò đang chờ xét duyệt.</p>
+<p th:if="${status == 'APPROVED'}">Yêu cầu từ bỏ vai trò đã được phê duyệt.</p>
+<p th:if="${status == 'REJECTED'}">Yêu cầu từ bỏ vai trò đã bị từ chối.</p>
+<p th:text="${body}"></p>
+<p>Trân trọng,<br>Prestige Planner</p>
+</body>
+</html>

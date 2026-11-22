@@ -53,6 +53,13 @@ class GatewayProductionRoutingTest {
         assertThat(routes).isNotNull();
         assertThat(routes).extracting(Route::getId).contains(
                 "auth-service-admin-security-settings",
+                "auth-service-admin-user-role",
+                "auth-service-admin-user-role-revoke",
+                "auth-service-admin-user-status",
+                "user-service-admin-upgrade-requests-root",
+                "user-service-admin-upgrade-requests",
+                "user-service-admin-role-revocation-requests-root",
+                "user-service-admin-role-revocation-requests",
                 "user-service-admin-branding-settings",
                 "notification-service-admin-settings",
                 "event-service-admin-event-settings",

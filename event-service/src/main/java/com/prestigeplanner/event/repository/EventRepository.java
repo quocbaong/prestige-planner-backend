@@ -18,6 +18,14 @@ import java.util.UUID;
 public interface EventRepository extends JpaRepository<Event, UUID>, EventRepositoryCustom {
     @Query(value = """
             select * from events
+             where organizer_id = :organizerId
+               and status not in ('DRAFT', 'CANCELLED')
+               and (status <> 'COMPLETED' or end_date > :now)
+            """, nativeQuery = true)
+    List<Event> findOpenObligations(@Param("organizerId") UUID organizerId, @Param("now") Instant now);
+
+    @Query(value = """
+            select * from events
              where (cast(:ownerId as uuid) is null
                     or organizer_id = cast(:ownerId as uuid))
                and (cast(:search as text) is null

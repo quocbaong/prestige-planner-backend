@@ -6,7 +6,7 @@ import java.util.List;
 
 @ConfigurationProperties(prefix = "prestigeplanner.gateway")
 public class GatewayRouteProperties {
-    private long maxRequestSizeBytes = 10 * 1024 * 1024;
+    private long maxRequestSizeBytes = 11 * 1024 * 1024;
     private RateLimit rateLimit = new RateLimit();
     private Cors cors = new Cors();
     private Jwt jwt = new Jwt();

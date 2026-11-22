@@ -53,7 +53,7 @@ public class SecurityConfig {
                                         .authenticated()
                                 .requestMatchers("/api/v1/auth/change-password")
                                         .authenticated()
-                                .requestMatchers("/api/v1/admin/settings/security")
+                                .requestMatchers("/api/v1/admin/settings/security", "/api/v1/admin/users/**")
                                         .hasRole("ADMIN")
                                 .anyRequest()
                                         .denyAll())

@@ -30,6 +30,22 @@ public interface CredentialRepository extends JpaRepository<Credential, UUID> {
     @Query("update Credential c set c.verified = true where lower(c.email) = lower(:email)")
     void verified(@Param("email") String email);
 
+    /** Only an ATTENDEE is promoted, so an organizer can never be stripped of its events. */
+    @Modifying
+    @Query("update Credential c set c.role = :role where c.userId = :userId and c.role = 'ATTENDEE'")
+    int promoteAttendee(@Param("userId") UUID userId, @Param("role") String role);
+
+    @Modifying
+    @Query("update Credential c set c.role = 'ATTENDEE' where c.userId = :userId and c.role in ('ORGANIZER', 'VENDOR')")
+    int demoteToAttendee(@Param("userId") UUID userId);
+
+    @Modifying
+    @Query("update Credential c set c.active = :active where c.userId = :userId")
+    void setActive(@Param("userId") UUID userId, @Param("active") boolean active);
+
+    @Query("select (count(c) > 0) from Credential c, RefreshSession s where c.userId = s.userId and c.active = false and (s.tokenHash = :hash or s.tokenHash = :raw) and s.expiresAt > CURRENT_TIMESTAMP")
+    boolean lockedForRefreshToken(@Param("hash") String hash, @Param("raw") String raw);
+
     @Modifying
     @Query("update Credential c set c.passwordHash = :hash where c.userId = :userId")
     void password(@Param("userId") UUID userId, @Param("hash") String hash);

@@ -10,6 +10,8 @@ import com.prestigeplanner.auth.kafka.event.AuthOtpRequestedEvent;
 import com.prestigeplanner.auth.kafka.event.KafkaEventEnvelope;
 import com.prestigeplanner.auth.kafka.event.UserRegisteredEvent;
 import com.prestigeplanner.auth.kafka.event.UserVerificationChangedEvent;
+import com.prestigeplanner.auth.kafka.event.UserRoleChangedEvent;
+import com.prestigeplanner.auth.kafka.event.UserStatusChangedEvent;
 import com.prestigeplanner.auth.repository.AuthOutboxRepository;
 import com.prestigeplanner.auth.repository.CredentialRepository;
 import com.prestigeplanner.auth.repository.LoginAuditRepository;
@@ -69,14 +71,10 @@ public class AuthApplicationService {
     private static final long DEFAULT_PROFILE_RETRY_INTERVAL_MS = 200;
 
     /**
-     * Roles a caller may claim through public self-registration. ADMIN is deliberately absent:
-     * the only path that mints an ADMIN is
-     * {@link com.prestigeplanner.auth.config.AdminBootstrapRunner}, driven by deploy-time
-     * environment variables. Widening this set re-opens privilege escalation via
-     * POST /api/v1/auth/register.
+     * Role assigned to every new account created through public registration or Google sign-up.
+     * Requested roles are ignored; privileged roles must be granted through authorized paths.
      */
-    public static final java.util.Set<String> ALLOWED_ROLES =
-            java.util.Set.of("ORGANIZER", "ATTENDEE");
+    private static final String PUBLIC_REGISTRATION_ROLE = "ATTENDEE";
 
     private final CredentialRepository credentials;
     private final RefreshSessionRepository sessions;
@@ -265,9 +263,7 @@ public class AuthApplicationService {
         if (credentials.existsEmail(request.getEmail())) {
             return;
         }
-        String role = request.getRole() == null ? "ATTENDEE" : request.getRole().toUpperCase();
-        if (!ALLOWED_ROLES.contains(role))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role");
+        String role = PUBLIC_REGISTRATION_ROLE;
         UUID userId = UUID.randomUUID();
         Credential credential =
                 new Credential(
@@ -357,13 +353,15 @@ public class AuthApplicationService {
         Credential c = credentials.byEmail(request.getEmail()).orElse(null);
         boolean passwordOk =
                 c != null
-                        && c.isActive()
                         && passwords.matches(request.getPassword(), c.getPasswordHash());
-        boolean verified = passwordOk && c.isVerified();
+        boolean verified = passwordOk && c.isActive() && c.isVerified();
         // Audit the outcome that actually happened: a correct password on an unverified account
         // yields no tokens, so it is recorded as a failed login, not a success.
         audits.record(request.getEmail(), c == null ? null : c.getUserId(), verified);
         if (!passwordOk) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Bad credentials");
+        if (!c.isActive())
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.");
         // An account that never confirmed its OTP must not receive tokens. This is checked after
         // the password so that only a caller who already knows the password can learn that an
         // address is registered-but-unverified.
@@ -404,12 +402,7 @@ public class AuthApplicationService {
         Credential credential = credentials.byEmail(email).orElse(null);
 
         if (credential == null) {
-            String role = request.getRole() == null || request.getRole().isBlank()
-                    ? "ATTENDEE"
-                    : request.getRole().toUpperCase();
-            if (!ALLOWED_ROLES.contains(role)) {
-                role = "ATTENDEE";
-            }
+            String role = PUBLIC_REGISTRATION_ROLE;
 
             String fullName = claims.name() != null && !claims.name().isBlank()
                     ? claims.name()
@@ -446,7 +439,7 @@ public class AuthApplicationService {
                                             true))));
         } else {
             if (!credential.isActive()) {
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản đã bị vô hiệu hóa");
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.");
             }
             if (!credential.isVerified()) {
                 credentials.verified(email);
@@ -475,12 +468,12 @@ public class AuthApplicationService {
     @Transactional
     public TokenService.RefreshResult refresh(String raw) {
         String hash = hash(raw);
-        RefreshSession session =
-                sessions.validSession(hash, raw)
-                        .orElseThrow(
-                                () ->
-                                        new ResponseStatusException(
-                                                HttpStatus.UNAUTHORIZED, "Invalid refresh token"));
+        RefreshSession session = sessions.validSession(hash, raw).orElse(null);
+        if (session == null) {
+            if (credentials.lockedForRefreshToken(hash, raw))
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Tài khoản đã bị khóa");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid refresh token");
+        }
         UUID userId = session.getUserId();
         // Read before revokeToken below: rotation marks this row revoked, and it is the only place the
         // browser's answer to the "remember me" box is written down. Re-issuing the wrong kind of
@@ -489,12 +482,14 @@ public class AuthApplicationService {
         Credential c =
                 credentials
                         .byId(userId)
-                        .filter(Credential::isActive)
-                        .filter(Credential::isVerified)
                         .orElseThrow(
                                 () ->
                                         new ResponseStatusException(
                                                 HttpStatus.UNAUTHORIZED, "Invalid refresh token"));
+        if (!c.isActive())
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Tài khoản đã bị khóa");
+        if (!c.isVerified())
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid refresh token");
         sessions.revokeToken(hash, raw);
         // No call to user-service here, on purpose. The browser discards the `user` field of this
         // response, and the fullName claim now comes from auth_db, so this method -- the hot path
@@ -637,6 +632,89 @@ public class AuthApplicationService {
                 });
     }
 
+    /** Roles an admin may grant. Registration still only offers ORGANIZER and ATTENDEE. */
+    public static final java.util.Set<String> GRANTABLE_ROLES = java.util.Set.of("ORGANIZER", "VENDOR");
+
+    /**
+     * Promotes an ATTENDEE to ORGANIZER or VENDOR. Every session of that user is revoked: the role
+     * is a claim inside the access token, so the user has to sign in again to receive it.
+     * user-service learns the new role from the UserRoleChanged event.
+     *
+     * @return the role now stored
+     */
+    public String grantRole(UUID userId, String requestedRole) {
+        String role = requestedRole == null ? "" : requestedRole.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!GRANTABLE_ROLES.contains(role))
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Vai trò chỉ được là ORGANIZER hoặc VENDOR");
+        Credential c =
+                credentials
+                        .byId(userId)
+                        .orElseThrow(
+                                () ->
+                                        new ResponseStatusException(
+                                                HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"));
+        if (!"ATTENDEE".equals(c.getRole()))
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Chỉ tài khoản người tham dự mới được nâng cấp vai trò");
+        transactions.executeWithoutResult(
+                status -> {
+                    // Re-checked in the UPDATE itself: two admins clicking at once promote once.
+                    if (credentials.promoteAttendee(userId, role) != 1)
+                        throw new ResponseStatusException(
+                                HttpStatus.CONFLICT,
+                                "Chỉ tài khoản người tham dự mới được nâng cấp vai trò");
+                    sessions.revokeUser(userId);
+                    UUID id = UUID.randomUUID();
+                    outbox.append(
+                            id,
+                            "UserRoleChanged",
+                            userId,
+                            toJson(
+                                    envelope(
+                                            id,
+                                            "UserRoleChanged",
+                                            userId,
+                                            new UserRoleChangedEvent(userId, role, c.getFullName()))));
+                });
+        return role;
+    }
+
+    @Transactional
+    public String changeStatus(UUID adminId, UUID userId, String status) {
+        if (!"ACTIVE".equals(status) && !"LOCKED".equals(status))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Trạng thái chỉ được là ACTIVE hoặc LOCKED");
+        Credential c = credentials.byId(userId).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"));
+        if (userId.equals(adminId))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Không thể tự khóa tài khoản của mình");
+        if ("ADMIN".equals(c.getRole()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Không thể khóa tài khoản quản trị viên");
+        credentials.setActive(userId, "ACTIVE".equals(status));
+        if ("LOCKED".equals(status)) sessions.revokeUser(userId);
+        UUID id = UUID.randomUUID();
+        outbox.append(id, "UserStatusChanged", userId,
+                toJson(envelope(id, "UserStatusChanged", userId, new UserStatusChangedEvent(userId, status))));
+        return status;
+    }
+
+    public String revokeRole(UUID userId) {
+        Credential c = credentials.byId(userId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Không tìm thấy người dùng"));
+        transactions.executeWithoutResult(status -> {
+            if (credentials.demoteToAttendee(userId) != 1)
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Chỉ tài khoản ORGANIZER hoặc VENDOR mới có thể từ bỏ vai trò");
+            sessions.revokeUser(userId);
+            UUID id = UUID.randomUUID();
+            outbox.append(id, "UserRoleChanged", userId,
+                    toJson(envelope(id, "UserRoleChanged", userId,
+                            new UserRoleChangedEvent(userId, "ATTENDEE", c.getFullName()))));
+        });
+        return "ATTENDEE";
+    }
+
     /**
      * Mints a refresh token, stores only its hash, and returns the raw value.
      *
@@ -770,6 +848,9 @@ public class AuthApplicationService {
     private static UserResponse reconcileVerification(UserResponse profile, Credential c) {
         if (!Boolean.valueOf(c.isVerified()).equals(profile.getIsVerified()))
             profile.setIsVerified(c.isVerified());
+        // The credential decides the role (it is what the token carries); user-service only catches
+        // up once it has consumed UserRoleChanged.
+        if (c.getRole() != null && !c.getRole().equals(profile.getRole())) profile.setRole(c.getRole());
         return profile;
     }
 

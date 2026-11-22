@@ -1,4 +1,8 @@
 spring:
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   application:
     name: user-service
   datasource:
@@ -47,4 +51,28 @@ prestigeplanner:
   phase: 4
   service: user-service
   user:
+    auth-service-url: ${AUTH_SERVICE_URL:http://localhost:8081}
+    obligations:
+      event-url: ${EVENT_SERVICE_URL:http://localhost:8083}
+      event-token: ${EVENT_COMPATIBILITY_TOKEN:local-event-token}
+      payment-url: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+      payment-token: ${PAYMENT_SERVICE_TOKEN:local-payment-token}
+      marketplace-url: ${MARKETPLACE_SERVICE_URL:http://localhost:8087}
+      marketplace-token: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:}
+    storage:
+      endpoint: ${STORAGE_S3_ENDPOINT:http://localhost:9000}
+      region: ${STORAGE_S3_REGION:us-east-1}
+      access-key: ${STORAGE_S3_ACCESS_KEY:prestige_storage_key}
+      secret-key: ${STORAGE_S3_SECRET_KEY:prestige_storage_secret}
+      force-path-style: ${STORAGE_S3_FORCE_PATH_STYLE:true}
+      bucket: ${KYC_BUCKET_NAME:prestige-kyc-documents}
     events-topic: ${AUTH_EVENTS_TOPIC:prestige-planner.identity.user.events.v1}
+    notification-commands-topic: ${USER_NOTIFICATION_COMMANDS_TOPIC:prestige.notification.commands.v1}
+    outbox-delay-ms: ${USER_OUTBOX_DELAY_MS:1000}
+    outbox:
+      batch-size: ${USER_OUTBOX_BATCH_SIZE:50}
+      max-attempts: ${USER_OUTBOX_MAX_ATTEMPTS:10}
+      claim-stale-after-ms: ${USER_OUTBOX_CLAIM_STALE_AFTER_MS:300000}
+      publisher-id: ${USER_OUTBOX_PUBLISHER_ID:user-outbox-publisher}
+      retention-days: ${USER_OUTBOX_RETENTION_DAYS:30}
+      purge-delay-ms: ${USER_OUTBOX_PURGE_DELAY_MS:3600000}

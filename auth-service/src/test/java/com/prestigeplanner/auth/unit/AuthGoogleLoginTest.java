@@ -82,7 +82,7 @@ class AuthGoogleLoginTest {
         when(googleVerifier.verify(idToken)).thenReturn(claims);
         when(credentials.byEmail("newuser@gmail.com")).thenReturn(Optional.empty());
 
-        GoogleAuthRequest request = new GoogleAuthRequest(idToken, "ATTENDEE");
+        GoogleAuthRequest request = new GoogleAuthRequest(idToken, "ORGANIZER");
         AuthResponse response = service.authenticateWithGoogle(request);
 
         assertThat(response).isNotNull();
@@ -97,7 +97,9 @@ class AuthGoogleLoginTest {
                 && c.isVerified()
                 && c.isActive()
         ));
-        verify(outbox).append(any(UUID.class), eq("UserRegistered"), any(UUID.class), contains("newuser@gmail.com"));
+        verify(outbox).append(any(UUID.class), eq("UserRegistered"), any(UUID.class),
+                argThat(payload -> payload.contains("newuser@gmail.com")
+                        && payload.contains("\"role\":\"ATTENDEE\"")));
         verify(audits).record(eq("newuser@gmail.com"), any(UUID.class), eq(true));
         verify(sessions).create(any(UUID.class), any(UUID.class), anyString(), any(), anyBoolean());
     }
@@ -132,6 +134,7 @@ class AuthGoogleLoginTest {
         assertThat(response).isNotNull();
         assertThat(response.getAccessToken()).isEqualTo("mock-access-token");
         assertThat(response.getUser().getEmail()).isEqualTo("existing@gmail.com");
+        assertThat(response.getUser().getRole()).isEqualTo("ORGANIZER");
 
         verify(credentials, never()).insert(any());
         verify(audits).record("existing@gmail.com", userId, true);

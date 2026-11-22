@@ -35,6 +35,10 @@ public class UserProfile {
     @Column(name = "role")
     private String role;
 
+    @Builder.Default
+    @Column(name = "status", nullable = false, length = 20)
+    private String status = "ACTIVE";
+
     @Column(name = "is_verified")
     private Boolean verified;
 

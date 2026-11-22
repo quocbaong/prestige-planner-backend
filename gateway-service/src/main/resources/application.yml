@@ -38,7 +38,7 @@ management:
 prestigeplanner:
   service: gateway-service
   gateway:
-    max-request-size-bytes: ${GATEWAY_MAX_REQUEST_SIZE_BYTES:10485760}
+    max-request-size-bytes: ${GATEWAY_MAX_REQUEST_SIZE_BYTES:11534336}
     rate-limit:
       enabled: ${GATEWAY_RATE_LIMIT_ENABLED:true}
       requests-per-minute: ${GATEWAY_RATE_LIMIT_REQUESTS_PER_MINUTE:120}
@@ -80,6 +80,41 @@ prestigeplanner:
         target: ${AUTH_SERVICE_URL:http://localhost:8081}
         enabled: ${ROUTE_AUTH_SERVICE_ENABLED:false}
         order: 5
+      - id: auth-service-admin-user-role
+        path: /api/v1/admin/users/*/role
+        target: ${AUTH_SERVICE_URL:http://localhost:8081}
+        enabled: ${ROUTE_AUTH_SERVICE_ENABLED:false}
+        order: 5
+      - id: auth-service-admin-user-role-revoke
+        path: /api/v1/admin/users/*/role/revoke
+        target: ${AUTH_SERVICE_URL:http://localhost:8081}
+        enabled: ${ROUTE_AUTH_SERVICE_ENABLED:false}
+        order: 5
+      - id: auth-service-admin-user-status
+        path: /api/v1/admin/users/*/status
+        target: ${AUTH_SERVICE_URL:http://localhost:8081}
+        enabled: ${ROUTE_AUTH_SERVICE_ENABLED:false}
+        order: 5
+      - id: user-service-admin-upgrade-requests-root
+        path: /api/v1/admin/upgrade-requests
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_SERVICE_ENABLED:false}
+        order: 6
+      - id: user-service-admin-upgrade-requests
+        path: /api/v1/admin/upgrade-requests/**
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_SERVICE_ENABLED:false}
+        order: 6
+      - id: user-service-admin-role-revocation-requests-root
+        path: /api/v1/admin/role-revocation-requests
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_SERVICE_ENABLED:false}
+        order: 6
+      - id: user-service-admin-role-revocation-requests
+        path: /api/v1/admin/role-revocation-requests/**
+        target: ${USER_SERVICE_URL:http://localhost:8082}
+        enabled: ${ROUTE_USER_SERVICE_ENABLED:false}
+        order: 6
       - id: user-service-users
         path: /api/v1/users/**
         target: ${USER_SERVICE_URL:http://localhost:8082}

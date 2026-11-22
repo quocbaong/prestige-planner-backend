@@ -20,6 +20,8 @@ public class UserResponse {
 
     private String role;
 
+    private String status;
+
     private Boolean isVerified;
 
     private String phone;

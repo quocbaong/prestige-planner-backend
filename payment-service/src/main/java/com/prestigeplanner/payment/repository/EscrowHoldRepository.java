@@ -34,6 +34,10 @@ public interface EscrowHoldRepository extends JpaRepository<EscrowHold, UUID> {
     int insertIfNew(@Param("id") UUID id, @Param("registrationId") UUID registrationId,
                     @Param("organizerId") UUID organizerId, @Param("amount") BigDecimal amount);
 
+    @Query(value = "SELECT COUNT(*) FROM escrow_holds WHERE organizer_id=:organizerId "
+            + "AND status IN ('HELD','REFUND_PENDING')", nativeQuery = true)
+    long countOpenObligations(@Param("organizerId") UUID organizerId);
+
     Optional<EscrowHold> findByRegistrationId(UUID registrationId);
 
     List<EscrowHold> findByStatusOrderByHeldAtDesc(String status);
