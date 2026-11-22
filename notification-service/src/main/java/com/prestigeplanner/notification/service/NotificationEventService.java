@@ -69,8 +69,88 @@ public class NotificationEventService {
         else if (type.equals("service.approved") || type.equals("serviceapproved")) serviceApproved(request.getEventId(), payload);
         else if (type.equals("service.revision") || type.equals("servicerevision")) serviceRevision(request.getEventId(), payload);
         else if (type.equals("service.rejected") || type.equals("servicerejected")) serviceRejected(request.getEventId(), payload);
+        else if (Set.of("upgrade.submitted", "upgrade.updated", "upgrade.withdrawn", "upgrade.approved", "upgrade.rejected",
+                "role-revocation.submitted", "role-revocation.withdrawn", "role-revocation.approved", "role-revocation.rejected").contains(type))
+            kycNotification(request.getEventId(), type, payload);
         else if (type.equals("direct.notification") || type.equals("notification.direct")) directNotification(request.getEventId(), payload);
         else log.info("notification event accepted without side effect eventType={}", request.getEventType());
+    }
+
+    private void kycNotification(UUID eventId, String eventType, Map<String, Object> p) {
+        boolean upgrade = eventType.startsWith("upgrade.");
+        String action = eventType.substring(eventType.indexOf('.') + 1);
+        String status = switch (action) {
+            case "submitted", "updated" -> "PENDING";
+            case "withdrawn" -> "WITHDRAWN";
+            case "approved" -> "APPROVED";
+            case "rejected" -> "REJECTED";
+            default -> throw new IllegalArgumentException("Unknown KYC action: " + action);
+        };
+        String notificationType = upgrade ? "UPGRADE_REQUEST" : "ROLE_REVOCATION";
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("requestId", text(p, "requestId", ""));
+        data.put("status", status);
+        String note = text(p, "adminNote", "");
+        String noteText = note.isBlank() ? "" : " Ghi chú: " + note;
+
+        if (Boolean.TRUE.equals(p.get("notifyApplicant")) && !action.equals("updated") && !action.equals("withdrawn")) {
+            String title = upgrade ? switch (action) {
+                case "submitted" -> "Đã nhận hồ sơ nâng cấp";
+                case "approved" -> "Hồ sơ nâng cấp đã được phê duyệt";
+                default -> "Hồ sơ nâng cấp bị từ chối";
+            } : switch (action) {
+                case "submitted" -> "Đã nhận yêu cầu từ bỏ vai trò";
+                case "approved" -> "Yêu cầu từ bỏ vai trò đã được phê duyệt";
+                default -> "Yêu cầu từ bỏ vai trò bị từ chối";
+            };
+            String body = upgrade ? switch (action) {
+                case "submitted" -> "Hồ sơ nâng cấp của bạn đã được tiếp nhận và đang chờ xét duyệt.";
+                case "approved" -> "Hồ sơ nâng cấp của bạn đã được phê duyệt. Vui lòng đăng nhập lại để sử dụng vai trò mới.";
+                default -> "Hồ sơ nâng cấp của bạn đã bị từ chối.";
+            } : switch (action) {
+                case "submitted" -> "Yêu cầu từ bỏ vai trò của bạn đã được tiếp nhận và đang chờ xét duyệt.";
+                case "approved" -> "Yêu cầu từ bỏ vai trò của bạn đã được phê duyệt.";
+                default -> "Yêu cầu từ bỏ vai trò của bạn đã bị từ chối.";
+            };
+            body += noteText;
+            UUID userId = uuid(p, "userId");
+            if (userId == null) throw new IllegalArgumentException("KYC notification requires userId");
+            saveKycNotification(eventId, userId, notificationType, title, body, data);
+            String email = text(p, "email", null);
+            if (email == null || email.isBlank()) throw new IllegalArgumentException("KYC notification requires email");
+            Map<String, Object> variables = new LinkedHashMap<>();
+            variables.put("fullName", text(p, "fullName", "bạn"));
+            variables.put("role", text(p, "role", ""));
+            variables.put("status", status);
+            variables.put("title", title);
+            variables.put("body", body);
+            emails.queue(EmailRequest.builder().idempotencyKey(eventType + ":" + eventId).to(email)
+                    .subject(title).template(upgrade ? "kyc-upgrade-result" : "role-revocation-result")
+                    .variables(variables).build());
+        }
+        if (Boolean.TRUE.equals(p.get("notifyAdmins"))) {
+            String title = upgrade ? switch (action) {
+                case "submitted" -> "Có hồ sơ nâng cấp mới";
+                case "updated" -> "Hồ sơ nâng cấp đã được cập nhật";
+                case "withdrawn" -> "Hồ sơ nâng cấp đã bị rút";
+                case "approved" -> "Hồ sơ nâng cấp đã được phê duyệt";
+                default -> "Hồ sơ nâng cấp bị từ chối";
+            } : switch (action) {
+                case "submitted" -> "Có yêu cầu từ bỏ vai trò mới";
+                case "withdrawn" -> "Yêu cầu từ bỏ vai trò đã được rút";
+                case "approved" -> "Yêu cầu từ bỏ vai trò đã được phê duyệt";
+                default -> "Yêu cầu từ bỏ vai trò bị từ chối";
+            };
+            String body = title + ": " + text(p, "fullName", "Người dùng") + ".";
+            for (var admin : users.recipients("ADMIN")) {
+                saveKycNotification(eventId, admin.id(), notificationType, title, body, data);
+            }
+        }
+    }
+
+    private void saveKycNotification(UUID eventId, UUID userId, String type, String title, String body, Map<String, Object> data) {
+        notifications.save(NotificationEntity.builder().id(UUID.randomUUID()).userId(userId).type(type)
+                .title(title).body(body).data(data).isRead(false).createdAt(Instant.now()).sourceEventId(eventId).build());
     }
 
     private void authOtpRequested(UUID eventId, Map<String, Object> p) {

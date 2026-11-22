@@ -92,4 +92,21 @@ class EmailTemplateRenderingIntegrationTest {
 
         assertThat(html).contains("<h1>Raw content</h1>");
     }
+    @Test
+    void rendersKycTemplatesWithEscapedVietnameseContent() {
+        for (String template : List.of("kyc-upgrade-result", "role-revocation-result")) {
+            for (String status : List.of("PENDING", "APPROVED", "REJECTED")) {
+                String html = templates.render(template, Map.of("fullName", "Nguyễn An", "title", "Kết quả hồ sơ", "status", status,
+                        "body", "Vui lòng đăng nhập lại để sử dụng vai trò mới. Ghi chú: <b>Thiếu giấy tờ</b>"));
+                String expected = switch (status) {
+                    case "PENDING" -> "đang chờ xét duyệt";
+                    case "APPROVED" -> "đã được phê duyệt";
+                    default -> "đã bị từ chối";
+                };
+                assertThat(html).contains("Nguyễn An", "Kết quả hồ sơ", "Vui lòng đăng nhập lại để sử dụng vai trò mới",
+                                "&lt;b&gt;Thiếu giấy tờ&lt;/b&gt;", expected, "Trân trọng")
+                        .doesNotContain("<b>Thiếu giấy tờ</b>");
+            }
+        }
+    }
 }
