@@ -12,35 +12,49 @@ import java.util.UUID;
 
 @RestControllerAdvice
 public class UserExceptionHandler {
+    @ExceptionHandler(com.prestigeplanner.user.service.RoleRevocationService.Blocked.class)
+    ResponseEntity<?> blocked(com.prestigeplanner.user.service.RoleRevocationService.Blocked ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ex.result());
+    }
     @ExceptionHandler(ResponseStatusException.class)
-    ResponseEntity<ApiError> status(ResponseStatusException ex, HttpServletRequest request) {
+    ResponseEntity<?> status(ResponseStatusException ex, HttpServletRequest request) {
         return error(ex.getStatusCode(), code(ex.getStatusCode()), ex.getReason(), request, List.of());
     }
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    ResponseEntity<ApiError> validation(MethodArgumentNotValidException ex, HttpServletRequest request) {
+    ResponseEntity<?> validation(MethodArgumentNotValidException ex, HttpServletRequest request) {
         var details = ex.getBindingResult().getFieldErrors().stream()
                 .map(e -> e.getField() + ": " + e.getDefaultMessage()).toList();
         return error(HttpStatus.BAD_REQUEST, "USER_VALIDATION_FAILED", "Request validation failed", request, details);
     }
     @ExceptionHandler(AccessDeniedException.class)
-    ResponseEntity<ApiError> denied(AccessDeniedException ex, HttpServletRequest request) {
+    ResponseEntity<?> denied(AccessDeniedException ex, HttpServletRequest request) {
         return error(HttpStatus.FORBIDDEN, "USER_ACCESS_DENIED", ex.getMessage(), request, List.of());
     }
     @ExceptionHandler(IllegalArgumentException.class)
-    ResponseEntity<ApiError> invalid(IllegalArgumentException ex, HttpServletRequest request) {
+    ResponseEntity<?> invalid(IllegalArgumentException ex, HttpServletRequest request) {
         return error(HttpStatus.BAD_REQUEST, "USER_INVALID_REQUEST", ex.getMessage(), request, List.of());
     }
     @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
             org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
-    ResponseEntity<ApiError> malformed(Exception ex, HttpServletRequest request) {
+    ResponseEntity<?> malformed(Exception ex, HttpServletRequest request) {
         return error(HttpStatus.BAD_REQUEST, "USER_INVALID_REQUEST", "Malformed request", request, List.of());
     }
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest request) {
+    ResponseEntity<?> unexpected(Exception ex, HttpServletRequest request) {
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "USER_INTERNAL_ERROR", "Internal server error", request, List.of());
     }
-    private static ResponseEntity<ApiError> error(HttpStatusCode status, String code, String message,
+    @ExceptionHandler({org.springframework.web.multipart.support.MissingServletRequestPartException.class,
+            org.springframework.web.multipart.MaxUploadSizeExceededException.class})
+    ResponseEntity<?> multipart(Exception ex, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "USER_INVALID_REQUEST", "Hồ sơ hoặc tài liệu không hợp lệ", request, List.of());
+    }
+    private static ResponseEntity<?> error(HttpStatusCode status, String code, String message,
                                                    HttpServletRequest request, List<String> details) {
+        if (request.getRequestURI().startsWith("/api/v1/users/me/upgrade-requests")) {
+            String text = message == null ? "Yêu cầu không hợp lệ" : message;
+            if ("Malformed request".equals(text)) text = "Hồ sơ hoặc tài liệu không hợp lệ";
+            return ResponseEntity.status(status).body(java.util.Map.of("message", text));
+        }
         return ResponseEntity.status(status).body(new ApiError(code,
                 message == null ? "Request failed" : message, correlationId(request), details));
     }
