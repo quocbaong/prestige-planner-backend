@@ -14,6 +14,9 @@ import com.prestigeplanner.user.repository.FeedbackRepository;
 import com.prestigeplanner.user.repository.UserInboxRepository;
 import com.prestigeplanner.user.repository.OrganizerProfileRepository;
 import com.prestigeplanner.user.repository.UserProfileRepository;
+import com.prestigeplanner.user.repository.UpgradeRequestRepository;
+import com.prestigeplanner.user.repository.RoleRevocationRequestRepository;
+import com.prestigeplanner.user.repository.VendorProfileRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
@@ -40,6 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers(disabledWithoutDocker = true)
+@org.springframework.context.annotation.Import({com.prestigeplanner.user.notification.NotificationCommandWriter.class, ObjectMapper.class})
 @DataJpaTest(properties = {
         "spring.flyway.enabled=true",
         "spring.flyway.locations=classpath:db/migration",
@@ -73,6 +77,54 @@ class UserProfilePersistenceTest {
     @Autowired BrandingSettingRepository brandingSettings;
     @Autowired PlatformTransactionManager transactionManager;
     @Autowired JdbcTemplate jdbc;
+    @Autowired UpgradeRequestRepository upgrades;
+    @Autowired RoleRevocationRequestRepository revocations;
+    @Autowired VendorProfileRepository vendors;
+    @Autowired com.prestigeplanner.user.notification.NotificationCommandWriter notificationWriter;
+    @Autowired com.prestigeplanner.user.repository.UserOutboxRepository outbox;
+
+    @Test
+    void statusMigrationAndConsumerMaintainListProjection() {
+        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version = '10' and success", Integer.class)).isEqualTo(1);
+        UUID id = UUID.randomUUID();
+        users.create(id, id + "@example.test", "ATTENDEE", false);
+        assertThat(users.find(id).orElseThrow().getStatus()).isEqualTo("ACTIVE");
+        var consumer = new UserRegisteredConsumer(inbox, users, organizers, attendees, vendors, upgrades, new ObjectMapper());
+        UUID eventId = UUID.randomUUID();
+        String locked = "{\"eventId\":\"" + eventId + "\",\"eventType\":\"UserStatusChanged\",\"payload\":{\"userId\":\"" + id + "\",\"status\":\"LOCKED\"}}";
+        consumeInTransaction(consumer, locked);
+        assertThat(users.findAllProfiles()).filteredOn(profile -> profile.getId().equals(id))
+                .extracting(UserProfile::getStatus).containsExactly("LOCKED");
+        String active = "{\"eventId\":\"" + UUID.randomUUID() + "\",\"eventType\":\"UserStatusChanged\",\"payload\":{\"userId\":\"" + id + "\",\"status\":\"ACTIVE\"}}";
+        consumeInTransaction(consumer, active);
+        consumeInTransaction(consumer, locked);
+        assertThat(users.find(id).orElseThrow().getStatus()).isEqualTo("ACTIVE");
+        assertThatThrownBy(() -> jdbc.update("update user_profiles set status = 'OTHER' where user_id = ?", id))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void outboxMigrationClaimsAndRollback() {
+        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version = '9' and success", Integer.class)).isEqualTo(1);
+        UUID requestId = UUID.randomUUID();
+        var payload = new com.prestigeplanner.user.notification.NotificationCommandPayload(requestId, UUID.randomUUID(),
+                "test@example.test", "Test", "VENDOR", null, true, true);
+        assertThatThrownBy(() -> notificationWriter.append("upgrade.submitted", requestId, payload))
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            notificationWriter.append("upgrade.submitted", requestId, payload);
+            throw new IllegalStateException("rollback");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForObject("select count(*) from user_outbox where aggregate_id = ?", Integer.class, requestId)).isZero();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> notificationWriter.append("upgrade.submitted", requestId, payload));
+        var claimed = outbox.claimBatch("test-publisher", 10, Instant.now().minusSeconds(300), 50);
+        var event = claimed.stream().filter(e -> e.getAggregateId().equals(requestId)).findFirst().orElseThrow();
+        assertThat(outbox.recordFailure(event.getEventId(), "test-publisher", "failure")).isEqualTo(1);
+        var retry = outbox.claimBatch("test-publisher", 10, Instant.now().minusSeconds(300), 50);
+        assertThat(retry).extracting(e -> e.getEventId()).contains(event.getEventId());
+        assertThat(outbox.markPublished(event.getEventId(), "test-publisher")).isEqualTo(1);
+    }
+
 
     @Test
     void brandingSettingsAreOwnedByUserSchema() {
@@ -217,7 +269,7 @@ class UserProfilePersistenceTest {
     @Test
     void userRegisteredConsumerCreatesAttendeeAndOrganizerWithValidDefaults() {
         var consumer = new UserRegisteredConsumer(
-                inbox, users, organizers, attendees, new ObjectMapper());
+                inbox, users, organizers, attendees, vendors, upgrades, new ObjectMapper());
         UUID attendeeId = UUID.randomUUID();
         UUID organizerId = UUID.randomUUID();
         String attendeeEmail = "attendee-" + attendeeId + "@example.test";
@@ -248,7 +300,7 @@ class UserProfilePersistenceTest {
     @Test
     void userRoleChangedPromotesAnAttendeeOnceAndTheProfileFollowsTheNewRole() {
         var consumer = new UserRegisteredConsumer(
-                inbox, users, organizers, attendees, new ObjectMapper());
+                inbox, users, organizers, attendees, vendors, upgrades, new ObjectMapper());
         UUID vendorId = UUID.randomUUID();
         UUID organizerId = UUID.randomUUID();
         consumeInTransaction(consumer, userRegisteredEvent(
@@ -346,6 +398,120 @@ class UserProfilePersistenceTest {
         assertThat(attendees.existsByUserId(userId)).isFalse();
         assertThat(feedback.findById(feedbackId)).isEmpty();
         assertThat(inbox.findById(eventId)).isEmpty();
+    }
+
+    @Test
+    void kycMigrationAndPendingUniqueness() {
+        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version = '8' and success", Integer.class)).isEqualTo(1);
+        UUID userId = UUID.randomUUID();
+        UUID upgradeId = UUID.randomUUID();
+        insertUpgrade(upgradeId, userId);
+        assertThatThrownBy(() -> insertUpgrade(UUID.randomUUID(), userId))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        UUID revocationId = UUID.randomUUID();
+        insertRevocation(revocationId, userId);
+        assertThatThrownBy(() -> insertRevocation(UUID.randomUUID(), userId))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        vendors.create(userId);
+        vendors.create(userId);
+        assertThat(vendors.findByUserId(userId)).isPresent();
+    }
+
+    @Test
+    void reviewedRequestsRejectPendingUpdates() {
+        UUID userId = UUID.randomUUID();
+        UUID reviewer = UUID.randomUUID();
+        UUID upgradeId = UUID.randomUUID();
+        UUID revocationId = UUID.randomUUID();
+        Instant now = Instant.now();
+        insertUpgrade(upgradeId, userId);
+        insertRevocation(revocationId, userId);
+        assertThat(upgrades.beginApproval(upgradeId, reviewer, now)).isEqualTo(1);
+        assertThat(revocations.beginApproval(revocationId, reviewer, now)).isEqualTo(1);
+        assertThat(upgrades.beginApproval(upgradeId, reviewer, now)).isZero();
+        assertThat(upgrades.existsByUserIdAndStatusIn(userId, java.util.List.of("APPROVING"))).isTrue();
+        assertThat(revocations.existsByUserIdAndStatusIn(userId, java.util.List.of("APPROVING"))).isTrue();
+        assertThatThrownBy(() -> insertUpgrade(UUID.randomUUID(), userId)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> insertRevocation(UUID.randomUUID(), userId)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThat(upgrades.rejectPending(upgradeId, reviewer, "note", now)).isZero();
+        assertThat(upgrades.withdrawPending(upgradeId, userId, now)).isZero();
+        assertThat(upgrades.updatePendingFields(upgradeId, userId, "VENDOR", "INDIVIDUAL", "Name", null,
+                null, "0900000000", "Address", null, null, "Bank", "123456", "Name",
+                "key", "proof.pdf", "application/pdf", 1L, now)).isZero();
+        assertThat(revocations.beginApproval(revocationId, reviewer, now)).isZero();
+        assertThat(revocations.rejectPending(revocationId, reviewer, "note", now)).isZero();
+        assertThat(revocations.withdrawPending(revocationId, userId, now)).isZero();
+        assertThat(revocations.updatePendingFields(revocationId, userId, "reason", now)).isZero();
+        assertThat(upgrades.revertApprovingToPending(upgradeId)).isEqualTo(1);
+        assertThat(upgrades.revertApprovingToPending(upgradeId)).isZero();
+        assertThat(revocations.revertApprovingToPending(revocationId)).isEqualTo(1);
+        assertThat(revocations.revertApprovingToPending(revocationId)).isZero();
+        assertThat(upgrades.beginApproval(upgradeId, reviewer, now)).isEqualTo(1);
+        assertThat(revocations.beginApproval(revocationId, reviewer, now)).isEqualTo(1);
+        assertThat(upgrades.finishApproval(upgradeId)).isEqualTo(1);
+        assertThat(revocations.finishApproval(revocationId)).isEqualTo(1);
+        assertThat(upgrades.revertApprovingToPending(upgradeId)).isZero();
+        assertThat(revocations.revertApprovingToPending(revocationId)).isZero();
+    }
+
+    @Test
+    void approvedProfilesAreCopiedAndRevocationKeepsRows() {
+        var consumer = new UserRegisteredConsumer(inbox, users, organizers, attendees, vendors, upgrades, new ObjectMapper());
+        for (String role : java.util.List.of("ORGANIZER", "VENDOR")) {
+            UUID userId = UUID.randomUUID();
+            consumeInTransaction(consumer, userRegisteredEvent(UUID.randomUUID(), userId, "ATTENDEE", "Person", "", userId + "@example.test"));
+            UUID requestId = UUID.randomUUID();
+            insertUpgrade(requestId, userId);
+            jdbc.update("update upgrade_requests set target_role = ?, tax_code = '1234567890', representative_name = 'Rep', status = 'APPROVING', reviewed_at = now() where id = ?", role, requestId);
+            UUID eventId = UUID.randomUUID();
+            String event = userRoleChangedEvent(eventId, userId, role, "Person");
+            consumeInTransaction(consumer, event);
+            consumeInTransaction(consumer, event);
+            String table = role.equals("ORGANIZER") ? "organizer_profiles" : "vendor_profiles";
+            String nameColumn = role.equals("ORGANIZER") ? "company_name" : "business_name";
+            var row = jdbc.queryForMap("select " + nameColumn + ", tax_code, representative, phone, address, bank_name, bank_account, bank_owner, is_verified from " + table + " where user_id = ?", userId);
+            assertThat(row.values()).contains("Name", "1234567890", "Rep", "0900000000", "Address", "Bank", "123456", true);
+            assertThat(attendees.existsByUserId(userId)).isTrue();
+            if (role.equals("VENDOR")) {
+                assertThat(users.find(userId)).get().extracting("fullName", "phone", "address", "taxCode", "representative")
+                        .containsExactly("Person", "0900000000", "Address", "1234567890", "Rep");
+            }
+            var partial = com.prestigeplanner.user.entity.UpgradeRequest.builder().legalName("Name").build();
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                if (role.equals("ORGANIZER")) organizers.copyApproved(userId, partial);
+                else vendors.copyApproved(userId, partial);
+            });
+            assertThat(jdbc.queryForObject("select tax_code from " + table + " where user_id = ?", String.class, userId)).isEqualTo("1234567890");
+            assertThat(jdbc.queryForObject("select representative from " + table + " where user_id = ?", String.class, userId)).isEqualTo("Rep");
+            consumeInTransaction(consumer, userRoleChangedEvent(UUID.randomUUID(), userId, "ATTENDEE", "Person"));
+            assertThat(users.find(userId).orElseThrow().getRole()).isEqualTo("ATTENDEE");
+            assertThat(jdbc.queryForObject("select is_verified from " + table + " where user_id = ?", Boolean.class, userId)).isFalse();
+        }
+    }
+
+    @Test
+    void vendorBankAccountCreatesMissingRow() {
+        UUID userId = UUID.randomUUID();
+        users.create(userId, userId + "@example.test", "VENDOR", false);
+        var service = new com.prestigeplanner.user.service.impl.UserServiceImpl(users, organizers, vendors);
+        assertThat(service.findBankAccount(userId, "VENDOR").bankName()).isNull();
+        var account = new com.prestigeplanner.user.service.UserService.BankAccount("Bank", "123456", "Owner");
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> service.updateBankAccount(userId, "VENDOR", account));
+        assertThat(service.findBankAccount(userId, "VENDOR")).isEqualTo(account);
+    }
+
+    private void insertUpgrade(UUID id, UUID userId) {
+        jdbc.update("""
+                insert into upgrade_requests (id, user_id, target_role, entity_type, legal_name, phone, address,
+                    bank_name, bank_account_number, bank_account_name, document_key, document_name,
+                    document_content_type, document_size)
+                values (?, ?, 'VENDOR', 'INDIVIDUAL', 'Name', '0900000000', 'Address',
+                    'Bank', '123456', 'Name', 'key', 'proof.pdf', 'application/pdf', 1)
+                """, id, userId);
+    }
+
+    private void insertRevocation(UUID id, UUID userId) {
+        jdbc.update("insert into role_revocation_requests (id, user_id, \"current_role\", reason) values (?, ?, 'VENDOR', 'reason')", id, userId);
     }
 
     private UUID saveFeedback(String subject, String status, Instant createdAt) {
