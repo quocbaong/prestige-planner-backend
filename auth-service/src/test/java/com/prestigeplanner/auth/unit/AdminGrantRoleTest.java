@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -165,6 +166,71 @@ class AdminGrantRoleTest {
                         .contentType("application/json")
                         .content("{\"role\":\"VENDOR\"}"))
                 .andExpect(status().isUnauthorized());
+        verifyNoInteractions(auth);
+    }
+
+    @Test
+    void organizerAndVendorCanBeRevoked() {
+        for (String role : new String[] {"ORGANIZER", "VENDOR"}) {
+            UUID id = UUID.randomUUID();
+            account(id, role);
+            when(credentials.demoteToAttendee(id)).thenReturn(1);
+
+            assertThat(service.revokeRole(id)).isEqualTo("ATTENDEE");
+
+            verify(credentials).demoteToAttendee(id);
+            verify(sessions).revokeUser(id);
+            verify(outbox).append(any(), eq("UserRoleChanged"), eq(id),
+                    argThat(json -> json.contains("\"role\":\"ATTENDEE\"")
+                            && json.contains("\"fullName\":\"An\"") && json.contains(id.toString())));
+        }
+    }
+
+    @Test
+    void revokeRejectsOtherRolesAndLostRaces() {
+        for (String role : new String[] {"ATTENDEE", "ADMIN", "ORGANIZER"}) {
+            UUID id = UUID.randomUUID();
+            account(id, role);
+            when(credentials.demoteToAttendee(id)).thenReturn(0);
+            assertThatThrownBy(() -> service.revokeRole(id))
+                    .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+                        assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+                        assertThat(e.getReason()).isEqualTo("Chỉ tài khoản ORGANIZER hoặc VENDOR mới có thể từ bỏ vai trò");
+                    });
+        }
+        verifyNoInteractions(sessions, outbox);
+    }
+
+    @Test
+    void revokeUnknownUserIsNotFound() {
+        UUID id = UUID.randomUUID();
+        when(credentials.byId(id)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.revokeRole(id))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+                    assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+                    assertThat(e.getReason()).isEqualTo("Không tìm thấy người dùng");
+                });
+        verify(credentials, never()).demoteToAttendee(any());
+        verifyNoInteractions(sessions, outbox);
+    }
+
+    @Test
+    void adminCanRevokeRole() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(auth.revokeRole(id)).thenReturn("ATTENDEE");
+        mvc.perform(post("/api/v1/admin/users/{id}/role/revoke", id)
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(id.toString()))
+                .andExpect(jsonPath("$.role").value("ATTENDEE"));
+        verify(auth).revokeRole(id);
+    }
+
+    @Test
+    void nonAdminCannotRevokeRole() throws Exception {
+        mvc.perform(post("/api/v1/admin/users/{id}/role/revoke", UUID.randomUUID())
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ORGANIZER"))))
+                .andExpect(status().isForbidden());
         verifyNoInteractions(auth);
     }
 }
