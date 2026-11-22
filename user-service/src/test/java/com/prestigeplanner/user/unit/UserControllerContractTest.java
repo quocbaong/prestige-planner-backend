@@ -21,6 +21,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import org.springframework.http.MediaType;
@@ -31,6 +32,22 @@ class UserControllerContractTest {
     @Autowired MockMvc mvc;
     @MockBean UserService users;
     @MockBean JwtDecoder decoder;
+
+    @Test
+    void userListAndVerificationRequireAdmin() throws Exception {
+        UUID id = UUID.randomUUID();
+        var attendee = jwt().authorities(new SimpleGrantedAuthority("ROLE_ATTENDEE"));
+        var admin = jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+        when(users.findAll()).thenReturn(List.of(UserResponse.builder().id(id).status("LOCKED").build()));
+        when(users.updateVerification(id, true)).thenReturn(UserResponse.builder().id(id).status("ACTIVE").build());
+        mvc.perform(get("/api/v1/users").with(attendee)).andExpect(status().isForbidden());
+        mvc.perform(patch("/api/v1/users/{id}/verification", id).param("verified", "true").with(attendee))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/users").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("LOCKED"));
+        mvc.perform(patch("/api/v1/users/{id}/verification", id).param("verified", "true").with(admin))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACTIVE"));
+    }
 
     @Test
     void internalUserResponseKeepsProfileContract() throws Exception {
@@ -73,7 +90,7 @@ class UserControllerContractTest {
     @Test
     void bankAccountGetReturnsSavedAccountForOrganizer() throws Exception {
         UUID organizerId = UUID.randomUUID();
-        when(users.findBankAccount(organizerId))
+        when(users.findBankAccount(organizerId, "ORGANIZER"))
                 .thenReturn(new UserService.BankAccount("Vietcombank", "0071008899889", "PRESTIGE EVENTS JSC"));
 
         var identity = jwt()
@@ -91,7 +108,7 @@ class UserControllerContractTest {
     void bankAccountPutUpdatesAndReturnsAccountForOrganizer() throws Exception {
         UUID organizerId = UUID.randomUUID();
         var updated = new UserService.BankAccount("Techcombank", "19030012345678", "PRESTIGE EVENTS JSC");
-        when(users.updateBankAccount(eq(organizerId), any())).thenReturn(updated);
+        when(users.updateBankAccount(eq(organizerId), eq("ORGANIZER"), any())).thenReturn(updated);
 
         var identity = jwt()
                 .jwt(t -> t.claim("userId", organizerId.toString()).claim("role", "ORGANIZER"))
@@ -115,6 +132,27 @@ class UserControllerContractTest {
 
         mvc.perform(get("/api/v1/users/me/bank-account").with(identity))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void bankAccountAllowsVendorAndDeniesAdminAndAttendee() throws Exception {
+        UUID id = UUID.randomUUID();
+        var vendor = jwt().jwt(t -> t.claim("userId", id.toString()).claim("role", "VENDOR"))
+                .authorities(new SimpleGrantedAuthority("ROLE_VENDOR"));
+        when(users.findBankAccount(id, "VENDOR")).thenReturn(new UserService.BankAccount(null, null, null));
+        when(users.updateBankAccount(eq(id), eq("VENDOR"), any())).thenReturn(new UserService.BankAccount("Bank", "123456", "Owner"));
+        mvc.perform(get("/api/v1/users/me/bank-account").with(vendor)).andExpect(status().isOk());
+        mvc.perform(put("/api/v1/users/me/bank-account").with(vendor).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"bankName\":\"Bank\",\"bankAccount\":\"123456\",\"bankOwner\":\"Owner\"}"))
+                .andExpect(status().isOk());
+        for (String role : List.of("ADMIN", "ATTENDEE")) {
+            var identity = jwt().jwt(t -> t.claim("userId", id.toString()).claim("role", role))
+                    .authorities(new SimpleGrantedAuthority("ROLE_" + role));
+            mvc.perform(get("/api/v1/users/me/bank-account").with(identity)).andExpect(status().isForbidden());
+            mvc.perform(put("/api/v1/users/me/bank-account").with(identity).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"bankName\":\"Bank\",\"bankAccount\":\"123456\",\"bankOwner\":\"Owner\"}"))
+                    .andExpect(status().isForbidden());
+        }
     }
 
     @Test

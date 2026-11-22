@@ -14,8 +14,8 @@ public interface UserService {
                        @NotBlank @Size(max = 30) String bankAccount,
                        @NotBlank @Size(max = 200) String bankOwner) { }
 
-    BankAccount findBankAccount(UUID userId);
-    BankAccount updateBankAccount(UUID userId, BankAccount account);
+    BankAccount findBankAccount(UUID userId, String role);
+    BankAccount updateBankAccount(UUID userId, String role, BankAccount account);
 
     UserResponse find(UUID id);
     List<UserResponse> findAll();

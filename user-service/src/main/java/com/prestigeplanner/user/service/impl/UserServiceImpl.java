@@ -5,6 +5,7 @@ import com.prestigeplanner.user.dto.response.UserResponse;
 import com.prestigeplanner.user.entity.UserProfile;
 import com.prestigeplanner.user.repository.UserProfileRepository;
 import com.prestigeplanner.user.repository.OrganizerProfileRepository;
+import com.prestigeplanner.user.repository.VendorProfileRepository;
 import com.prestigeplanner.user.service.*;
 
 import lombok.RequiredArgsConstructor;
@@ -23,10 +24,16 @@ import com.prestigeplanner.user.dto.response.NotificationRecipientResponse;
 public class UserServiceImpl implements UserService {
     private final UserProfileRepository users;
     private final OrganizerProfileRepository organizers;
+    private final VendorProfileRepository vendors;
 
     @Override
     @Transactional(readOnly = true)
-    public BankAccount findBankAccount(UUID userId) {
+    public BankAccount findBankAccount(UUID userId, String role) {
+        if ("VENDOR".equals(role)) {
+            return vendors.findByUserId(userId)
+                    .map(p -> new BankAccount(p.getBankName(), p.getBankAccount(), p.getBankOwner()))
+                    .orElseGet(() -> new BankAccount(null, null, null));
+        }
         var profile = organizers.findByUserId(userId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Organizer profile not found"));
         return new BankAccount(profile.getBankName(), profile.getBankAccount(), profile.getBankOwner());
@@ -34,10 +41,15 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
-    public BankAccount updateBankAccount(UUID userId, BankAccount account) {
+    public BankAccount updateBankAccount(UUID userId, String role, BankAccount account) {
         String bankName = account.bankName().trim();
         String bankAccount = account.bankAccount().trim();
         String bankOwner = account.bankOwner().trim();
+        if ("VENDOR".equals(role)) {
+            vendors.create(userId);
+            vendors.updateBankAccount(userId, bankName, bankAccount, bankOwner);
+            return new BankAccount(bankName, bankAccount, bankOwner);
+        }
         if (organizers.updateBankAccount(userId, bankName, bankAccount, bankOwner) != 1)
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Organizer profile not found");
         return new BankAccount(bankName, bankAccount, bankOwner);
@@ -81,6 +93,7 @@ public class UserServiceImpl implements UserService {
                 .email(profile.getEmail())
                 .fullName(profile.getFullName())
                 .role(profile.getRole())
+                .status(profile.getStatus())
                 .isVerified(profile.getVerified())
                 .phone(profile.getPhone())
                 .website(profile.getWebsite())

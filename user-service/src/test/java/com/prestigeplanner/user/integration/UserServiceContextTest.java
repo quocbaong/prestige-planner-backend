@@ -8,6 +8,8 @@ import com.prestigeplanner.user.dto.request.*;
 import com.prestigeplanner.user.dto.response.*;
 import com.prestigeplanner.user.kafka.consumer.UserRegisteredConsumer;
 import com.prestigeplanner.user.repository.AttendeeProfileRepository;
+import com.prestigeplanner.user.repository.VendorProfileRepository;
+import com.prestigeplanner.user.repository.UpgradeRequestRepository;
 import com.prestigeplanner.user.repository.OrganizerProfileRepository;
 import com.prestigeplanner.user.repository.UserInboxRepository;
 import com.prestigeplanner.user.repository.UserProfileRepository;
@@ -24,7 +26,7 @@ class UserServiceContextTest {
         when(inbox.begin(any(), eq("UserRegistered"), eq("user-registration-correlation")))
                 .thenReturn(true, false);
         var consumer =
-                new UserRegisteredConsumer(inbox, users, organizers, attendees, new ObjectMapper());
+                new UserRegisteredConsumer(inbox, users, organizers, attendees, mock(VendorProfileRepository.class), mock(UpgradeRequestRepository.class), new ObjectMapper());
         String event =
                 """
 {"eventId":"11111111-1111-1111-1111-111111111111","eventType":"UserRegistered","correlationId":"user-registration-correlation","payload":{"userId":"22222222-2222-2222-2222-222222222222","email":"a@b.com","role":"ATTENDEE","fullName":"A","companyName":"","isVerified":false}}
