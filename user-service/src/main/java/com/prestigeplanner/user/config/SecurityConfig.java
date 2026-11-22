@@ -17,6 +17,7 @@ import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpMethod;
 
 import java.util.List;
 
@@ -50,9 +51,16 @@ public class SecurityConfig {
                                         .requestMatchers(
                                                 "/api/v1/admin/feedback",
                                                 "/api/v1/admin/feedback/**",
+                                                "/api/v1/admin/upgrade-requests",
+                                                "/api/v1/admin/upgrade-requests/**",
+                                                "/api/v1/admin/role-revocation-requests",
+                                                "/api/v1/admin/role-revocation-requests/**",
                                                 "/api/v1/admin/settings/branding")
                                         .hasRole("ADMIN")
-                                        .requestMatchers("/api/v1/users/me/bank-account").hasRole("ORGANIZER")
+                                        .requestMatchers("/api/v1/users/me/bank-account").hasAnyRole("ORGANIZER", "VENDOR")
+                                        .requestMatchers("/api/v1/users/me/**").authenticated()
+                                        .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole("ADMIN")
+                                        .requestMatchers(HttpMethod.PATCH, "/api/v1/users/*/verification").hasRole("ADMIN")
                                         .requestMatchers("/api/v1/users", "/api/v1/users/**")
                                         .authenticated()
                                         .anyRequest()
