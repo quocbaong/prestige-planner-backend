@@ -51,6 +51,9 @@ prestigeplanner:
   notification-service-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
   notification-internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-token}
   marketplace:
+    identity-events:
+      topic: ${AUTH_EVENTS_TOPIC:prestige-planner.identity.user.events.v1}
+      group: marketplace-service-identity-v1
     chat-metrics:
       enabled: ${MARKETPLACE_CHAT_METRICS_ENABLED:false}
       topic: ${CHAT_EVENTS_TOPIC:prestige-planner.chat.events.v1}
