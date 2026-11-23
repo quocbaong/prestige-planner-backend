@@ -27,24 +27,20 @@ public class NotificationClient {
 
     public void sendEvent(String eventType, Map<String, Object> payload) {
         try {
-            Map<String, Object> request = Map.of(
-                    "eventId", UUID.randomUUID().toString(),
-                    "eventType", eventType,
-                    "occurredAt", Instant.now().toString(),
-                    "payload", payload
-            );
-
-            restClient.post()
-                    .uri("/internal/notifications/events")
-                    .header("X-Notification-Internal-Token", internalToken)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(request)
-                    .retrieve()
-                    .toBodilessEntity();
-            log.info("Dispatched notification event: eventType={}", eventType);
+            sendEvent(UUID.randomUUID().toString(), eventType, payload);
         } catch (Exception ex) {
             log.warn("Failed to dispatch notification event {}: {}", eventType, ex.getMessage());
         }
     }
-}
 
+    public void sendEvent(String eventId, String eventType, Map<String, Object> payload) {
+        Map<String, Object> request = Map.of(
+                "eventId", eventId, "eventType", eventType,
+                "occurredAt", Instant.now().toString(), "payload", payload);
+        restClient.post().uri("/internal/notifications/events")
+                .header("X-Notification-Internal-Token", internalToken)
+                .contentType(MediaType.APPLICATION_JSON).body(request)
+                .retrieve().toBodilessEntity();
+        log.info("Dispatched notification event: eventType={}", eventType);
+    }
+}

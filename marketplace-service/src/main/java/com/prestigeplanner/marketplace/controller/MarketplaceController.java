@@ -2,9 +2,12 @@ package com.prestigeplanner.marketplace.controller;
 
 import com.prestigeplanner.marketplace.dto.request.*;
 import com.prestigeplanner.marketplace.dto.response.MarketplaceStatsResponse;
+import com.prestigeplanner.marketplace.dto.response.BookingPaymentResponse;
+import com.prestigeplanner.marketplace.client.PaymentClient.PaymentServiceException;
 import com.prestigeplanner.marketplace.entity.*;
 import com.prestigeplanner.marketplace.service.MarketplaceService;
 import com.prestigeplanner.marketplace.service.BookingCommandService;
+import com.prestigeplanner.marketplace.service.BookingPaymentService;
 import com.prestigeplanner.marketplace.security.TrustedIdentity;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -18,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @RestController
@@ -28,6 +32,9 @@ public class MarketplaceController {
     private final MarketplaceService marketplaceService;
     private final TrustedIdentity identity;
     private final BookingCommandService bookingCommands;
+    private final BookingPaymentService bookingPayments;
+    private final com.prestigeplanner.marketplace.service.MarketplaceSettingsService settings;
+    private final com.prestigeplanner.marketplace.service.BookingAcceptanceService acceptance;
 
     private Jwt requireAdmin(HttpServletRequest request) {
         Jwt jwt = identity.require(request);
@@ -69,6 +76,30 @@ public class MarketplaceController {
     // ==========================================
     // ADMIN ENDPOINTS (APPROVAL / REVIEWS / STATS)
     // ==========================================
+
+    @GetMapping("/admin/disputes")
+    public List<ServiceBooking> disputes(HttpServletRequest request, @RequestParam(defaultValue = "DISPUTED") String status) {
+        requireAdmin(request);
+        return acceptance.disputes(status);
+    }
+    @PostMapping("/admin/disputes/{bookingId}/resolve")
+    public ServiceBooking resolveDispute(@PathVariable String bookingId, @RequestBody(required = false) Map<String, String> body, HttpServletRequest request) {
+        Jwt admin = requireAdmin(request);
+        return acceptance.resolve(bookingId, body == null ? null : body.get("outcome"), body == null ? null : body.get("note"), admin.getClaimAsString("userId"));
+    }
+
+    @GetMapping("/admin/settings")
+    public Map<String, String> settings(HttpServletRequest request) { requireAdmin(request); return settings.get(); }
+    @PutMapping("/admin/settings")
+    public Map<String, String> updateSettings(HttpServletRequest request, @RequestBody Map<String, String> values) {
+        return settings.put(values, requireAdmin(request).getClaimAsString("userId"));
+    }
+    @PostMapping("/bookings/{id}/accept-work")
+    public ServiceBooking acceptWork(@PathVariable String id, HttpServletRequest request) { return acceptance.respond(id, null, false, identity.require(request)); }
+    @PostMapping("/bookings/{id}/dispute")
+    public ServiceBooking dispute(@PathVariable String id, @RequestBody(required = false) Map<String, String> body, HttpServletRequest request) {
+        return acceptance.respond(id, body == null ? null : body.get("reason"), true, identity.require(request));
+    }
 
     @GetMapping("/admin/services")
     public ResponseEntity<List<ServicePackage>> getAdminServices(
@@ -235,9 +266,26 @@ public class MarketplaceController {
         return ResponseEntity.ok(bookingCommands.updateStatus(id, request.getStatus(), identity.require(httpRequest)));
     }
 
-    @PostMapping("/admin/bookings/{id}/verify-deposit")
-    public ResponseEntity<ServiceBooking> verifyDeposit(@PathVariable String id, HttpServletRequest httpRequest) {
-        return ResponseEntity.ok(bookingCommands.verifyDeposit(id, identity.require(httpRequest)));
+    @GetMapping("/bookings/{id}")
+    public ResponseEntity<ServiceBooking> getBooking(@PathVariable String id, HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(bookingPayments.get(id, identity.require(httpRequest)));
+    }
+
+    @PostMapping("/bookings/{id}/deposit-payment")
+    public ResponseEntity<BookingPaymentResponse> depositPayment(
+            @PathVariable String id, HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(bookingPayments.deposit(id, identity.require(httpRequest)));
+    }
+
+    @PostMapping("/bookings/{id}/shortfall-payment")
+    public ResponseEntity<BookingPaymentResponse> shortfallPayment(
+            @PathVariable String id, HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(bookingPayments.shortfall(id, identity.require(httpRequest)));
+    }
+
+    @ExceptionHandler(PaymentServiceException.class)
+    public ResponseEntity<Map<String, String>> paymentFailure(PaymentServiceException ex) {
+        return ResponseEntity.status(ex.getStatusCode()).body(Map.of("message", ex.getReason()));
     }
 
     // ==========================================
