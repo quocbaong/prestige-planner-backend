@@ -68,4 +68,15 @@ public class OrganizerEventController {
     EventResponse toggle(Authentication a, @PathVariable UUID id) {
         return events.toggleSales(id, Identity.user(a));
     }
+
+    @GetMapping("/api/v1/organizer/events/{id}/online-config")
+    OnlineConfigResponse getOnlineConfig(Authentication a, @PathVariable UUID id) {
+        return events.getOnlineConfig(id, Identity.user(a));
+    }
+
+    @PutMapping("/api/v1/organizer/events/{id}/online-config")
+    OnlineConfigResponse updateOnlineConfig(
+            Authentication a, @PathVariable UUID id, @RequestBody OnlineConfigRequest r) {
+        return events.updateOnlineConfig(id, Identity.user(a), r);
+    }
 }

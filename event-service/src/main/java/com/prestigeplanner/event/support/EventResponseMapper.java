@@ -5,6 +5,7 @@ import com.prestigeplanner.event.client.TicketCatalogSnapshot;
 import com.prestigeplanner.event.dto.response.EventDetailResponse;
 import com.prestigeplanner.event.dto.response.EventResponse;
 import com.prestigeplanner.event.dto.response.EventSummaryResponse;
+import com.prestigeplanner.event.dto.response.OnlineConfigResponse;
 import com.prestigeplanner.event.dto.response.OrganizerResponse;
 import com.prestigeplanner.event.dto.response.ScheduleResponse;
 import com.prestigeplanner.event.dto.response.TicketTypeResponse;
@@ -13,6 +14,7 @@ import com.prestigeplanner.event.entity.Event;
 import com.prestigeplanner.event.entity.EventSchedule;
 import com.prestigeplanner.event.entity.EventTicketTypeProjection;
 import com.prestigeplanner.event.entity.EventTimeline;
+import com.prestigeplanner.event.repository.EventOnlineConfigRepository;
 import com.prestigeplanner.event.repository.EventRepository;
 
 import lombok.RequiredArgsConstructor;
@@ -57,6 +59,7 @@ public class EventResponseMapper {
 
     private final EventRepository events;
     private final TicketCatalogPort ticketCatalog;
+    private final EventOnlineConfigRepository onlineConfigs;
 
     /** The full response: what the write paths and the admin listing return. */
     public EventResponse response(Event e) {
@@ -78,6 +81,22 @@ public class EventResponseMapper {
         x.setTimezone(e.getTimezone());
         x.setTicketTypes(ticketTypes(x.getId()));
         applyTicketTotals(x, x.getTicketTypes());
+
+        onlineConfigs.findByEventId(e.getId()).ifPresent(cfg -> {
+            x.setIsOnline(true);
+            x.setOnlinePlatform(cfg.getPlatform());
+            int minsBefore = cfg.getOpensMinutesBefore() != null ? cfg.getOpensMinutesBefore() : 30;
+            x.setOnlineConfig(OnlineConfigResponse.builder()
+                    .platform(cfg.getPlatform())
+                    .meetingUrl(cfg.getMeetingUrl())
+                    .meetingId(cfg.getMeetingId())
+                    .passcode(cfg.getPasscode())
+                    .accessInstructions(cfg.getAccessInstructions())
+                    .opensMinutesBefore(minsBefore)
+                    .opensAt(e.getStartDate() != null ? e.getStartDate().minusSeconds(minsBefore * 60L) : null)
+                    .build());
+        });
+
         return x;
     }
 
@@ -123,6 +142,8 @@ public class EventResponseMapper {
         x.setUpdatedAt(b.getUpdatedAt());
         x.setTicketTypes(b.getTicketTypes());
         x.setRevenue(b.getRevenue());
+        x.setIsOnline(b.getIsOnline());
+        x.setOnlinePlatform(b.getOnlinePlatform());
         x.setOrganizer(new OrganizerResponse());
         x.getOrganizer().setId(e.getOrganizerId());
         return x;
@@ -182,6 +203,10 @@ public class EventResponseMapper {
         x.setMaxAttendees(e.getMaxAttendees());
         x.setPublishedAt(e.getPublishedAt());
         x.setCreatedAt(e.getCreatedAt());
+        boolean isOnline = (e.getTags() != null && (e.getTags().contains("ONLINE") || e.getTags().contains("VIRTUAL")))
+                || (e.getVenue() != null && e.getVenue().toLowerCase().contains("trực tuyến"))
+                || (e.getCity() != null && "online".equalsIgnoreCase(e.getCity()));
+        x.setIsOnline(isOnline);
         // Overwritten by applyTicketTotals; set here so a caller that never reaches that line still
         // sees a number rather than null.
         x.setRevenue(BigDecimal.ZERO);

@@ -27,6 +27,7 @@ public class CreateEventRequest implements EventPayload {
     private Instant registrationDeadline;
     @Positive private Integer maxAttendees;
     private List<String> tags;
+    private OnlineConfigRequest onlineConfig;
 
     public String getShortDesc() {
         if (shortDesc != null && !shortDesc.isBlank()) {

@@ -20,4 +20,5 @@ public class EventResponse extends EventSummaryResponse {
     private Instant registrationDeadline, updatedAt;
     private Boolean isFeatured;
     private List<String> tags;
+    private OnlineConfigResponse onlineConfig;
 }

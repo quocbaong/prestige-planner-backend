@@ -21,4 +21,8 @@ public interface EventManagementService {
     EventResponse submit(UUID id, UUID owner);
 
     EventResponse toggleSales(UUID id, UUID owner);
+
+    OnlineConfigResponse getOnlineConfig(UUID eventId, UUID owner);
+
+    OnlineConfigResponse updateOnlineConfig(UUID eventId, UUID owner, OnlineConfigRequest request);
 }

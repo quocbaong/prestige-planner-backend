@@ -3,17 +3,24 @@ package com.prestigeplanner.event.service.impl;
 import com.prestigeplanner.event.client.TicketCatalogPort;
 import com.prestigeplanner.event.client.TicketCatalogSnapshot;
 import com.prestigeplanner.event.dto.request.CreateEventRequest;
+import com.prestigeplanner.event.dto.request.OnlineConfigRequest;
 import com.prestigeplanner.event.dto.request.UpdateEventRequest;
 import com.prestigeplanner.event.dto.response.EventResponse;
 import com.prestigeplanner.event.dto.response.EventSummaryResponse;
+import com.prestigeplanner.event.dto.response.OnlineConfigResponse;
 import com.prestigeplanner.event.entity.Event;
+import com.prestigeplanner.event.entity.EventOnlineConfig;
 import com.prestigeplanner.event.kafka.event.EventApprovalRequestedEvent;
 import com.prestigeplanner.event.kafka.event.EventCreatedEvent;
 import com.prestigeplanner.event.kafka.event.EventPublishedEvent;
+import com.prestigeplanner.event.repository.EventOnlineConfigRepository;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.service.EventManagementService;
 import com.prestigeplanner.event.support.EventOutboxWriter;
 import com.prestigeplanner.event.support.EventResponseMapper;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import static com.prestigeplanner.event.support.EventExceptions.bad;
 import static com.prestigeplanner.event.support.EventExceptions.conflict;
@@ -85,6 +92,7 @@ public class EventManagementServiceImpl implements EventManagementService {
     private final TicketCatalogPort ticketCatalog;
     private final EventResponseMapper mapper;
     private final EventOutboxWriter outbox;
+    private final EventOnlineConfigRepository onlineConfigs;
 
     @Override
     @Transactional
@@ -101,6 +109,9 @@ public class EventManagementServiceImpl implements EventManagementService {
         validateDates(r.getStartDate(), r.getEndDate());
         String slug = slug(r.getTitle());
         UUID id = events.insertEvent(owner, r, slug);
+        if (r.getOnlineConfig() != null && r.getOnlineConfig().getMeetingUrl() != null && !r.getOnlineConfig().getMeetingUrl().isBlank()) {
+            saveOnlineConfig(id, r.getOnlineConfig());
+        }
         outbox.write("EventCreated", id, new EventCreatedEvent(id, owner));
         return mapper.response(events.byId(id).orElseThrow());
     }
@@ -128,6 +139,9 @@ public class EventManagementServiceImpl implements EventManagementService {
         // only value that leaves the slug alone.
         String slug = r.getTitle() == null ? null : slug(r.getTitle());
         events.updateEvent(id, r, slug);
+        if (r.getOnlineConfig() != null) {
+            saveOnlineConfig(id, r.getOnlineConfig());
+        }
         return mapper.response(owned(id, owner));
     }
 
@@ -221,6 +235,51 @@ public class EventManagementServiceImpl implements EventManagementService {
         return b.isBlank() ? "event" : b;
     }
 
+
+    @Override
+    @Transactional(readOnly = true)
+    public OnlineConfigResponse getOnlineConfig(UUID eventId, UUID owner) {
+        Event event = owned(eventId, owner);
+        return onlineConfigs.findByEventId(eventId)
+                .map(cfg -> {
+                    int mins = cfg.getOpensMinutesBefore() != null ? cfg.getOpensMinutesBefore() : 30;
+                    return OnlineConfigResponse.builder()
+                            .platform(cfg.getPlatform())
+                            .meetingUrl(cfg.getMeetingUrl())
+                            .meetingId(cfg.getMeetingId())
+                            .passcode(cfg.getPasscode())
+                            .accessInstructions(cfg.getAccessInstructions())
+                            .opensMinutesBefore(mins)
+                            .opensAt(event.getStartDate() != null ? event.getStartDate().minusSeconds(mins * 60L) : null)
+                            .build();
+                })
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy cấu hình trực tuyến cho sự kiện này"));
+    }
+
+    @Override
+    @Transactional
+    public OnlineConfigResponse updateOnlineConfig(UUID eventId, UUID owner, OnlineConfigRequest request) {
+        Event event = owned(eventId, owner);
+        saveOnlineConfig(eventId, request);
+        return getOnlineConfig(eventId, owner);
+    }
+
+    private void saveOnlineConfig(UUID eventId, OnlineConfigRequest cfg) {
+        if (cfg == null || cfg.getMeetingUrl() == null || cfg.getMeetingUrl().isBlank()) {
+            onlineConfigs.deleteByEventId(eventId);
+            return;
+        }
+        EventOnlineConfig entity = onlineConfigs.findByEventId(eventId)
+                .orElseGet(() -> EventOnlineConfig.builder().eventId(eventId).createdAt(Instant.now()).build());
+        entity.setPlatform(cfg.getPlatform() != null && !cfg.getPlatform().isBlank() ? cfg.getPlatform() : "OTHER");
+        entity.setMeetingUrl(cfg.getMeetingUrl().trim());
+        entity.setMeetingId(cfg.getMeetingId() != null && !cfg.getMeetingId().isBlank() ? cfg.getMeetingId().trim() : null);
+        entity.setPasscode(cfg.getPasscode() != null && !cfg.getPasscode().isBlank() ? cfg.getPasscode().trim() : null);
+        entity.setAccessInstructions(cfg.getAccessInstructions() != null && !cfg.getAccessInstructions().isBlank() ? cfg.getAccessInstructions().trim() : null);
+        entity.setOpensMinutesBefore(cfg.getOpensMinutesBefore() != null ? cfg.getOpensMinutesBefore() : 30);
+        entity.setUpdatedAt(Instant.now());
+        onlineConfigs.save(entity);
+    }
 
     private static String status(Event e) {
         return e.getStatus() == null ? null : e.getStatus().name();
