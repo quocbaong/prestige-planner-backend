@@ -43,6 +43,13 @@ public class PaymentExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, "PAYMENT_INVALID_REQUEST", "Malformed request", request, List.of());
     }
 
+    @ExceptionHandler(org.springframework.web.bind.MissingServletRequestParameterException.class)
+    ResponseEntity<ApiError> missingParameter(org.springframework.web.bind.MissingServletRequestParameterException exception,
+                                              HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "PAYMENT_INVALID_REQUEST", "Missing request parameter", request,
+                List.of(exception.getParameterName() + ": required"));
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception exception, HttpServletRequest request) {
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "PAYMENT_INTERNAL_ERROR", "Internal server error", request, List.of());
