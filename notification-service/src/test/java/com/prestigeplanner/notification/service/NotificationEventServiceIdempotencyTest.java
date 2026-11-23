@@ -240,4 +240,28 @@ class NotificationEventServiceIdempotencyTest {
                 && email.getTemplate().equals("event-approved")
                 && "https://example.test/organizer/events".equals(email.getVariables().get("dashboardUrl"))));
     }
+
+    @Test
+    void ticketRevokedSendsEmailNotificationToPreviousRecipient() {
+        UUID eventId = UUID.randomUUID();
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        var request = InternalEventRequest.builder()
+                .eventId(eventId)
+                .eventType("ticket.revoked")
+                .payload(Map.of(
+                        "ticketCode", "TKT-REV-100",
+                        "recipientEmail", "friend@example.test",
+                        "recipientName", "Bạn Thân",
+                        "senderName", "Chủ vé",
+                        "eventTitle", "Concert Đêm Nhạc"))
+                .build();
+
+        service.accept(request);
+
+        verify(emails).queue(argThat(email ->
+                email.getTo().equals("friend@example.test")
+                        && email.getTemplate().equals("ticket-revoked")
+                        && "Concert Đêm Nhạc".equals(email.getVariables().get("eventTitle"))
+                        && "TKT-REV-100".equals(email.getVariables().get("ticketCode"))));
+    }
 }

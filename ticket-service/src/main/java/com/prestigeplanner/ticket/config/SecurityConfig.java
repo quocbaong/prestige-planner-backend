@@ -70,6 +70,8 @@ public class SecurityConfig {
                                         .permitAll()
                                         .requestMatchers("/api/v1/internal/**")
                                         .permitAll()
+                                        .requestMatchers("/api/v1/tickets/*/guest-status", "/api/v1/tickets/guest-status")
+                                        .permitAll()
                                         .requestMatchers("/api/v1/tickets/check-in")
                                         .hasRole("ORGANIZER")
                                         .requestMatchers("/api/v1/organizer/**")

@@ -76,6 +76,7 @@ public class NotificationEventService {
             kycNotification(request.getEventId(), type, payload);
         else if (type.equals("direct.notification") || type.equals("notification.direct")) directNotification(request.getEventId(), payload);
         else if (type.equals("ticket.transferred") || type.equals("tickettransferred")) ticketTransferred(request.getEventId(), payload);
+        else if (type.equals("ticket.revoked") || type.equals("ticketrevoked")) ticketRevoked(request.getEventId(), payload);
         else log.info("notification event accepted without side effect eventType={}", request.getEventType());
     }
 
@@ -277,6 +278,34 @@ public class NotificationEventService {
                 .to(recipientEmail)
                 .subject("Bạn nhận được vé tham dự sự kiện '" + eventTitle + "' từ " + senderName)
                 .template("ticket-transfer")
+                .variables(vars)
+                .build());
+    }
+
+    private void ticketRevoked(UUID eventId, Map<String, Object> p) {
+        String recipientEmail = text(p, "recipientEmail", "");
+        if (recipientEmail == null || recipientEmail.isBlank()) {
+            log.warn("ticket.revoked missing recipientEmail eventId={}", eventId);
+            return;
+        }
+        String ticketCode = text(p, "ticketCode", "");
+        String senderName = text(p, "senderName", "Người mua vé");
+        String recipientName = text(p, "recipientName", "Bạn");
+        String eventTitle = text(p, "eventTitle", "Sự kiện");
+        String reason = text(p, "reason", "Chủ sở hữu đã thu hồi vé về tài khoản chính.");
+
+        Map<String, Object> vars = new LinkedHashMap<>();
+        vars.put("senderName", senderName);
+        vars.put("recipientName", recipientName);
+        vars.put("eventTitle", eventTitle);
+        vars.put("ticketCode", ticketCode);
+        vars.put("reason", reason);
+
+        emails.queue(EmailRequest.builder()
+                .idempotencyKey("ticket-revoked:" + ticketCode + ":" + recipientEmail + ":" + System.currentTimeMillis() / 1000)
+                .to(recipientEmail)
+                .subject("Thông báo: Vé tham dự sự kiện '" + eventTitle + "' đã được thu hồi")
+                .template("ticket-revoked")
                 .variables(vars)
                 .build());
     }

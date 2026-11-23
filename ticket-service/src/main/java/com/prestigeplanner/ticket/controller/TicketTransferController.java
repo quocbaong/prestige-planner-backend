@@ -86,18 +86,82 @@ public class TicketTransferController {
     }
 
     @PostMapping("/{ticketCode}/revoke-transfer")
-    public TicketItemResponse revoke(@PathVariable String ticketCode) {
+    public TicketItemResponse revoke(
+            @PathVariable String ticketCode,
+            @RequestBody(required = false) Map<String, Object> body
+    ) {
         Ticket ticket = findTicket(ticketCode);
         if (!"ACTIVE".equals(ticket.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Không thể thu hồi vé đã qua cổng hoặc đã hủy");
         }
+
+        String previousHolderEmail = ticket.getHolderEmail();
+        String previousHolderName = ticket.getHolderName();
 
         ticket.setHolderEmail(null);
         ticket.setHolderName(null);
         ticket.setUpdatedAt(Instant.now());
         final Ticket saved = store.save(ticket);
 
+        if (previousHolderEmail != null && !previousHolderEmail.isBlank()) {
+            String eventTitle = body != null && body.get("eventTitle") != null
+                    ? String.valueOf(body.get("eventTitle"))
+                    : "Sự kiện";
+            String senderName = body != null && body.get("senderName") != null
+                    ? String.valueOf(body.get("senderName"))
+                    : "Chủ sở hữu vé";
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("ticketCode", saved.getTicketCode());
+            payload.put("recipientEmail", previousHolderEmail);
+            payload.put("recipientName", previousHolderName != null ? previousHolderName : "");
+            payload.put("senderName", senderName);
+            payload.put("eventTitle", eventTitle);
+            payload.put("reason", "Chủ sở hữu đã thu hồi vé về tài khoản chính.");
+
+            notifications.sendEvent("ticket.revoked", payload);
+        }
+
         return store.findRowById(saved.getId()).map(this::item).orElseGet(() -> toResponse(saved));
+    }
+
+    @GetMapping("/{ticketCode}/guest-status")
+    public Map<String, Object> getGuestStatus(
+            @PathVariable String ticketCode,
+            @RequestParam(required = false) String email
+    ) {
+        Ticket ticket = findTicket(ticketCode);
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("ticketCode", ticket.getTicketCode());
+        res.put("status", ticket.getStatus());
+
+        if (!"ACTIVE".equals(ticket.getStatus())) {
+            res.put("valid", false);
+            res.put("reason", "TICKET_INACTIVE");
+            res.put("message", "Vé này không còn khả dụng (đã check-in hoặc đã hủy).");
+            return res;
+        }
+
+        String currentHolder = ticket.getHolderEmail();
+        if (currentHolder == null || currentHolder.isBlank()) {
+            res.put("valid", false);
+            res.put("reason", "TICKET_REVOKED");
+            res.put("message", "Vé này đã được chủ sở hữu thu hồi về tài khoản chính. Liên kết và mã QR không còn tồn tại.");
+            return res;
+        }
+
+        if (email != null && !email.isBlank() && !currentHolder.equalsIgnoreCase(email.trim())) {
+            res.put("valid", false);
+            res.put("reason", "EMAIL_MISMATCH");
+            res.put("message", "Email truy cập không khớp với người nhận vé.");
+            return res;
+        }
+
+        res.put("valid", true);
+        res.put("holderEmail", currentHolder);
+        res.put("holderName", ticket.getHolderName());
+        res.put("message", "Vé hợp lệ.");
+        return res;
     }
 
     private Ticket findTicket(String ticketCode) {
