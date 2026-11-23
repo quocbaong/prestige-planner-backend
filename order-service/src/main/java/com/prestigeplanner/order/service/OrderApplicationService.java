@@ -18,6 +18,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
@@ -138,7 +140,11 @@ public class OrderApplicationService {
         try {
             issue(id, eventId, attendeeId, name, email, store.items(id));
         } catch (RuntimeException failure) {
-            throw downstreamConflict(failure, id, idempotencyKey);
+            RuntimeException reported = downstreamConflict(failure, id, idempotencyKey);
+            // A timed-out issue may still have created tickets on the other side.
+            releaseAfterFailure(id, failure);
+            cancelAfterRollback(id);
+            throw reported;
         }
         // Every booking, priced or free, takes its seats under ticket-service's lock before anything else.
         // A priced one used to stop at issue, which only checks the stock: two attendees racing for the
@@ -149,6 +155,7 @@ public class OrderApplicationService {
             items = fulfill(id, eventId, Target.CONFIRMED, idempotencyKey);
         } catch (RuntimeException holdFailure) {
             releaseAfterFailure(id, holdFailure);
+            cancelAfterRollback(id);
             throw holdFailure;
         }
         if (idempotencyKey != null && !idempotencyKey.isBlank())
@@ -165,9 +172,10 @@ public class OrderApplicationService {
                                 "Ticket purchase: " + e.getTitle())
                         .getPaymentUrl();
             } catch (RuntimeException paymentFailure) {
-                // The order row will roll back with this transaction, but ticket-service already holds
-                // the seats. Release them now rather than leaking inventory that no cleanup job can see.
+                // ticket-service already holds the seats and payment-service may still finish minting
+                // a link after we gave up: release the seats, try to close the link, end the order.
                 compensateFailedPaymentAuthorization(id, paymentFailure);
+                cancelAfterRollback(id);
                 throw paymentFailure;
             }
         }
@@ -309,8 +317,7 @@ public class OrderApplicationService {
 
     /**
      * Compensates the two remote side effects of a registration whose payment link could not be
-     * created. The local transaction is about to roll back, so order-service's cleanup job will never
-     * see this registration; the ticket hold has to be released here.
+     * created: the ticket hold is released here, before the error reaches the attendee.
      *
      * <p>The payment cancellation is best-effort: a provider that timed out may still have created a
      * link, and closing it now is cheaper than waiting for its expiry. A failure of either compensation
@@ -328,19 +335,47 @@ public class OrderApplicationService {
     }
 
     /**
-     * The order row is about to roll back, so the cleanup job will never see it: whatever ticket-service
-     * already issued or held for it is given back here. A failed release is attached to the original
-     * error, never allowed to hide it.
+     * Whatever ticket-service already issued or held for a failed booking is given back here. A failed
+     * release is attached to the original error, never allowed to hide it.
      */
     private void releaseAfterFailure(UUID registrationId, RuntimeException failure) {
         try {
             releaseTickets(registrationId);
-            log.warn("Released ticket inventory for registration {} after the booking failed", registrationId);
+            log.warn("Released ticket inventory for registration {} after the booking failed: {}", registrationId, failure.toString());
         } catch (RuntimeException releaseFailure) {
             failure.addSuppressed(releaseFailure);
             log.error("Could not release ticket inventory for registration {} after the booking failed; "
                     + "manual cleanup is required", registrationId, releaseFailure);
         }
+    }
+
+    /**
+     * Bug 12: the order row is inserted on its own transaction (REQUIRES_NEW), so the failed request's
+     * rollback does not remove it -- it used to stay PENDING in the attendee's list with a payable link.
+     * It is cancelled once this transaction has rolled back: cancelling inside it would be rolled back
+     * too, and a new transaction started before then would wait forever on the row lock a confirmed
+     * free booking still holds. If this fails, the expiry job cancels the order later.
+     */
+    private void cancelAfterRollback(UUID registrationId) {
+        Runnable cancel = () -> {
+            try {
+                if (store.cancelAbandoned(registrationId) == 1)
+                    log.warn("Cancelled registration {} after the booking failed", registrationId);
+            } catch (RuntimeException failure) {
+                log.error("Could not cancel registration {} after the booking failed; the expiry job will",
+                        registrationId, failure);
+            }
+        };
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            cancel.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                cancel.run();
+            }
+        });
     }
 
     private RegistrationDetailResponse confirmUnchecked(UUID eventId, UUID id, UUID attendeeId) {
@@ -417,9 +452,24 @@ public class OrderApplicationService {
         }
         UUID eventId = uuid(r.get("event_id"));
         List<TicketSelectionRequest> lines = store.items(registrationId);
+        FulfillmentStateResponse state = repaired(registrationId, eventId, lines, null);
+        if (state.getTickets() != null
+                && state.getTickets().stream().anyMatch(t -> "CANCELLED".equals(t.getStatus()))) {
+            // Bug 12: the booking failed and gave its seats back, but the link it left behind was paid.
+            // Activation can never succeed and every redelivery used to throw until Kafka dropped the
+            // message, leaving the money with no refund. The order ends cancelled and the money is owed.
+            store.cancel(registrationId);
+            BigDecimal amount = money(r.get("final_amount"));
+            if (amount.signum() > 0) {
+                requireRefund(registrationId, amount, "Payment received after the booking's seats were released");
+                log.error("REFUND REQUIRED: registration {} amount {} was paid after its seats were released",
+                        registrationId, amount);
+            }
+            return;
+        }
         // Prepares whatever the confirm request may not have reached yet (the payment can arrive
         // before the attendee's confirm call), then re-uses the same durable state activation.
-        prepared(registrationId, eventId, lines, repaired(registrationId, eventId, lines, null), null);
+        prepared(registrationId, eventId, lines, state, null);
         activateTickets(registrationId);
         int affected = store.confirm(registrationId);
         Map<String, Object> after = store.registration(registrationId);

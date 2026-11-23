@@ -73,6 +73,8 @@ class OrderRegistrationPaymentCompensationTest {
 
             assertThat(actions).contains("release");
             verify(payment).cancel(registrationId, "Payment authorization failed during registration");
+            // The row was committed on its own transaction, so it must not be left PENDING behind the error.
+            verify(store).cancelAbandoned(registrationId);
         } finally {
             server.stop(0);
         }
@@ -147,11 +149,12 @@ class OrderRegistrationPaymentCompensationTest {
     void aPricedBookingThatCannotHoldItsSeatGetsNoPaymentLink() throws Exception {
         List<String> actions = Collections.synchronizedList(new ArrayList<>());
         UUID registrationId = UUID.randomUUID();
-        HttpServer server = holdServer(true, actions);
+        HttpServer server = holdServer("prepare", actions);
         server.start();
         try {
+            RegistrationRepository store = mock(RegistrationRepository.class);
             PaymentProvider payment = mock(PaymentProvider.class);
-            OrderApplicationService service = pricedBooking(registrationId, payment, server);
+            OrderApplicationService service = pricedBooking(registrationId, store, payment, server);
 
             assertThatThrownBy(() -> service.register(UUID.randomUUID(), UUID.randomUUID(), "Bob", "bob@example.test",
                     new RegisterEventRequest(List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, null)))
@@ -160,6 +163,80 @@ class OrderRegistrationPaymentCompensationTest {
 
             assertThat(actions).containsExactly("issue", "prepare", "release");
             verify(payment, never()).authorize(any(), any(), any(), any(), any(), any());
+            verify(store).cancelAbandoned(registrationId);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /**
+     * Bug 12: ticket-service answered too slowly while issuing, the attendee got an error, yet the order
+     * row stayed PENDING in "my tickets" with whatever ticket-service had issued meanwhile.
+     */
+    @Test
+    void aBookingWhoseTicketsCannotBeIssuedIsReleasedAndCancelled() throws Exception {
+        List<String> actions = Collections.synchronizedList(new ArrayList<>());
+        UUID registrationId = UUID.randomUUID();
+        HttpServer server = holdServer("issue", actions);
+        server.start();
+        try {
+            RegistrationRepository store = mock(RegistrationRepository.class);
+            PaymentProvider payment = mock(PaymentProvider.class);
+            OrderApplicationService service = pricedBooking(registrationId, store, payment, server);
+
+            assertThatThrownBy(() -> service.register(UUID.randomUUID(), UUID.randomUUID(), "Bob", "bob@example.test",
+                    new RegisterEventRequest(List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, null)))
+                    .isInstanceOf(org.springframework.web.client.HttpServerErrorException.class);
+
+            assertThat(actions).containsExactly("issue", "release");
+            verify(store).cancelAbandoned(registrationId);
+            verify(payment, never()).authorize(any(), any(), any(), any(), any(), any());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /**
+     * Bug 12, second half: the booking failed and its seats were handed back, but the payment link it left
+     * behind was paid. Activation answered 409 on every redelivery until Kafka dropped the message, so the
+     * attendee had paid for nothing and no refund existed. The money must become a refund item instead.
+     */
+    @Test
+    void aPaymentForAPendingBookingWhoseSeatsWereReleasedBecomesARefundNotATicket() throws Exception {
+        List<String> actions = Collections.synchronizedList(new ArrayList<>());
+        UUID registrationId = UUID.randomUUID();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            actions.add(path.substring(path.lastIndexOf('/') + 1));
+            byte[] body = """
+                    {"itemsMatch":true,"qrComplete":false,"tickets":[{"id":"%s","ticketCode":"TKT-1",
+                     "status":"CANCELLED"}]}
+                    """.formatted(UUID.randomUUID()).getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            RegistrationRepository store = mock(RegistrationRepository.class);
+            PaymentProvider payment = mock(PaymentProvider.class);
+            when(store.registration(registrationId)).thenReturn(Map.of("status", "PENDING",
+                    "final_amount", new BigDecimal("30.00"), "event_id", UUID.randomUUID()));
+            when(store.items(registrationId)).thenReturn(List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)));
+            when(payment.holdForRefund(eq(registrationId), any())).thenReturn("REFUND_PENDING");
+            MockEnvironment env = new MockEnvironment()
+                    .withProperty("prestigeplanner.order.ticket-service-url", base(server))
+                    .withProperty("prestigeplanner.order.event-service-url", base(server));
+
+            new OrderApplicationService(store, payment, env).completeAfterPayment(registrationId);
+
+            assertThat(actions).containsOnly("fulfillment-state");
+            verify(store).cancel(registrationId);
+            verify(store, never()).confirm(any());
+            verify(store).refundRequired(eq(registrationId), eq(new BigDecimal("30.00")), any());
+            verify(payment).holdForRefund(eq(registrationId), any());
         } finally {
             server.stop(0);
         }
@@ -169,7 +246,7 @@ class OrderRegistrationPaymentCompensationTest {
     void aPricedBookingHoldsItsSeatBeforeThePaymentLinkIsMinted() throws Exception {
         List<String> actions = Collections.synchronizedList(new ArrayList<>());
         UUID registrationId = UUID.randomUUID();
-        HttpServer server = holdServer(false, actions);
+        HttpServer server = holdServer(null, actions);
         server.start();
         try {
             PaymentProvider payment = mock(PaymentProvider.class);
@@ -177,7 +254,8 @@ class OrderRegistrationPaymentCompensationTest {
                 actions.add("authorize");
                 throw new IllegalStateException("stop after the link request");
             });
-            OrderApplicationService service = pricedBooking(registrationId, payment, server);
+            OrderApplicationService service =
+                    pricedBooking(registrationId, mock(RegistrationRepository.class), payment, server);
 
             assertThatThrownBy(() -> service.register(UUID.randomUUID(), UUID.randomUUID(), "Alice", "alice@example.test",
                     new RegisterEventRequest(List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)), null, null)))
@@ -190,9 +268,8 @@ class OrderRegistrationPaymentCompensationTest {
         }
     }
 
-    private static OrderApplicationService pricedBooking(UUID registrationId, PaymentProvider payment,
-                                                         HttpServer server) {
-        RegistrationRepository store = mock(RegistrationRepository.class);
+    private static OrderApplicationService pricedBooking(UUID registrationId, RegistrationRepository store,
+                                                         PaymentProvider payment, HttpServer server) {
         when(store.insert(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(registrationId);
         when(store.items(registrationId)).thenReturn(List.of(new TicketSelectionRequest(UUID.randomUUID(), 1)));
         when(store.registration(registrationId)).thenReturn(Map.of("status", "PENDING",
@@ -204,8 +281,11 @@ class OrderRegistrationPaymentCompensationTest {
         return new OrderApplicationService(store, payment, env);
     }
 
-    /** ticket-service with one seat left: prepare either takes it or answers the real 409 body. */
-    private static HttpServer holdServer(boolean soldOut, List<String> actions) throws Exception {
+    /**
+     * ticket-service with one seat left: prepare either takes it or answers the real 409 body
+     * ({@code failing = "prepare"}); {@code failing = "issue"} makes issuing answer 503.
+     */
+    private static HttpServer holdServer(String failing, List<String> actions) throws Exception {
         java.util.concurrent.atomic.AtomicBoolean held = new java.util.concurrent.atomic.AtomicBoolean();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
@@ -224,10 +304,15 @@ class OrderRegistrationPaymentCompensationTest {
                         """.formatted(UUID.randomUUID());
             } else if (path.endsWith("/issue")) {
                 actions.add("issue");
-                json = "[]";
+                if ("issue".equals(failing)) {
+                    status = 503;
+                    json = "{\"code\":\"TICKET_INTERNAL_ERROR\",\"message\":\"Service unavailable\"}";
+                } else {
+                    json = "[]";
+                }
             } else if (path.endsWith("/prepare")) {
                 actions.add("prepare");
-                if (soldOut) {
+                if ("prepare".equals(failing)) {
                     status = 409;
                     json = "{\"code\":\"FULFILLMENT_CAPACITY_CONFLICT\",\"message\":\"Not enough tickets remain\"}";
                 } else {

@@ -48,6 +48,13 @@ public interface RegistrationRepositoryCustom {
     int confirm(UUID id);
 
     int cancel(UUID id);
+    /**
+     * Ends a registration whose booking failed part-way, in its own transaction: the row was inserted
+     * on one (see {@link #insert}), so the failed request's rollback cannot remove it. Its idempotency
+     * claim goes too, so the attendee's retry with the same key starts a new booking instead of
+     * resolving to this cancelled one.
+     */
+    int cancelAbandoned(UUID id);
 
     /**
      * Records that money has to go back to the attendee for a registration that is no longer payable.

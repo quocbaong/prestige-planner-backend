@@ -210,6 +210,13 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
     }
 
     @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public int cancelAbandoned(UUID id) {
+        idempotencies.releaseClaim(id);
+        return registrations.cancel(id, Instant.now());
+    }
+
+    @Override
     public void refundRequired(UUID registrationId, BigDecimal amount, String reason) {
         int inserted = refundRequests.insertIfAbsent(
                 UUID.randomUUID(), registrationId, amount,
