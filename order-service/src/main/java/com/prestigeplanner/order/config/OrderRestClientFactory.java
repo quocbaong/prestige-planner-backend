@@ -17,7 +17,7 @@ import java.time.Duration;
  */
 public final class OrderRestClientFactory {
     private static final long DEFAULT_CONNECT_TIMEOUT_MS = 1_000L;
-    private static final long DEFAULT_READ_TIMEOUT_MS = 2_000L;
+    private static final long DEFAULT_READ_TIMEOUT_MS = 5_000L; // a cold peer right after a restart answers its first call in 2s+
 
     private OrderRestClientFactory() { }
 

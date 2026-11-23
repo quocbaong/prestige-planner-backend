@@ -25,6 +25,8 @@ import lombok.Setter;
 public class Withdrawal {
     @Id private UUID id;
     @Column(name = "organizer_id", nullable = false) private UUID organizerId;
+    @Builder.Default
+    @Column(name = "payee_type", nullable = false, length = 20) private String payeeType = "ORGANIZER";
     private BigDecimal amount;
     @Column(name = "bank_account") private String bankAccount;
     @Column(name = "bank_name") private String bankName;

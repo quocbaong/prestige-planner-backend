@@ -44,8 +44,14 @@ public class AuthExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest request) {
+        // Spring's own web errors (wrong method, unknown path, unsupported media type...) carry their
+        // status and are the caller's mistake: answer that status, not a 500.
+        if (ex instanceof org.springframework.web.ErrorResponse spring) {
+            var answer = error(spring.getStatusCode(), code(spring.getStatusCode()), spring.getBody().getDetail(), request, List.of());
+            return ResponseEntity.status(answer.getStatusCode()).headers(spring.getHeaders()).body(answer.getBody());
+        }
         log.error("Unhandled exception for URI [{}]: {}", request.getRequestURI(), ex.getMessage(), ex);
-        return error(HttpStatus.INTERNAL_SERVER_ERROR, "AUTH_INTERNAL_ERROR", "Internal server error: " + ex.getMessage(), request, List.of());
+        return error(HttpStatus.INTERNAL_SERVER_ERROR, "AUTH_INTERNAL_ERROR", "Internal server error", request, List.of());
     }
 
     private static ResponseEntity<ApiError> error(HttpStatusCode status, String code, String message,
@@ -65,6 +71,7 @@ public class AuthExceptionHandler {
             case 401 -> "AUTHENTICATION_REQUIRED";
             case 403 -> "AUTH_ACCESS_DENIED";
             case 404 -> "AUTH_RESOURCE_NOT_FOUND";
+            case 405 -> "AUTH_METHOD_NOT_ALLOWED";
             case 409 -> "AUTH_CONFLICT";
             default -> "AUTH_REQUEST_FAILED";
         };

@@ -38,6 +38,8 @@ public class ObligationsClient {
         if ("ORGANIZER".equals(role)) {
             collect(blockers, eventUrl + "/api/v1/internal/events/obligations?organizerId=" + user, eventToken, "event-service");
             collect(blockers, paymentUrl + "/api/v1/internal/finance/obligations?organizerId=" + user, paymentToken, "payment-service");
+        } else if ("VENDOR".equals(role)) {
+            collect(blockers, paymentUrl + "/api/v1/internal/finance/obligations?userId=" + user + "&role=VENDOR", paymentToken, "payment-service");
         }
         collect(blockers, marketplaceUrl + "/api/v1/internal/marketplace/obligations?userId=" + user + "&role=" + role, marketplaceToken, "marketplace-service");
         return new Result(blockers.isEmpty(), List.copyOf(blockers));

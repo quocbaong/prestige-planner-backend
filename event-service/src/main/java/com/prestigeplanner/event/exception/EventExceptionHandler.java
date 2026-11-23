@@ -1,5 +1,8 @@
 package com.prestigeplanner.event.exception;
 
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.prestigeplanner.event.config.CorrelationContext;
 import com.prestigeplanner.event.dto.request.*;
 import com.prestigeplanner.event.dto.response.*;
@@ -14,6 +17,8 @@ import java.util.List;
 
 @RestControllerAdvice
 class EventExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(EventExceptionHandler.class);
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ApiError> status(ResponseStatusException ex) {
         HttpStatusCode status = ex.getStatusCode();
@@ -64,7 +69,14 @@ class EventExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ApiError> unexpected(Exception ex) {
+    ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest request) {
+        // Spring's own web errors (wrong method, unknown path, unsupported media type...) carry their
+        // status and are the caller's mistake: answer that status, not a 500.
+        if (ex instanceof org.springframework.web.ErrorResponse spring)
+            return ResponseEntity.status(spring.getStatusCode()).headers(spring.getHeaders())
+                    .body(new ApiError(code(spring.getStatusCode()), spring.getBody().getDetail(),
+                            CorrelationContext.current(), List.of()));
+        log.error("Unhandled exception for {} {}", request.getMethod(), request.getRequestURI(), ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(new ApiError("EVENT_INTERNAL_ERROR", "Internal server error",
                         CorrelationContext.current(), List.of()));
@@ -76,6 +88,7 @@ class EventExceptionHandler {
             case 401 -> "AUTHENTICATION_REQUIRED";
             case 403 -> "EVENT_ACCESS_DENIED";
             case 404 -> "EVENT_NOT_FOUND";
+            case 405 -> "EVENT_METHOD_NOT_ALLOWED";
             case 409 -> "EVENT_INVALID_STATE";
             case 503 -> "EVENT_DEPENDENCY_UNAVAILABLE";
             default -> "EVENT_REQUEST_FAILED";

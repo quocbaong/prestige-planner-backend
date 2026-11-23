@@ -37,12 +37,65 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = {"prestigeplanner.payment.persistence-enabled=true",
         "prestigeplanner.payment.service-token=test-token"})
 class PaymentAuthorizationContractTest {
+    @org.springframework.boot.test.mock.mockito.MockBean
+    com.prestigeplanner.payment.service.BookingSettlementService bookingSettlement;
+
     @Autowired MockMvc mvc;
     @MockBean PaymentFinanceService finance;
     @MockBean PaymentReportService reports;
     @MockBean EscrowService escrow;
     @MockBean WithdrawalProofService proofs;
     @MockBean JwtDecoder jwtDecoder;
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"bookingId", "vendorId", "paymentKind"})
+    void bookingAuthorizationRequiresBookingFields(String missing) throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var body = json.createObjectNode().put("registrationId", UUID.randomUUID().toString())
+                .put("userId", UUID.randomUUID().toString()).put("amount", 100000).put("provider", "PAYOS")
+                .put("purpose", "SERVICE_BOOKING").put("payeeType", "VENDOR")
+                .put("bookingId", "BKG-2026-001").put("vendorId", UUID.randomUUID().toString())
+                .put("paymentKind", "DEPOSIT");
+        body.remove(missing);
+        mvc.perform(post("/api/v1/internal/payments/authorize").header("X-Service-Token", "test-token")
+                        .contentType(APPLICATION_JSON).content(json.writeValueAsString(body)))
+                .andExpect(status().isBadRequest());
+        org.mockito.Mockito.verifyNoInteractions(finance);
+    }
+
+    @Test
+    void ticketAuthorizationWithoutNewFieldsKeepsExistingContract() throws Exception {
+        UUID registration = UUID.randomUUID(), user = UUID.randomUUID();
+        when(finance.authorize(registration, user, null, null, BigDecimal.TEN, "Ticket", "PAYOS"))
+                .thenReturn(new com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse(
+                        "123", "PENDING", "https://pay.payos.vn/ticket", "Checkout"));
+        mvc.perform(post("/api/v1/internal/payments/authorize").header("X-Service-Token", "test-token")
+                        .contentType(APPLICATION_JSON).content("""
+                        {"registrationId":"%s","userId":"%s","amount":10,"description":"Ticket","provider":"PAYOS"}
+                        """.formatted(registration, user)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paymentId").value("123"))
+                .andExpect(jsonPath("$.paymentUrl").value("https://pay.payos.vn/ticket"));
+        verify(finance).authorize(registration, user, null, null, BigDecimal.TEN, "Ticket", "PAYOS");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DEPOSIT", "SHORTFALL"})
+    void bookingAuthorizationPassesMetadataToService(String kind) throws Exception {
+        UUID registration = UUID.randomUUID(), user = UUID.randomUUID(), vendor = UUID.randomUUID();
+        var context = new com.prestigeplanner.payment.provider.PaymentContext(
+                "SERVICE_BOOKING", "VENDOR", vendor, "BKG-2026-001", kind);
+        when(finance.authorize(registration, user, null, null, BigDecimal.TEN, null, "PAYOS", context))
+                .thenReturn(new com.prestigeplanner.payment.dto.response.PaymentAuthorizationResponse(
+                        "456", "PENDING", "https://pay.payos.vn/booking", "Checkout"));
+        mvc.perform(post("/api/v1/internal/payments/authorize").header("X-Service-Token", "test-token")
+                        .contentType(APPLICATION_JSON).content("""
+                        {"registrationId":"%s","userId":"%s","amount":10,"provider":"PAYOS",
+                         "purpose":"SERVICE_BOOKING","payeeType":"VENDOR","vendorId":"%s",
+                         "bookingId":"BKG-2026-001","paymentKind":"%s"}
+                        """.formatted(registration, user, vendor, kind)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paymentId").value("456"));
+        verify(finance).authorize(registration, user, null, null, BigDecimal.TEN, null, "PAYOS", context);
+    }
 
     @Test
     void organizerRouteRequiresAuthentication() throws Exception {

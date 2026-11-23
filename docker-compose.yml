@@ -337,6 +337,8 @@ services:
       EVENT_SERVICE_URL: http://event-service:8080
       EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-event-token}
       PAYMENT_DATABASE_URL: jdbc:postgresql://payment-postgres:5432/payment_db
+      MARKETPLACE_SERVICE_URL: ${MARKETPLACE_SERVICE_URL:-http://marketplace-service:8080}
+      CHAT_MARKETPLACE_INTERNAL_TOKEN: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:-local-chat-marketplace-token}
       PAYMENT_DB_USERNAME: payment_owner
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-local-payment-only}
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
@@ -358,6 +360,8 @@ services:
       PAYOS_CHECKSUM_KEY: ${PAYOS_CHECKSUM_KEY:-}
       PAYOS_RETURN_URL: ${PAYOS_RETURN_URL:-http://localhost:5173/payment-result?status=success}
       PAYOS_CANCEL_URL: ${PAYOS_CANCEL_URL:-http://localhost:5173/payment-result?status=cancel}
+      PAYOS_BOOKING_RETURN_URL: ${PAYOS_BOOKING_RETURN_URL:-http://localhost:5173/organizer/services/booking-payment-result?status=success}
+      PAYOS_BOOKING_CANCEL_URL: ${PAYOS_BOOKING_CANCEL_URL:-http://localhost:5173/organizer/services/booking-payment-result?status=cancel}
       # Public URL PayOS should call. Locally this is the ngrok tunnel to the gateway; leave it blank to
       # configure the webhook in the PayOS dashboard instead.
       PAYOS_WEBHOOK_URL: ${PAYOS_WEBHOOK_URL:-}
@@ -389,6 +393,12 @@ services:
       NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       MARKETPLACE_CHAT_METRICS_ENABLED: "true"
+      EVENT_EVENTS_TOPIC: ${EVENT_EVENTS_TOPIC:-prestige-planner.event.events.v1}
+      PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://payment-service:8080}
+      PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:-local-payment-token}
+      PAYMENT_EVENTS_TOPIC: ${PAYMENT_EVENTS_TOPIC:-prestige-planner.payment.events.v1}
+      EVENT_SERVICE_URL: ${EVENT_SERVICE_URL:-http://event-service:8080}
+      EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:-local-event-token}
       CHAT_EVENTS_TOPIC: ${CHAT_EVENTS_TOPIC:-prestige-planner.chat.events.v1}
     depends_on:
       core-postgres: {condition: service_healthy}

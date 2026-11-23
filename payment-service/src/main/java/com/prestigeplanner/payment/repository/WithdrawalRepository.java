@@ -33,7 +33,7 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
 
     default Optional<WithdrawalSnapshot> findSnapshotById(UUID id) {
         return findById(id).map(w -> new WithdrawalSnapshot(w.getId(), w.getOrganizerId(), w.getAmount(),
-                w.getBankName(), w.getBankAccount(), w.getAccountOwner(), w.getStatus()));
+                w.getBankName(), w.getBankAccount(), w.getAccountOwner(), w.getStatus(), w.getPayeeType()));
     }
 
     @Query(value = "SELECT EXISTS (SELECT 1 FROM withdrawal_proofs WHERE withdrawal_id = :id)", nativeQuery = true)
@@ -88,7 +88,7 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
     }
 
     default List<WithdrawalResponse> findByOrganizer(UUID organizerId) {
-        return findByOrganizerIdOrderByCreatedAtDesc(organizerId).stream().map(WithdrawalRepository::response).toList();
+        return findByOrganizerIdAndPayeeTypeOrderByCreatedAtDesc(organizerId, "ORGANIZER").stream().map(WithdrawalRepository::response).toList();
     }
 
     default List<WithdrawalResponse> findAllResponses() {
@@ -97,12 +97,24 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
 
     List<Withdrawal> findByOrganizerIdOrderByCreatedAtDesc(UUID organizerId);
     List<Withdrawal> findAllByOrderByCreatedAtDesc();
+    List<Withdrawal> findByOrganizerIdAndPayeeTypeOrderByCreatedAtDesc(UUID organizerId, String payeeType);
 
-    @Query("select count(w) from Withdrawal w where w.organizerId = :organizerId "
+    default List<WithdrawalResponse> findByVendor(UUID vendorId) {
+        return findByOrganizerIdAndPayeeTypeOrderByCreatedAtDesc(vendorId, "VENDOR").stream()
+                .map(WithdrawalRepository::response).toList();
+    }
+
+    @Query("select count(w) from Withdrawal w where w.organizerId=:vendorId and w.payeeType='VENDOR' and w.status not in ('COMPLETED','REJECTED')")
+    long countVendorOpenObligations(@Param("vendorId") UUID vendorId);
+
+    @Query("select coalesce(sum(w.amount),0) from Withdrawal w where w.organizerId=:vendorId and w.payeeType='VENDOR' and w.status in ('PENDING','PROCESSING')")
+    BigDecimal vendorPendingAmount(@Param("vendorId") UUID vendorId);
+
+    @Query("select count(w) from Withdrawal w where w.organizerId = :organizerId and w.payeeType = 'ORGANIZER' "
             + "and w.status not in ('COMPLETED','REJECTED')")
     long countOpenObligations(@Param("organizerId") UUID organizerId);
 
-    @Query("select coalesce(sum(w.amount), 0) from Withdrawal w where w.organizerId = :organizerId "
+    @Query("select coalesce(sum(w.amount), 0) from Withdrawal w where w.organizerId = :organizerId and w.payeeType = 'ORGANIZER' "
             + "and w.status in ('PENDING','PROCESSING')")
     BigDecimal pendingAmount(@Param("organizerId") UUID organizerId);
 
@@ -110,7 +122,7 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
     BigDecimal pendingAmount();
 
     private static WithdrawalResponse response(Withdrawal w) {
-        return WithdrawalResponse.builder().id(w.getId()).amount(w.getAmount()).bankName(w.getBankName())
+        return WithdrawalResponse.builder().id(w.getId()).payeeType(w.getPayeeType()).payeeId(w.getOrganizerId()).amount(w.getAmount()).bankName(w.getBankName())
                 .bankAccount(w.getBankAccount()).accountOwner(w.getAccountOwner()).status(w.getStatus())
                 .note(w.getNote()).transferReference(w.getTransferReference()).hasProof(w.isHasProof())
                 .requestedAt(w.getRequestedAt()).processingStartedAt(w.getProcessingStartedAt())
@@ -120,5 +132,10 @@ public interface WithdrawalRepository extends JpaRepository<Withdrawal, UUID> {
 
     record WithdrawalSnapshot(UUID id, UUID organizerId, BigDecimal amount,
                               String bankName, String bankAccount, String accountOwner,
-                              String status) {}
+                              String status, String payeeType) {
+        public WithdrawalSnapshot(UUID id, UUID organizerId, BigDecimal amount,
+                                  String bankName, String bankAccount, String accountOwner, String status) {
+            this(id, organizerId, amount, bankName, bankAccount, accountOwner, status, "ORGANIZER");
+        }
+    }
 }

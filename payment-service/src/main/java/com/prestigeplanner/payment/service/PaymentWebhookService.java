@@ -166,7 +166,7 @@ public class PaymentWebhookService {
             return;
         }
         authorizations.markStatus(registrationId, SUCCEEDED);
-        appendSucceeded(registrationId, providerName, providerEventId, orderCode, amount);
+        appendSucceeded(authorization, providerName, providerEventId, orderCode, amount);
         webhooks.recordOutcome(rowId, "ACCEPTED");
     }
 
@@ -195,14 +195,20 @@ public class PaymentWebhookService {
                     providerName, providerEventId, authorization.getRegistrationId());
             return;
         }
-        appendFailed(authorization.getRegistrationId(), providerName, providerEventId, orderCode, status);
+        appendFailed(authorization, providerName, providerEventId, orderCode, status);
         webhooks.recordOutcome(rowId, "FAILED");
         log.warn("{} payment {} failed for registration {}; authorization closed",
                 providerName, orderCode, authorization.getRegistrationId());
     }
 
-    private void appendFailed(UUID registrationId, String provider, String providerEventId, String orderCode,
+    private void appendFailed(PaymentAuthorization authorization, String provider, String providerEventId, String orderCode,
                               String status) {
+        UUID registrationId = authorization.getRegistrationId();
+        if ("SERVICE_BOOKING".equals(authorization.getPurpose())) {
+            appendBooking(authorization, "marketplace.payment.failed", new BookingPaymentFailed(registrationId,
+                    authorization.getBookingId(), authorization.getPaymentKind(), status, Instant.now().toString()));
+            return;
+        }
         UUID eventId = UUID.nameUUIDFromBytes(
                 ("payment-failed:" + provider + ":" + providerEventId).getBytes(StandardCharsets.UTF_8));
         String occurredAt = Instant.now().toString();
@@ -273,7 +279,7 @@ public class PaymentWebhookService {
             return Outcome.ALREADY_SETTLED;
         }
         authorizations.markStatus(registrationId, SUCCEEDED);
-        appendSucceeded(registrationId, providerName, providerEventId, orderCode, amount);
+        appendSucceeded(authorization, providerName, providerEventId, orderCode, amount);
         recordOutcome(rowId, firstReceipt, providerName, providerEventId, "ACCEPTED");
         return Outcome.ACCEPTED;
     }
@@ -327,8 +333,14 @@ public class PaymentWebhookService {
         outbox.append(eventId, "payment.refund-required", registrationId, toJson(envelope));
     }
 
-    private void appendSucceeded(UUID registrationId, String provider, String providerEventId, String orderCode,
+    private void appendSucceeded(PaymentAuthorization authorization, String provider, String providerEventId, String orderCode,
                                  BigDecimal amount) {
+        UUID registrationId = authorization.getRegistrationId();
+        if ("SERVICE_BOOKING".equals(authorization.getPurpose())) {
+            appendBooking(authorization, "marketplace.payment.succeeded", new BookingPaymentSucceeded(registrationId,
+                    authorization.getBookingId(), authorization.getPaymentKind(), amount, provider, Instant.now().toString()));
+            return;
+        }
         // Derived from the gateway's event id so that a re-delivery would append the same event rather than
         // a second one, even if it somehow got past the receipt row.
         UUID eventId = UUID.nameUUIDFromBytes(
@@ -345,6 +357,19 @@ public class PaymentWebhookService {
                 new PaymentSucceededEvent(registrationId, orderCode, amount, provider, occurredAt));
         outbox.append(eventId, "payment.succeeded", registrationId, toJson(envelope));
     }
+
+    private void appendBooking(PaymentAuthorization authorization, String type, Object payload) {
+        UUID paymentId = authorization.getRegistrationId();
+        UUID eventId = UUID.nameUUIDFromBytes((type + ":" + paymentId).getBytes(StandardCharsets.UTF_8));
+        var envelope = new KafkaEventEnvelope<>(eventId, type, "v1", Instant.now().toString(),
+                "payment-service", paymentId.toString(), paymentId, payload);
+        outbox.append(eventId, type, paymentId, toJson(envelope));
+    }
+
+    public record BookingPaymentSucceeded(UUID paymentId, String bookingId, String kind, BigDecimal amount,
+                                          String provider, String paidAt) { }
+    public record BookingPaymentFailed(UUID paymentId, String bookingId, String kind, String gatewayStatus,
+                                       String failedAt) { }
 
     private String toJson(Object value) {
         try {

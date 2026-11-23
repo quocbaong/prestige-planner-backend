@@ -1,6 +1,8 @@
 package com.prestigeplanner.marketplace.service.impl;
 
 import com.prestigeplanner.marketplace.client.NotificationClient;
+import com.prestigeplanner.marketplace.client.EventDirectoryClient;
+import com.prestigeplanner.marketplace.client.EventDirectoryClient.EventDetails;
 import com.prestigeplanner.marketplace.dto.request.*;
 import com.prestigeplanner.marketplace.dto.response.MarketplaceStatsResponse;
 import com.prestigeplanner.marketplace.entity.*;
@@ -10,6 +12,8 @@ import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +24,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
+import java.util.stream.Stream;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -34,6 +40,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     private final ServiceReviewRepository reviewRepository;
     private final ServiceRequestRepository requestRepository;
     private final ServiceProposalRepository proposalRepository;
+    private final EventDirectoryClient eventDirectoryClient;
 
     @Override
     @Transactional(readOnly = true)
@@ -321,6 +328,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     @Override
     @Transactional
     public ServiceBooking createBooking(CreateBookingRequest request, String organizerId, String organizerName, String organizerEmail, String organizerPhone) {
+        EventDetails event = requireOwnEvent(request.getEventId(), organizerId);
         long count = bookingRepository.count();
         String bookingId = String.format("BKG-2026-%03d", count + 1);
 
@@ -335,8 +343,8 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         String vendorPhone = service.getVendorPhone();
         String vendorEmail = service.getVendorEmail();
 
-        long price = request.getQuotedPrice() != null ? request.getQuotedPrice() : (service != null ? service.getPrice() : 0L);
-        long deposit = request.getDepositAmount() != null ? request.getDepositAmount() : (service != null ? Math.round(price * (service.getDepositRate() / 100.0)) : 0L);
+        long price = service.getPrice();
+        long deposit = Math.round(price * (service.getDepositRate() / 100.0));
 
         ServiceBooking booking = ServiceBooking.builder()
                 .id(bookingId)
@@ -350,10 +358,12 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .organizerName(organizerName)
                 .organizerPhone(request.getOrganizerPhone() != null ? request.getOrganizerPhone() : organizerPhone)
                 .organizerEmail(request.getOrganizerEmail() != null ? request.getOrganizerEmail() : organizerEmail)
-                .eventId(request.getEventId() != null ? request.getEventId() : "EVT-001")
-                .eventName(request.getEventName() != null ? request.getEventName() : "Sự kiện được chọn")
-                .eventDate(request.getEventDate() != null ? request.getEventDate() : "Theo thỏa thuận")
-                .eventLocation(request.getEventLocation() != null ? request.getEventLocation() : "Theo thỏa thuận")
+                .eventId(event.eventId())
+                .eventName(event.title())
+                .eventDate(event.startDate().toString())
+                .eventLocation(eventLocation(event))
+                .eventStartAt(event.startDate())
+                .eventEndAt(event.endDate())
                 .quotedPrice(price)
                 .depositAmount(deposit)
                 .status("REQUESTED")
@@ -609,6 +619,15 @@ public class MarketplaceServiceImpl implements MarketplaceService {
             throw new IllegalArgumentException("Chỉ người tạo bài đăng mới có quyền chấp nhận báo giá này");
         }
 
+        EventDetails event = requireOwnEvent(serviceRequest.getEventId(), organizerId);
+        Long deposit = proposal.getDepositAmount();
+        if (deposit == null) {
+            ServicePackage service = serviceRepository.findById(proposal.getServiceId() == null ? "" : proposal.getServiceId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Không tìm thấy gói dịch vụ để tính tiền cọc"));
+            deposit = Math.round(proposal.getProposedPrice() * (service.getDepositRate() / 100.0));
+        }
+
         // 1. Mark accepted proposal
         proposal.setStatus("ACCEPTED");
         ServiceProposal accepted = proposalRepository.save(proposal);
@@ -645,12 +664,14 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .organizerName(serviceRequest.getOrganizerName())
                 .organizerPhone(serviceRequest.getOrganizerPhone())
                 .organizerEmail(serviceRequest.getOrganizerEmail())
-                .eventId(serviceRequest.getEventId())
-                .eventName(serviceRequest.getEventName())
-                .eventDate(serviceRequest.getEventDate())
-                .eventLocation(serviceRequest.getEventLocation())
+                .eventId(event.eventId())
+                .eventName(event.title())
+                .eventDate(event.startDate().toString())
+                .eventLocation(eventLocation(event))
+                .eventStartAt(event.startDate())
+                .eventEndAt(event.endDate())
                 .quotedPrice(proposal.getProposedPrice())
-                .depositAmount(proposal.getDepositAmount())
+                .depositAmount(deposit)
                 .status("REQUESTED")
                 .notes("Đã chốt từ đề xuất đấu thầu #" + proposal.getId() + ": " + proposal.getScopeOfWork())
                 .createdAt(LocalDateTime.now())
@@ -660,6 +681,27 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         log.info("Accepted proposal {} and created booking {}", proposalId, bookingId);
 
         return accepted;
+    }
+
+    private EventDetails requireOwnEvent(String eventId, String organizerId) {
+        try {
+            if (eventId == null || !UUID.fromString(eventId).toString().equalsIgnoreCase(eventId)) {
+                throw new IllegalArgumentException();
+            }
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn sự kiện của bạn");
+        }
+        EventDetails event = eventDirectoryClient.getEvent(eventId);
+        if (!eventId.equalsIgnoreCase(event.eventId()) || !Objects.equals(organizerId, event.organizerId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn sự kiện của bạn");
+        }
+        return event;
+    }
+
+    private String eventLocation(EventDetails event) {
+        return Stream.of(event.venue(), event.address(), event.city())
+                .filter(value -> value != null && !value.isBlank())
+                .map(String::trim).collect(Collectors.joining(", "));
     }
 
     private String resolveCategoryName(String categoryId) {

@@ -64,9 +64,10 @@ class UserTokenTypeTest {
                 .andExpect(status().isOk());
         verify(service).findAll();
         mvc.perform(get("/internal/notification-recipients")).andExpect(status().isOk());
-        // No /users/me handler exists yet; the existing exception handler returns 500.
+        // No /users/me handler exists: an access token gets past security and the unknown path is a 404
+        // (it used to be swallowed into a 500 by the catch-all handler).
         mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token("access")))
-                .andExpect(status().isInternalServerError());
+                .andExpect(status().isNotFound());
         for (String type : new String[] {"service", "delegated_access", "missing"}) {
             mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token(type)))
                     .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"))

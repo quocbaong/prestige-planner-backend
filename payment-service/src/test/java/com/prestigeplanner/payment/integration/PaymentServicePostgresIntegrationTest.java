@@ -76,6 +76,9 @@ class PaymentServicePostgresIntegrationTest {
     @Autowired WithdrawalProofService proofs;
     @MockBean UserDirectoryClient users;
     @MockBean EventDirectoryClient events;
+    @MockBean com.prestigeplanner.payment.client.MarketplaceBookingClient marketplace;
+    @Autowired com.prestigeplanner.payment.service.BookingSettlementService bookingSettlements;
+    @Autowired com.prestigeplanner.payment.repository.PaymentSettingsRepository paymentSettings;
 
     /**
      * Processing a payout emails the organizer through user-service. The ledger is what this class tests,
@@ -92,10 +95,116 @@ class PaymentServicePostgresIntegrationTest {
                 end.minusSeconds(3600), end));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DEPOSIT", "SHORTFALL"})
+    void bookingAuthorizationPersistsItsPayeeAndReusesTheLink(String kind) {
+        UUID registration = UUID.randomUUID(), user = UUID.randomUUID(), event = UUID.randomUUID();
+        UUID organizer = UUID.randomUUID(), vendor = UUID.randomUUID();
+        var context = new com.prestigeplanner.payment.provider.PaymentContext(
+                "SERVICE_BOOKING", "VENDOR", vendor, "BKG-2026-001", kind);
+        var first = finance.authorize(registration, user, event, organizer, BigDecimal.TEN, "Booking", "TESTGW", context);
+        var retry = finance.authorize(registration, user, event, organizer, BigDecimal.TEN, "Booking", "TESTGW", context);
+        assertThat(retry.getPaymentId()).isEqualTo(first.getPaymentId());
+        assertThat(retry.getPaymentUrl()).isEqualTo(first.getPaymentUrl());
+        assertThat(jdbc.queryForMap("SELECT purpose,payee_type,vendor_id,booking_id,payment_kind FROM payment_authorizations WHERE registration_id=?", registration))
+                .containsEntry("purpose", "SERVICE_BOOKING").containsEntry("payee_type", "VENDOR")
+                .containsEntry("vendor_id", vendor).containsEntry("booking_id", "BKG-2026-001")
+                .containsEntry("payment_kind", kind);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM transactions WHERE registration_id=?", Integer.class, registration)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM organizer_finance_balances WHERE organizer_id=?", Integer.class, organizer)).isZero();
+    }
+
+    @Autowired com.prestigeplanner.payment.service.PaymentWebhookService bookingWebhooks;
+    @Autowired com.prestigeplanner.payment.repository.EscrowHoldRepository holdRepository;
+    @Autowired com.prestigeplanner.payment.repository.PaymentTransactionRepository transactionRepository;
+
+    @Test
+    void acceptedBookingAndLaterTicketReleasePostTheCompleteExampleOnce() {
+        UUID organizer = UUID.randomUUID(), vendor = UUID.randomUUID(), event = UUID.randomUUID();
+        UUID deposit = UUID.randomUUID(), ticket = UUID.randomUUID();
+        String booking = "SB-" + UUID.randomUUID();
+        String previousRate = paymentSettings.findPaymentOwned().get("finance.commissionRate");
+        try {
+            paymentSettings.saveSetting("finance.commissionRate", "10");
+            finance.authorize(ticket, UUID.randomUUID(), event, organizer, new BigDecimal("100"), "Ticket", "TESTGW");
+            finance.capture(ticket);
+            var context = new com.prestigeplanner.payment.provider.PaymentContext("SERVICE_BOOKING", "VENDOR", vendor, booking, "DEPOSIT");
+            finance.authorize(deposit, organizer, event, organizer, BigDecimal.TEN, "Booking", "TESTGW", context);
+            bookingWebhooks.settle("TESTGW", "deposit-" + deposit, "ORDER-" + deposit, BigDecimal.TEN, "PAID");
+            when(marketplace.eligibility(booking)).thenReturn(new com.prestigeplanner.payment.client.MarketplaceBookingClient.Eligibility(
+                    booking, "WORK_ACCEPTED", event, organizer, vendor, new BigDecimal("30"), BigDecimal.TEN, deposit, "SETTLE", null));
+            stubCompletedEvent(event, organizer);
+            bookingSettlements.settle(booking);
+            bookingSettlements.settle(booking);
+            assertThat(netCredit(vendor, "VENDOR_PAYABLE")).isEqualByComparingTo("27");
+            var release = escrow.releaseEvent(event, UUID.randomUUID(), "Ticket release").get(0);
+            assertThat(release.net()).isEqualByComparingTo("70");
+            assertThat(release.fee()).isEqualByComparingTo("10");
+            assertThat(jdbc.queryForObject("SELECT sum(l.credit) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE l.account_code='PLATFORM_FEE_REVENUE' AND (e.idempotency_key IN (?, ?) OR e.idempotency_key=?)", BigDecimal.class,
+                    "escrow-release:" + holdId(ticket), "escrow-release:" + holdId(deposit), "booking-remainder:" + booking)).isEqualByComparingTo("13");
+        } finally {
+            paymentSettings.saveSetting("finance.commissionRate", previousRate);
+        }
+    }
+
+    @Test
+    void bookingDepositAndShortfallCaptureAreIsolatedFromTicketMoney() {
+        UUID organizer = UUID.randomUUID(), vendor = UUID.randomUUID(), event = UUID.randomUUID();
+        UUID deposit = UUID.randomUUID(), shortfall = UUID.randomUUID(), ticket = UUID.randomUUID();
+        String booking = "SB-" + UUID.randomUUID();
+        finance.authorize(ticket, UUID.randomUUID(), event, organizer, new BigDecimal("200"), "Ticket", "TESTGW");
+        finance.capture(ticket);
+        var depositContext = new com.prestigeplanner.payment.provider.PaymentContext("SERVICE_BOOKING", "VENDOR", vendor, booking, "DEPOSIT");
+        finance.authorize(deposit, organizer, event, organizer, new BigDecimal("100"), "Booking", "TESTGW", depositContext);
+        bookingWebhooks.settle("TESTGW", "deposit-" + deposit, "ORDER-" + deposit, new BigDecimal("100"), "PAID");
+        bookingWebhooks.settle("TESTGW", "deposit-replay-" + deposit, "ORDER-" + deposit, new BigDecimal("100"), "PAID");
+        assertThat(jdbc.queryForMap("SELECT purpose,payee_type,vendor_id,booking_id,organizer_id FROM escrow_holds WHERE registration_id=?", deposit))
+                .containsEntry("purpose", "SERVICE_BOOKING").containsEntry("payee_type", "VENDOR")
+                .containsEntry("vendor_id", vendor).containsEntry("booking_id", booking).containsEntry("organizer_id", organizer);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_outbox WHERE aggregate_id=? AND event_type='marketplace.payment.succeeded' AND payload->'payload'->>'kind'='DEPOSIT'", Integer.class, deposit)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_outbox WHERE aggregate_id=? AND event_type='payment.succeeded'", Integer.class, deposit)).isZero();
+        assertThat(holdRepository.findHeldIdsByEventId(event)).containsExactly(holdId(ticket));
+        assertThat(holdRepository.findEventHolds("HELD", event, org.springframework.data.domain.PageRequest.of(0, 20)).getContent())
+                .extracting(com.prestigeplanner.payment.entity.EscrowHold::getRegistrationId).containsExactly(ticket);
+        assertThat(holdRepository.summarizeByEvent("HELD", BigDecimal.TEN, org.springframework.data.domain.PageRequest.of(0, 50)).getContent())
+                .filteredOn(summary -> event.equals(summary.getEventId())).singleElement().satisfies(summary -> {
+                    assertThat(summary.getHoldCount()).isEqualTo(1);
+                    assertThat(summary.getAmount()).isEqualByComparingTo("200");
+                });
+        assertThatThrownBy(() -> escrow.release(holdId(deposit), UUID.randomUUID(), "Release"))
+                .isInstanceOf(ResponseStatusException.class);
+        jdbc.update("INSERT INTO booking_settlements(booking_id,event_id,organizer_id,vendor_id,shortfall_amount,settled_at) VALUES (?,?,?,?,50,now())", booking, event, organizer, vendor);
+        var shortfallContext = new com.prestigeplanner.payment.provider.PaymentContext("SERVICE_BOOKING", "VENDOR", vendor, booking, "SHORTFALL");
+        finance.authorize(shortfall, organizer, event, organizer, new BigDecimal("50"), "Shortfall", "TESTGW", shortfallContext);
+        bookingWebhooks.settleFromGateway("TESTGW", "shortfall-" + shortfall, "ORDER-" + shortfall, new BigDecimal("50"));
+        bookingWebhooks.settleFromGateway("TESTGW", "shortfall-replay-" + shortfall, "ORDER-" + shortfall, new BigDecimal("50"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM journal_entries WHERE idempotency_key=?", Integer.class, "booking-shortfall:" + booking)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT shortfall_paid_at IS NOT NULL FROM booking_settlements WHERE booking_id=?", Boolean.class, booking)).isTrue();
+        assertThat(netCredit(vendor, "VENDOR_PAYABLE")).isEqualByComparingTo("42.50");
+        assertThat(jdbc.queryForObject("SELECT sum(l.credit) FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE e.idempotency_key=? AND l.account_code='PLATFORM_FEE_REVENUE'", BigDecimal.class, "booking-shortfall:" + booking)).isEqualByComparingTo("7.50");
+        assertThat(jdbc.queryForObject("SELECT available_balance FROM vendor_finance_balances WHERE vendor_id=?", BigDecimal.class, vendor)).isEqualByComparingTo("42.50");
+        assertThat(finance.overview(organizer).getTotalRevenue()).isEqualByComparingTo("200");
+        assertThat(finance.overview(organizer).getPlatformFee()).isEqualByComparingTo("0");
+        assertThat(transactionRepository.successfulAmount(organizer, "TICKET_SALE")).isEqualByComparingTo("200");
+        assertThat(finance.transactions(organizer)).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM escrow_holds WHERE registration_id=?", Integer.class, shortfall)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_outbox WHERE aggregate_id=? AND event_type='marketplace.payment.succeeded'", Integer.class, shortfall)).isEqualTo(1);
+        stubCompletedEvent(event, organizer);
+        assertThatThrownBy(() -> escrow.releaseEvent(event, UUID.randomUUID(), "Ticket release"))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex ->
+                        assertThat(ex.getReason()).isEqualTo("C\u00f2n \u0111\u01a1n d\u1ecbch v\u1ee5 c\u1ee7a s\u1ef1 ki\u1ec7n ch\u01b0a nghi\u1ec7m thu"));
+        for (String status : java.util.List.of("REFUND_PENDING", "REFUNDED", "RELEASED")) {
+            jdbc.update("UPDATE escrow_holds SET status=? WHERE registration_id=?", status, deposit);
+            assertThat(holdRepository.hasHeldBookingDeposit(event)).isFalse();
+        }
+        jdbc.update("UPDATE escrow_holds SET status='REFUND_PENDING' WHERE registration_id=?", deposit);
+        assertThat(escrow.releaseEvent(event, UUID.randomUUID(), "Ticket release")).hasSize(1);
+    }
+
     @Test
     void flywayCreatesOnlyPaymentOwnedSchemaWithProofForeignKeys() {
         assertThat(jdbc.queryForObject("select count(*) from payment_flyway_schema_history where success=true", Integer.class))
-                .isEqualTo(15);
+                .isEqualTo(16);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.table_constraints where table_schema='public' and constraint_type='FOREIGN KEY'", Integer.class))
                 .isEqualTo(2);
         assertThat(jdbc.queryForObject("select count(*) from information_schema.referential_constraints r "
@@ -113,7 +222,7 @@ class PaymentServicePostgresIntegrationTest {
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name in ('ledger_accounts','journal_entries','journal_lines')", Integer.class))
                 .isEqualTo(3);
         assertThat(jdbc.queryForObject("select count(*) from ledger_accounts", Integer.class))
-                .isEqualTo(5);
+                .isEqualTo(6);
         // V6: the receipt log and the one column that makes a webhook mappable.
         assertThat(jdbc.queryForObject("select count(*) from information_schema.tables where table_schema='public' and table_name='webhook_events'", Integer.class))
                 .isEqualTo(1);

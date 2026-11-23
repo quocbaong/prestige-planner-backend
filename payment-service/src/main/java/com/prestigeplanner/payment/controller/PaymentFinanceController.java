@@ -1,6 +1,7 @@
 package com.prestigeplanner.payment.controller;
 
 import com.prestigeplanner.payment.config.PaymentIdentity;
+import com.prestigeplanner.payment.provider.PaymentContext;
 import com.prestigeplanner.payment.dto.request.CreateWithdrawalRequest;
 import com.prestigeplanner.payment.dto.request.PaymentAuthorizationRequest;
 import com.prestigeplanner.payment.dto.request.ProcessWithdrawalRequest;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import com.prestigeplanner.payment.service.EscrowService;
+import com.prestigeplanner.payment.service.BookingSettlementService;
 import com.prestigeplanner.payment.service.PaymentReportService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -47,15 +49,23 @@ public class PaymentFinanceController {
     private final PaymentReportService reports;
     private final EscrowService escrow;
     private final WithdrawalProofService proofs;
-    public PaymentFinanceController(PaymentFinanceService service, PaymentReportService reports, EscrowService escrow, WithdrawalProofService proofs) {
+    private final BookingSettlementService bookingSettlement;
+    public PaymentFinanceController(PaymentFinanceService service, PaymentReportService reports, EscrowService escrow, WithdrawalProofService proofs, BookingSettlementService bookingSettlement) {
         this.service = service;
         this.reports = reports;
         this.escrow = escrow;
         this.proofs = proofs;
+        this.bookingSettlement = bookingSettlement;
     }
 
     @PostMapping("/internal/payments/authorize")
     public PaymentAuthorizationResponse authorize(@Valid @RequestBody PaymentAuthorizationRequest request) {
+        if ("SERVICE_BOOKING".equals(request.getPurpose())) {
+            return service.authorize(request.getRegistrationId(), request.getUserId(), request.getEventId(),
+                    request.getOrganizerId(), request.getAmount(), request.getDescription(), request.getProvider(),
+                    new PaymentContext(request.getPurpose(), request.getPayeeType(),
+                            request.getVendorId(), request.getBookingId(), request.getPaymentKind()));
+        }
         return service.authorize(request.getRegistrationId(), request.getUserId(), request.getEventId(), request.getOrganizerId(), request.getAmount(), request.getDescription(), request.getProvider());
     }
 
@@ -180,6 +190,15 @@ public class PaymentFinanceController {
      * The one action that turns escrowed money into a withdrawable balance. The reason is part of the
      * request because the transition is only explainable later if it was recorded now.
      */
+    @PostMapping("/admin/finance/bookings/{bookingId}/settle")
+    public BookingSettlementService.Result settleBooking(@PathVariable String bookingId) {
+        BookingSettlementService.Result result = bookingSettlement.settle(bookingId);
+        if (!"SETTLED".equals(result.outcome()) && !"FORFEITED".equals(result.outcome()))
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT,
+                    result.reason() == null || result.reason().isBlank() ? "Đơn dịch vụ chưa thể quyết toán" : result.reason());
+        return result;
+    }
+
     @PostMapping("/admin/finance/escrow/{holdId}/release")
     public EscrowService.EscrowRelease releaseEscrow(@PathVariable UUID holdId, Authentication auth,
                                                      HttpServletRequest request,

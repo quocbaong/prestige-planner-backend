@@ -67,6 +67,7 @@ class TicketIntegrityIntegrationTest {
 
     @Autowired TicketApplicationService service;
     @Autowired TicketRepository store;
+    @Autowired TicketConfirmationService confirmation;
     @Autowired JdbcTemplate jdbc;
     @MockBean StaticQrImageProvider qrImages;
 
@@ -135,6 +136,36 @@ class TicketIntegrityIntegrationTest {
                         x ->
                                 assertThat(((ResponseStatusException) x).getStatusCode().value())
                                         .isEqualTo(409));
+    }
+
+    /**
+     * Bug 12: a booking failed and gave its seat back, then the payment link it left behind was paid.
+     * Every redelivery of that payment prepared the CANCELLED ticket again, taking a seat (sold_quantity
+     * +1, a fresh QR) that no ticket owned and nothing would ever release.
+     */
+    @Test
+    void aReleasedTicketIsNeverPreparedAgain() {
+        UUID event = UUID.randomUUID(), registration = UUID.randomUUID();
+        TicketTypeResponse type = service.create(event,
+                new CreateTicketTypeRequest("Standard", null, new BigDecimal("5.00"), 5, 5, null, null));
+        service.issue(new IssueTicketRequest(registration, event, UUID.randomUUID(), "Holder",
+                "holder@example.test", null, List.of(new TicketLineRequest(type.getId(), 1)), false));
+        confirmation.prepare(registration, 10);
+        assertThat(sold(type.getId())).isEqualTo(1);
+
+        store.release(registration);
+        assertThat(sold(type.getId())).isZero();
+
+        List<TicketItemResponse> again = confirmation.prepare(registration, 10);
+
+        assertThat(sold(type.getId())).isZero();
+        assertThat(again).extracting(TicketItemResponse::getStatus).containsOnly("CANCELLED");
+        assertThat(jdbc.queryForObject("select count(*) from qr_codes q join tickets t on t.id = q.ticket_id "
+                + "where t.registration_id = ?", Integer.class, registration)).isZero();
+    }
+
+    private int sold(UUID type) {
+        return jdbc.queryForObject("select sold_quantity from ticket_types where id = ?", Integer.class, type);
     }
 
     @Test

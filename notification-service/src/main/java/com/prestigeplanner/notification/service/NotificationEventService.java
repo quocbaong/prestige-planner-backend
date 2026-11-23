@@ -72,8 +72,117 @@ public class NotificationEventService {
         else if (Set.of("upgrade.submitted", "upgrade.updated", "upgrade.withdrawn", "upgrade.approved", "upgrade.rejected",
                 "role-revocation.submitted", "role-revocation.withdrawn", "role-revocation.approved", "role-revocation.rejected").contains(type))
             kycNotification(request.getEventId(), type, payload);
+        else if (Set.of("booking.shortfall-requested", "booking.shortfall-reminder", "booking.shortfall-reminder.admin",
+                "booking.completed", "booking.auto-accepted", "booking.work-accepted", "booking.disputed",
+                "booking.expired", "booking.dispute-resolved", "booking.settled", "booking.deposit-forfeited",
+                "booking.deposit-refund-pending", "booking.deposit-refunded").contains(type))
+            bookingNotification(request.getEventId(), type, payload);
         else if (type.equals("direct.notification") || type.equals("notification.direct")) directNotification(request.getEventId(), payload);
         else log.info("notification event accepted without side effect eventType={}", request.getEventType());
+    }
+
+    private void bookingNotification(UUID eventId, String type, Map<String, Object> p) {
+        String bookingId = requiredBookingText(p, "bookingId");
+        Map<String, Object> data = new LinkedHashMap<>(p);
+        String context = " Đơn dịch vụ: " + bookingId + ".";
+        Map<UUID, String> recipients = new LinkedHashMap<>();
+        String title;
+        switch (type) {
+            case "booking.shortfall-requested", "booking.shortfall-reminder", "booking.shortfall-reminder.admin" -> {
+                String amount = requiredBookingText(p, "shortfallAmount");
+                title = type.equals("booking.shortfall-requested") ? "Cần thanh toán phần còn thiếu cho đơn dịch vụ"
+                        : "Nhắc thanh toán phần còn thiếu cho đơn dịch vụ";
+                String body = "Số tiền còn thiếu: " + amount + " VND." + context;
+                if (type.endsWith(".admin")) addBookingAdmins(recipients, body);
+                else addBookingRecipient(recipients, p, "organizerId", body + " Vui lòng thanh toán 'Phần còn thiếu' trong 'Đơn thuê của tôi'.");
+            }
+            case "booking.completed" -> {
+                title = "Dịch vụ đã hoàn tất";
+                String deadline = text(p, "acceptanceDeadline", "");
+                addBookingRecipient(recipients, p, "organizerId", "Dịch vụ đã hoàn tất — vui lòng nghiệm thu hoặc khiếu nại" + (deadline.isBlank() ? "" : " trước " + deadline) + "." + context);
+                addBookingRecipient(recipients, p, "vendorId", "Đơn dịch vụ đã hoàn tất, đang chờ nhà tổ chức nghiệm thu." + context);
+            }
+            case "booking.auto-accepted" -> {
+                title = "Đơn dịch vụ đã được tự động nghiệm thu";
+                String body = "Đơn dịch vụ đã được tự động nghiệm thu do quá hạn." + context;
+                addBookingRecipient(recipients, p, "organizerId", body);
+                addBookingRecipient(recipients, p, "vendorId", body);
+            }
+            case "booking.work-accepted" -> {
+                title = "Đơn dịch vụ đã được nghiệm thu";
+                addBookingRecipient(recipients, p, "vendorId", "Nhà tổ chức đã xác nhận nghiệm thu." + context);
+            }
+            case "booking.disputed" -> {
+                title = "Đơn dịch vụ có khiếu nại";
+                String body = "Nhà tổ chức đã khiếu nại đơn dịch vụ." + bookingDetail(p, "reason", " Lý do: ") + context;
+                addBookingRecipient(recipients, p, "vendorId", body);
+                addBookingAdmins(recipients, body);
+            }
+            case "booking.expired" -> {
+                title = "Đơn dịch vụ đã hết hạn";
+                String body = "Đơn dịch vụ đã hết hạn do chưa đặt cọc trước khi sự kiện bắt đầu." + context;
+                addBookingRecipient(recipients, p, "organizerId", body);
+                addBookingRecipient(recipients, p, "vendorId", body);
+            }
+            case "booking.dispute-resolved" -> {
+                title = "Khiếu nại đã được xử lý";
+                String resolution = switch (requiredBookingText(p, "outcome")) {
+                    case "PAY_VENDOR" -> "Khiếu nại đã xử lý: thanh toán cho nhà cung cấp";
+                    case "REFUND_ORGANIZER" -> "Khiếu nại đã xử lý: hoàn cọc cho nhà tổ chức";
+                    default -> throw new IllegalArgumentException("Unknown booking dispute outcome");
+                };
+                String body = resolution + "." + bookingDetail(p, "note", " Ghi chú của quản trị viên: ") + context;
+                addBookingRecipient(recipients, p, "organizerId", body);
+                addBookingRecipient(recipients, p, "vendorId", body);
+            }
+            case "booking.settled" -> {
+                title = "Đơn dịch vụ đã được quyết toán";
+                String vendorAmount = text(p, "vendorAmount", text(p, "amount", ""));
+                String organizerAmount = text(p, "organizerAmount", text(p, "amount", ""));
+                String shortfall = decimal(p, "shortfallAmount", BigDecimal.ZERO).signum() > 0
+                        ? " Phần còn thiếu: " + text(p, "shortfallAmount", "") + " VND." : "";
+                addBookingRecipient(recipients, p, "vendorId", "Tiền đã được ghi có cho bạn" + (vendorAmount.isBlank() ? "" : ": " + vendorAmount + " VND") + "." + context);
+                addBookingRecipient(recipients, p, "organizerId", "Tiền đã được lấy từ tiền vé" + (organizerAmount.isBlank() ? "" : ": " + organizerAmount + " VND") + "." + shortfall + context);
+            }
+            case "booking.deposit-forfeited" -> {
+                title = "Tiền cọc đơn dịch vụ đã được xử lý";
+                addBookingRecipient(recipients, p, "vendorId", "Tiền cọc đã được chuyển cho bạn do đơn bị huỷ." + context);
+                addBookingRecipient(recipients, p, "organizerId", "Tiền cọc không được hoàn do đơn bị huỷ sau khi đặt cọc." + context);
+            }
+            case "booking.deposit-refund-pending" -> {
+                title = "Tiền cọc đang chờ hoàn";
+                addBookingRecipient(recipients, p, "organizerId", title + "." + context);
+            }
+            case "booking.deposit-refunded" -> {
+                title = "Tiền cọc đã được hoàn";
+                String amount = text(p, "amount", "");
+                addBookingRecipient(recipients, p, "organizerId", title + (amount.isBlank() ? "" : ": " + amount + " VND")
+                        + "." + bookingDetail(p, "note", " Ghi chú của quản trị viên: ") + context);
+            }
+            default -> throw new IllegalArgumentException("Unknown booking notification type");
+        }
+        String notificationType = type.toUpperCase(Locale.ROOT).replace('.', '_').replace('-', '_');
+        recipients.forEach((userId, body) -> saveKycNotification(eventId, userId, notificationType, title, body, data));
+    }
+
+    private static String requiredBookingText(Map<String, Object> p, String key) {
+        String value = text(p, key, null);
+        if (value == null || value.isBlank()) throw new IllegalArgumentException("Booking notification requires " + key);
+        return value;
+    }
+
+    private static String bookingDetail(Map<String, Object> p, String key, String label) {
+        String value = text(p, key, "");
+        return value.isBlank() ? "" : label + value + ".";
+    }
+
+    private static void addBookingRecipient(Map<UUID, String> recipients, Map<String, Object> p, String key, String body) {
+        UUID id = UUID.fromString(requiredBookingText(p, key));
+        recipients.putIfAbsent(id, body);
+    }
+
+    private void addBookingAdmins(Map<UUID, String> recipients, String body) {
+        for (var admin : users.recipients("ADMIN")) recipients.putIfAbsent(admin.id(), body);
     }
 
     private void kycNotification(UUID eventId, String eventType, Map<String, Object> p) {

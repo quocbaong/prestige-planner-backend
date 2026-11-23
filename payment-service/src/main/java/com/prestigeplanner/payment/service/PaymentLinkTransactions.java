@@ -1,6 +1,7 @@
 package com.prestigeplanner.payment.service;
 
 import com.prestigeplanner.payment.entity.PaymentAuthorization;
+import com.prestigeplanner.payment.provider.PaymentContext;
 import com.prestigeplanner.payment.repository.OrganizerFinanceBalanceRepository;
 import com.prestigeplanner.payment.repository.PaymentAuthorizationRepository;
 import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
@@ -55,11 +56,18 @@ public class PaymentLinkTransactions {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ReserveResult createIntent(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                       BigDecimal amount, String description, String provider, String orderCode) {
+        return createIntent(registrationId, userId, eventId, organizerId, amount, description, provider, orderCode,
+                PaymentContext.TICKET);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ReserveResult createIntent(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                      BigDecimal amount, String description, String provider, String orderCode, PaymentContext context) {
         authorizations.lockOrderCode("registration:" + registrationId);
         if (authorizations.findByRegistrationId(registrationId).isPresent()) return ReserveResult.EXISTS;
         if (!orderCodeIsFree(provider, orderCode, registrationId)) return ReserveResult.CODE_TAKEN;
         return writeIntent(registrationId, userId, eventId, organizerId, amount, description, provider,
-                orderCode) == 0 ? ReserveResult.EXISTS : ReserveResult.RESERVED;
+                orderCode, context) == 0 ? ReserveResult.EXISTS : ReserveResult.RESERVED;
     }
 
     /**
@@ -69,6 +77,13 @@ public class PaymentLinkTransactions {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ReserveResult replaceIntent(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                        BigDecimal amount, String description, String provider, String orderCode) {
+        return replaceIntent(registrationId, userId, eventId, organizerId, amount, description, provider, orderCode,
+                PaymentContext.TICKET);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ReserveResult replaceIntent(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                       BigDecimal amount, String description, String provider, String orderCode, PaymentContext context) {
         authorizations.lockOrderCode("registration:" + registrationId);
         Optional<PaymentAuthorization> current = authorizations.findByRegistrationId(registrationId);
         if (current.isPresent()) {
@@ -81,7 +96,7 @@ public class PaymentLinkTransactions {
         }
         if (!orderCodeIsFree(provider, orderCode, registrationId)) return ReserveResult.CODE_TAKEN;
         return writeIntent(registrationId, userId, eventId, organizerId, amount, description, provider,
-                orderCode) == 0 ? ReserveResult.EXISTS : ReserveResult.RESERVED;
+                orderCode, context) == 0 ? ReserveResult.EXISTS : ReserveResult.RESERVED;
     }
 
     /**
@@ -108,11 +123,15 @@ public class PaymentLinkTransactions {
     }
 
     private int writeIntent(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
-                            BigDecimal amount, String description, String provider, String orderCode) {
+                            BigDecimal amount, String description, String provider, String orderCode, PaymentContext context) {
         int written = authorizations.upsert(UUID.randomUUID(), registrationId, userId, eventId, amount,
                 provider, "PENDING", null, CREATING_MESSAGE, orderCode);
         if (written == 0) return 0;
-        if (organizerId != null) {
+        if (context.isBooking()) {
+            authorizations.updatePaymentContext(registrationId, context.purpose(), context.payeeType(),
+                    context.vendorId(), context.bookingId(), context.paymentKind());
+        }
+        if (!context.isBooking() && organizerId != null) {
             balances.initializeForFirstSale(organizerId);
             if (!balances.existsById(organizerId))
                 throw new org.springframework.web.server.ResponseStatusException(

@@ -73,6 +73,15 @@ public interface PaymentAuthorizationRepository extends JpaRepository<PaymentAut
     Optional<PaymentAuthorization> findByProviderOrderCode(@Param("provider") String provider,
                                                            @Param("providerOrderCode") String providerOrderCode);
 
+    @Modifying
+    @Transactional
+    @Query(value = "UPDATE payment_authorizations SET purpose=:purpose,payee_type=:payeeType,"
+            + "vendor_id=:vendorId,booking_id=:bookingId,payment_kind=:paymentKind WHERE registration_id=:registrationId",
+            nativeQuery = true)
+    int updatePaymentContext(@Param("registrationId") UUID registrationId, @Param("purpose") String purpose,
+                             @Param("payeeType") String payeeType, @Param("vendorId") UUID vendorId,
+                             @Param("bookingId") String bookingId, @Param("paymentKind") String paymentKind);
+
     boolean existsByProviderAndProviderOrderCodeAndRegistrationIdNot(String provider, String providerOrderCode,
                                                                      UUID registrationId);
 

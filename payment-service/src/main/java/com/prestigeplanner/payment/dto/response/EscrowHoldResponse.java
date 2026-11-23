@@ -17,6 +17,10 @@ public class EscrowHoldResponse {
     private UUID id;
     private UUID registrationId;
     private UUID organizerId;
+    private String purpose;
+    private String payeeType;
+    private UUID vendorId;
+    private String bookingId;
     private UUID eventId;
     private String eventTitle;
     private String eventStatus;

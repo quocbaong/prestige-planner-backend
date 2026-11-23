@@ -53,4 +53,9 @@ public interface OrderIdempotencyRepository
             @Param("attendeeId") UUID attendeeId,
             @Param("idempotencyKey") String idempotencyKey,
             @Param("status") String status);
+
+    @Modifying
+    @Transactional
+    @Query(value = "delete from order_idempotency where registration_id = :registrationId", nativeQuery = true)
+    int releaseClaim(@Param("registrationId") UUID registrationId);
 }

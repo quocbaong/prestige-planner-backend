@@ -19,10 +19,13 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
 
     long countByTicketTypeId(UUID ticketTypeId);
 
+    // Only a PENDING ticket can be prepared. A released (CANCELLED) ticket has lost its QR on purpose;
+    // preparing it again would take a seat that no live ticket owns and nothing would ever give back.
     @Query(value = """
             select t.id as "ticketId", t.event_id as "eventId", t.ticket_code as "ticketCode"
               from tickets t
              where t.registration_id = :registrationId
+               and t.status = 'PENDING'
                and not exists (select 1 from qr_codes q where q.ticket_id = t.id)
              order by t.ticket_type_id, t.created_at
             """, nativeQuery = true)
@@ -32,6 +35,7 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
             select t.*
               from tickets t
              where t.registration_id = :registrationId
+               and t.status = 'PENDING'
                and not exists (select 1 from qr_codes q where q.ticket_id = t.id)
              order by t.ticket_type_id, t.created_at
              for update

@@ -77,6 +77,100 @@ class PaymentLinkReuseTest {
                 .thenReturn(1);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"FAILED", "CANCELLED"})
+    void bookingRetryReplacesDeadLinkAndPreservesMetadata(String status) {
+        UUID registration = UUID.randomUUID(), organizer = UUID.randomUUID(), event = UUID.randomUUID();
+        var context = new com.prestigeplanner.payment.provider.PaymentContext(
+                "SERVICE_BOOKING", "VENDOR", UUID.randomUUID(), "BKG-2026-001", "SHORTFALL");
+        PaymentAuthorization existing = row(registration, status);
+        existing.setPurpose(context.purpose());
+        existing.setPayeeType(context.payeeType());
+        existing.setVendorId(context.vendorId());
+        existing.setBookingId(context.bookingId());
+        existing.setPaymentKind(context.paymentKind());
+        when(authorizations.findByRegistrationIdForUpdate(registration)).thenReturn(Optional.of(existing));
+        when(authorizations.findByRegistrationId(registration)).thenReturn(Optional.of(existing));
+        PaymentProvider gateway = mock(PaymentProvider.class);
+        when(providers.require("PAYOS")).thenReturn(gateway);
+        when(gateway.inspect("123456")).thenReturn(Optional.of(new Snapshot(status, null, null)));
+        when(gateway.prepareOrderCode(registration, "123456", 0)).thenReturn("999999");
+        when(gateway.replace(registration, USER, event, organizer, BigDecimal.TEN, "Booking", "123456", "999999", context))
+                .thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
+                        "999999", "PENDING", "https://pay.payos.vn/booking-new", "Checkout"));
+
+        var response = service.authorize(registration, USER, event, organizer, BigDecimal.TEN, "Booking", "PAYOS", context);
+
+        assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/booking-new");
+        verify(authorizations).updatePaymentContext(registration, context.purpose(), context.payeeType(),
+                context.vendorId(), context.bookingId(), context.paymentKind());
+        verify(gateway).replace(registration, USER, event, organizer, BigDecimal.TEN, "Booking", "123456", "999999", context);
+        verifyNoInteractions(balances);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DEPOSIT", "SHORTFALL"})
+    void bookingRetryReturnsStoredLiveLinkAndInstructionsWithoutCreatingAnother(String kind) {
+        UUID registration = UUID.randomUUID(), organizer = UUID.randomUUID(), event = UUID.randomUUID();
+        var context = new com.prestigeplanner.payment.provider.PaymentContext(
+                "SERVICE_BOOKING", "VENDOR", UUID.randomUUID(), "BKG-2026-001", kind);
+        PaymentAuthorization existing = row(registration, "PENDING");
+        existing.setPurpose(context.purpose());
+        existing.setPayeeType(context.payeeType());
+        existing.setVendorId(context.vendorId());
+        existing.setBookingId(context.bookingId());
+        existing.setPaymentKind(kind);
+        existing.setQrCode("stored-qr");
+        existing.setAccountNumber("123456");
+        existing.setAccountName("ACCOUNT NAME");
+        existing.setBankBin("970422");
+        existing.setPaymentDescription("Deposit");
+        existing.setPaymentExpiresAt(Instant.ofEpochSecond(1800000000L));
+        when(authorizations.findByRegistrationIdForUpdate(registration)).thenReturn(Optional.of(existing));
+        PaymentProvider gateway = mock(PaymentProvider.class);
+        when(providers.require("PAYOS")).thenReturn(gateway);
+        when(gateway.inspect("123456")).thenReturn(Optional.of(new Snapshot(Snapshot.PENDING, null, null)));
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var response = service.authorize(registration, USER, event, organizer, new BigDecimal("5000"),
+                    "Booking", "PAYOS", context);
+            assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-1");
+            assertThat(response.getQrCode()).isEqualTo("stored-qr");
+            assertThat(response.getAccountNumber()).isEqualTo("123456");
+            assertThat(response.getAccountName()).isEqualTo("ACCOUNT NAME");
+            assertThat(response.getBin()).isEqualTo("970422");
+            assertThat(response.getDescription()).isEqualTo("Deposit");
+            assertThat(response.getOrderCode()).isEqualTo(123456L);
+            assertThat(response.getExpiredAt()).isEqualTo(1800000000L);
+        }
+        verify(gateway, times(2)).inspect("123456");
+        verify(gateway, never()).authorize(any(), any(), any(), any(), any(), any(), any(), any());
+        verify(gateway, never()).replace(any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(authorizations, never()).upsert(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void firstBookingIntentStoresMetadataBeforeProviderCall() {
+        UUID registration = UUID.randomUUID(), organizer = UUID.randomUUID(), event = UUID.randomUUID();
+        var context = new com.prestigeplanner.payment.provider.PaymentContext(
+                "SERVICE_BOOKING", "VENDOR", UUID.randomUUID(), "BKG-2026-001", "DEPOSIT");
+        PaymentProvider gateway = mock(PaymentProvider.class);
+        when(providers.require("PAYOS")).thenReturn(gateway);
+        when(gateway.prepareOrderCode(registration, null, 0)).thenReturn("123456");
+        when(gateway.authorize(registration, USER, event, organizer, BigDecimal.TEN, "Booking", "123456", context))
+                .thenReturn(new com.prestigeplanner.payment.provider.PaymentAuthorization(
+                        "123456", "PENDING", "https://pay.payos.vn/booking", "Checkout"));
+
+        var response = service.authorize(registration, USER, event, organizer, BigDecimal.TEN, "Booking", "PAYOS", context);
+
+        assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/booking");
+        var order = inOrder(authorizations, gateway);
+        order.verify(authorizations).updatePaymentContext(registration, context.purpose(), context.payeeType(),
+                context.vendorId(), context.bookingId(), context.paymentKind());
+        order.verify(gateway).authorize(registration, USER, event, organizer, BigDecimal.TEN, "Booking", "123456", context);
+        verifyNoInteractions(balances);
+    }
+
     /**
      * The local identity must exist before the gateway is called. If the URL update fails later, the
      * webhook still has an order code to map back to instead of meeting an empty table.

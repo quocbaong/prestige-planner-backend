@@ -1,64 +1,78 @@
 package com.prestigeplanner.marketplace.service;
 
 import com.prestigeplanner.marketplace.entity.ServiceBooking;
+import com.prestigeplanner.marketplace.client.EventDirectoryClient;
 import com.prestigeplanner.marketplace.repository.ServiceBookingRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.time.Instant;
 
 @Service
 public class BookingCommandService {
     private final ServiceBookingRepository bookings;
-    public BookingCommandService(ServiceBookingRepository bookings) { this.bookings = bookings; }
+    private final EventDirectoryClient events;
+    private final BookingLinkCancellationService linkCancellations;
+    public BookingCommandService(ServiceBookingRepository bookings, EventDirectoryClient events, BookingLinkCancellationService linkCancellations) {
+        this.bookings = bookings;
+        this.events = events;
+        this.linkCancellations = linkCancellations;
+    }
 
     @Transactional
     public ServiceBooking updateStatus(String id, String next, Jwt jwt) {
         ServiceBooking booking = bookings.findForUpdate(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         String userId = jwt.getClaimAsString("userId");
         String role = jwt.getClaimAsString("role");
-        boolean vendor = "VENDOR".equals(role) && userId.equals(booking.getVendorId());
-        boolean organizer = "ORGANIZER".equals(role) && userId.equals(booking.getOrganizerId());
+        boolean vendor = "VENDOR".equals(role) && userId != null && userId.equals(booking.getVendorId());
+        boolean organizer = "ORGANIZER".equals(role) && userId != null && userId.equals(booking.getOrganizerId());
         if ("ACCEPTED".equals(next) || "CONFIRMED".equals(next)) {
             if (!vendor) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-            if (!"REQUESTED".equals(booking.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid booking transition");
+            if (!"REQUESTED".equals(booking.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Trạng thái đơn dịch vụ không hợp lệ");
             next = "ACCEPTED";
         } else if ("IN_PROGRESS".equals(next)) {
             if (!vendor) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-            if (!"ACCEPTED".equals(booking.getStatus()) && !"CONFIRMED".equals(booking.getStatus())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid booking transition");
+            if (!"CONFIRMED".equals(booking.getStatus()) || booking.getDepositPaidAt() == null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn dịch vụ chưa thanh toán cọc");
             }
         } else if ("COMPLETED".equals(next)) {
-            if (!vendor) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-            if (!"IN_PROGRESS".equals(booking.getStatus()) && !"ACCEPTED".equals(booking.getStatus()) && !"CONFIRMED".equals(booking.getStatus())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid booking transition");
-            }
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn dịch vụ được hoàn thành tự động khi sự kiện kết thúc");
         } else if ("CANCELLED".equals(next)) {
             if (!vendor && !organizer) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             if ("CANCELLED".equals(booking.getStatus())) return booking;
-            booking.setCancelledAt(Instant.now());
+            if (!java.util.Set.of("REQUESTED", "ACCEPTED", "CONFIRMED", "IN_PROGRESS").contains(booking.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Không thể hủy đơn dịch vụ ở trạng thái này");
+            }
+            EventDirectoryClient.EventDetails event;
+            try {
+                if (booking.getEventId() == null || booking.getEventId().isBlank()) {
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+                }
+                event = events.getEvent(booking.getEventId());
+                if (event == null || !booking.getEventId().equals(event.eventId()) || event.startDate() == null) {
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+                }
+            } catch (ResponseStatusException ex) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "Không thể xác minh thời gian bắt đầu sự kiện, vui lòng thử lại sau", ex);
+            }
+            Instant now = Instant.now();
+            if (!event.startDate().isAfter(now)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Sự kiện đã bắt đầu, không thể hủy; vui lòng dùng khiếu nại");
+            }
+            linkCancellations.reserveDepositId(booking);
+            if (booking.getCancelledAt() == null) booking.setCancelledAt(now);
+            booking.setCancelledBy(organizer ? "ORGANIZER" : "VENDOR");
         } else {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Use the admin deposit verification endpoint to confirm");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Không thể thay đổi trạng thái đơn dịch vụ");
         }
         booking.setStatus(next);
-        return bookings.save(booking);
+        ServiceBooking saved = bookings.save(booking);
+        if ("CANCELLED".equals(next)) linkCancellations.afterCommit(saved);
+        return saved;
     }
 
-    @Transactional
-    public ServiceBooking verifyDeposit(String id, Jwt jwt) {
-        String role = jwt.getClaimAsString("role");
-        if (!"ADMIN".equals(role) && !"ROLE_ADMIN".equals(role)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        ServiceBooking booking = bookings.findForUpdate(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if ("CANCELLED".equals(booking.getStatus())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Booking is cancelled");
-        if (booking.getDepositVerifiedAt() == null) {
-            booking.setDepositVerifiedAt(LocalDateTime.now(ZoneOffset.UTC));
-            booking.setDepositVerifiedBy(jwt.getClaimAsString("userId"));
-        }
-        booking.setStatus("CONFIRMED");
-        return bookings.save(booking);
-    }
 }
