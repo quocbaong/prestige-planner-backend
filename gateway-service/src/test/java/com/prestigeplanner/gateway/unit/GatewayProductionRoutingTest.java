@@ -7,7 +7,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.route.RouteLocator;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.test.context.ActiveProfiles;
+import reactor.core.publisher.Mono;
 
 import java.util.List;
 
@@ -25,6 +28,25 @@ import static org.assertj.core.api.Assertions.assertThat;
         })
 class GatewayProductionRoutingTest {
     @Autowired RouteLocator routeLocator;
+
+    @Test
+    void vendorFinanceRoutesToTheSameServiceAsOrganizerFinance() {
+        List<Route> routes = routeLocator.getRoutes().collectList().block();
+
+        assertThat(routes).isNotNull();
+        assertThat(routes).extracting(Route::getId).contains(
+                "payment-service-organizer-finance", "payment-service-vendor-finance");
+        Route organizer = routes.stream()
+                .filter(route -> route.getId().equals("payment-service-organizer-finance")).findFirst().orElseThrow();
+        Route vendor = routes.stream()
+                .filter(route -> route.getId().equals("payment-service-vendor-finance")).findFirst().orElseThrow();
+
+        assertThat(vendor.getUri()).isEqualTo(organizer.getUri());
+        assertThat(vendor.getOrder()).isEqualTo(6);
+        assertThat(Mono.from(vendor.getPredicate().apply(MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/vendor/finance/overview").build()))).block()).isTrue();
+    }
+
     @Test
     void productionHasNoRetiredHttpWebsocketOrCompatibilityRoutes() {
         List<Route> routes = routeLocator.getRoutes().collectList().block();

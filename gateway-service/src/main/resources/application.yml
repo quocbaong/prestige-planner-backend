@@ -317,6 +317,11 @@ prestigeplanner:
         target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
         enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
         order: 6
+      - id: payment-service-vendor-finance
+        path: /api/v1/vendor/finance/**
+        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+        order: 6
       - id: payment-service-organizer-financial-report
         path: /api/v1/organizer/reports/financial
         target: ${PAYMENT_SERVICE_URL:http://localhost:8086}

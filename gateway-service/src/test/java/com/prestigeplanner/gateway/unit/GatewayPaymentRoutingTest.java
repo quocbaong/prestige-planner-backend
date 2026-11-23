@@ -10,8 +10,16 @@ class GatewayPaymentRoutingTest {
     void paymentFinanceRouteIsDisabledByDefault() throws Exception {
         String yaml = Files.readString(Path.of("src/main/resources/application.yml"));
         assertThat(yaml).contains("id: payment-service-organizer-finance", "enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}",
-                "target: ${PAYMENT_SERVICE_URL:http://localhost:8086}", "id: payment-service-admin-finance");
-        assertThat(yaml).contains("path: /api/v1/organizer/finance/**");
+                "target: ${PAYMENT_SERVICE_URL:http://localhost:8086}", "id: payment-service-admin-finance",
+                "id: payment-service-vendor-finance");
+        assertThat(yaml).contains("path: /api/v1/organizer/finance/**", "path: /api/v1/vendor/finance/**");
+        assertThat(yaml.replace("\r\n", "\n")).contains("""
+                      - id: payment-service-vendor-finance
+                        path: /api/v1/vendor/finance/**
+                        target: ${PAYMENT_SERVICE_URL:http://localhost:8086}
+                        enabled: ${ROUTE_PAYMENT_FINANCE_ENABLED:false}
+                        order: 6
+                """);
     }
 
     /** The sandbox gateway and its page are gone; no route may resurrect a way to settle without PayOS. */
