@@ -6,19 +6,39 @@ import com.prestigeplanner.user.service.UserService;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.server.ResponseStatusException;
 
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
 import java.util.List;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import com.prestigeplanner.user.dto.response.NotificationRecipientResponse;
 
 @RestController
 @RequiredArgsConstructor
 public class UserController {
     private final UserService users;
+    @Value("${prestigeplanner.user.obligations.payment-token}")
+    private String paymentToken;
+
+    record InternalBankAccount(String bankName, String accountNumber, String accountOwner) { }
+
+    @GetMapping("/internal/users/{id}/bank-account")
+    InternalBankAccount internalBankAccount(@PathVariable UUID id,
+            @RequestHeader(value = "X-Service-Token", required = false) String token) {
+        if (token == null || paymentToken == null || paymentToken.isBlank()
+                || !MessageDigest.isEqual(paymentToken.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Token dịch vụ không hợp lệ");
+        }
+        var account = users.findBankAccount(id, "ORGANIZER");
+        return new InternalBankAccount(account.bankName(), account.bankAccount(), account.bankOwner());
+    }
 
     @GetMapping("/internal/users/{id}")
     UserResponse internal(@PathVariable UUID id) {

@@ -26,12 +26,46 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-@WebMvcTest(UserController.class)
+@WebMvcTest(value = UserController.class, properties = "prestigeplanner.user.obligations.payment-token=payment-test-token")
 @Import(SecurityConfig.class)
 class UserControllerContractTest {
     @Autowired MockMvc mvc;
     @MockBean UserService users;
     @MockBean JwtDecoder decoder;
+
+    @Test
+    void internalBankAccountReturnsOrganizerBankFields() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(users.findBankAccount(id, "ORGANIZER"))
+                .thenReturn(new UserService.BankAccount("Vietcombank", "0071008899889", "PRESTIGE EVENTS JSC"));
+        mvc.perform(get("/internal/users/{id}/bank-account", id).header("X-Service-Token", "payment-test-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bankName").value("Vietcombank"))
+                .andExpect(jsonPath("$.accountNumber").value("0071008899889"))
+                .andExpect(jsonPath("$.accountOwner").value("PRESTIGE EVENTS JSC"))
+                .andExpect(jsonPath("$.bankAccount").doesNotExist())
+                .andExpect(jsonPath("$.bankOwner").doesNotExist());
+    }
+
+    @Test
+    void internalBankAccountRequiresPaymentToken() throws Exception {
+        UUID id = UUID.randomUUID();
+        mvc.perform(get("/internal/users/{id}/bank-account", id)).andExpect(status().isUnauthorized());
+        for (String token : List.of("", "wrong", "payment-test-tokeN", "payment-test-token-extra")) {
+            mvc.perform(get("/internal/users/{id}/bank-account", id).header("X-Service-Token", token))
+                    .andExpect(status().isUnauthorized());
+        }
+        org.mockito.Mockito.verifyNoInteractions(users);
+    }
+
+    @Test
+    void internalBankAccountWithoutOrganizerProfileReturns404() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(users.findBankAccount(id, "ORGANIZER"))
+                .thenThrow(new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+        mvc.perform(get("/internal/users/{id}/bank-account", id).header("X-Service-Token", "payment-test-token"))
+                .andExpect(status().isNotFound());
+    }
 
     @Test
     void userListAndVerificationRequireAdmin() throws Exception {

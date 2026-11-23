@@ -141,10 +141,50 @@ class RoleRevocationTest {
     @Test void marketplaceBlockerForVendor() {
         var builder=RestClient.builder(); var server=MockRestServiceServer.bindTo(builder).build();
         var client=new ObligationsClient("http://event","et","http://payment","pt","http://market","mt",builder);
+        server.expect(requestTo("http://payment/api/v1/internal/finance/obligations?userId="+USER+"&role=VENDOR"))
+          .andExpect(header("X-Service-Token","pt"))
+          .andRespond(withSuccess("{\"clear\":true,\"blockers\":[]}",MediaType.APPLICATION_JSON));
         server.expect(requestTo("http://market/api/v1/internal/marketplace/obligations?userId="+USER+"&role=VENDOR"))
           .andRespond(withSuccess("{\"clear\":false,\"blockers\":[{\"source\":\"marketplace-service\",\"code\":\"OPEN_BOOKINGS\"}]}",MediaType.APPLICATION_JSON));
         var result=client.check(USER,"VENDOR"); server.verify();
         assertFalse(result.clear()); assertEquals("OPEN_BOOKINGS",result.blockers().get(0).path("code").asText());
+    }
+    @Test void vendorPaymentBalanceBlocksRevocation() {
+        var builder=RestClient.builder(); var server=MockRestServiceServer.bindTo(builder).build();
+        var client=new ObligationsClient("http://event","et","http://payment","pt","http://market","mt",builder);
+        server.expect(requestTo("http://payment/api/v1/internal/finance/obligations?userId="+USER+"&role=VENDOR"))
+          .andExpect(method(HttpMethod.GET)).andExpect(header("X-Service-Token","pt"))
+          .andRespond(withSuccess("{\"clear\":false,\"blockers\":[{\"source\":\"payment-service\",\"code\":\"BALANCE\"}]}",MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://market/api/v1/internal/marketplace/obligations?userId="+USER+"&role=VENDOR"))
+          .andExpect(header("X-Service-Token","mt"))
+          .andRespond(withSuccess("{\"clear\":true,\"blockers\":[]}",MediaType.APPLICATION_JSON));
+        var result=client.check(USER,"VENDOR"); server.verify();
+        assertFalse(result.clear()); assertEquals(1,result.blockers().size());
+        assertEquals("payment-service",result.blockers().get(0).path("source").asText());
+        assertEquals("BALANCE",result.blockers().get(0).path("code").asText());
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"clear", "unreachable", "refused", "malformed"})
+    void vendorPaymentMustBeReachableAndClear(String response) {
+        var builder=RestClient.builder(); var server=MockRestServiceServer.bindTo(builder).build();
+        var client=new ObligationsClient("http://event","et","http://payment","pt","http://market","mt",builder);
+        var payment=server.expect(requestTo("http://payment/api/v1/internal/finance/obligations?userId="+USER+"&role=VENDOR"))
+          .andExpect(header("X-Service-Token","pt"));
+        switch (response) {
+            case "unreachable" -> payment.andRespond(withException(new java.io.IOException("Connection refused")));
+            case "refused" -> payment.andRespond(withServerError());
+            case "malformed" -> payment.andRespond(withSuccess("{}",MediaType.APPLICATION_JSON));
+            default -> payment.andRespond(withSuccess("{\"clear\":true,\"blockers\":[]}",MediaType.APPLICATION_JSON));
+        }
+        server.expect(requestTo("http://market/api/v1/internal/marketplace/obligations?userId="+USER+"&role=VENDOR"))
+          .andRespond(withSuccess("{\"clear\":true,\"blockers\":[]}",MediaType.APPLICATION_JSON));
+        var result=client.check(USER,"VENDOR"); server.verify();
+        assertEquals("clear".equals(response),result.clear());
+        if (!result.clear()) {
+            assertEquals(1,result.blockers().size());
+            assertEquals("payment-service",result.blockers().get(0).path("source").asText());
+            assertEquals("UNREACHABLE",result.blockers().get(0).path("code").asText());
+        }
     }
     @Test void authClientForwardsAuthorizationAndRefusal() {
         var builder=RestClient.builder(); var server=MockRestServiceServer.bindTo(builder).build();
