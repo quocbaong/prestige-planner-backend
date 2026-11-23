@@ -1,5 +1,7 @@
 package com.prestigeplanner.order.exception;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -14,6 +16,8 @@ import java.util.UUID;
 
 @RestControllerAdvice
 public class OrderExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(OrderExceptionHandler.class);
+
     @ExceptionHandler(OrderApiException.class)
     ResponseEntity<ApiError> coded(OrderApiException ex, HttpServletRequest request) {
         return error(ex.getStatusCode(), ex.getCode(), ex.getReason(), request, List.of());
@@ -53,8 +57,28 @@ public class OrderExceptionHandler {
     ResponseEntity<ApiError> claimRaced(IdempotencyClaimLostException ex, HttpServletRequest request) {
         return error(HttpStatus.CONFLICT, "IDEMPOTENCY_IN_PROGRESS", "An identical request is already being processed", request, List.of());
     }
+    /**
+     * Bug 12: ticket-service or payment-service answered too slowly, could not be reached, or failed
+     * with a 5xx. The booking was compensated before this point, so the attendee can simply retry: a
+     * 503 says that, where a 500 said "our bug". A downstream 4xx is still a 500, since it means
+     * order-service sent something wrong.
+     */
+    @ExceptionHandler({org.springframework.web.client.ResourceAccessException.class,
+            org.springframework.web.client.HttpServerErrorException.class})
+    ResponseEntity<ApiError> dependencyUnavailable(Exception ex, HttpServletRequest request) {
+        log.warn("Dependency unavailable for {} {}", request.getMethod(), request.getRequestURI(), ex);
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "ORDER_DEPENDENCY_UNAVAILABLE",
+                "Hệ thống đang bận, vui lòng thử lại", request, List.of());
+    }
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest request) {
+        // Spring's own web errors (wrong method, unknown path, unsupported media type...) carry their
+        // status and are the caller's mistake: answer that status, not a 500.
+        if (ex instanceof org.springframework.web.ErrorResponse spring) {
+            var answer = error(spring.getStatusCode(), code(spring.getStatusCode()), spring.getBody().getDetail(), request, List.of());
+            return ResponseEntity.status(answer.getStatusCode()).headers(spring.getHeaders()).body(answer.getBody());
+        }
+        log.error("Unhandled exception for {} {}", request.getMethod(), request.getRequestURI(), ex);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "ORDER_INTERNAL_ERROR", "Internal server error", request, List.of());
     }
     private static ResponseEntity<ApiError> error(HttpStatusCode status, String code, String message,
@@ -70,6 +94,7 @@ public class OrderExceptionHandler {
         return switch (status.value()) {
             case 400 -> "ORDER_INVALID_REQUEST"; case 401 -> "AUTHENTICATION_REQUIRED";
             case 403 -> "ORDER_ACCESS_DENIED"; case 404 -> "ORDER_NOT_FOUND";
+            case 405 -> "ORDER_METHOD_NOT_ALLOWED";
             case 409 -> "ORDER_CONFLICT"; case 502, 503 -> "ORDER_DEPENDENCY_UNAVAILABLE";
             default -> "ORDER_REQUEST_FAILED";
         };

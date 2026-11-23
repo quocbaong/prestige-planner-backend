@@ -1,5 +1,7 @@
 package com.prestigeplanner.ticket.exception;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.*;
 import org.springframework.security.access.AccessDeniedException;
@@ -12,6 +14,8 @@ import java.util.UUID;
 
 @RestControllerAdvice
 public class TicketExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(TicketExceptionHandler.class);
+
     @ExceptionHandler(TicketConflictException.class)
     ResponseEntity<ApiError> conflict(TicketConflictException ex, HttpServletRequest request) {
         return error(ex.getStatusCode(), ex.getCode(), ex.getReason(), request, List.of());
@@ -41,6 +45,13 @@ public class TicketExceptionHandler {
     }
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest request) {
+        // Spring's own web errors (wrong method, unknown path, unsupported media type...) carry their
+        // status and are the caller's mistake: answer that status, not a 500.
+        if (ex instanceof org.springframework.web.ErrorResponse spring) {
+            var answer = error(spring.getStatusCode(), code(spring.getStatusCode()), spring.getBody().getDetail(), request, List.of());
+            return ResponseEntity.status(answer.getStatusCode()).headers(spring.getHeaders()).body(answer.getBody());
+        }
+        log.error("Unhandled exception for {} {}", request.getMethod(), request.getRequestURI(), ex);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "TICKET_INTERNAL_ERROR", "Internal server error", request, List.of());
     }
     private static ResponseEntity<ApiError> error(HttpStatusCode status, String code, String message,
@@ -56,6 +67,7 @@ public class TicketExceptionHandler {
         return switch (status.value()) {
             case 400 -> "TICKET_INVALID_REQUEST"; case 401 -> "AUTHENTICATION_REQUIRED";
             case 403 -> "TICKET_ACCESS_DENIED"; case 404 -> "TICKET_NOT_FOUND";
+            case 405 -> "TICKET_METHOD_NOT_ALLOWED";
             case 409 -> "TICKET_CONFLICT"; case 503 -> "TICKET_DEPENDENCY_UNAVAILABLE";
             default -> "TICKET_REQUEST_FAILED";
         };

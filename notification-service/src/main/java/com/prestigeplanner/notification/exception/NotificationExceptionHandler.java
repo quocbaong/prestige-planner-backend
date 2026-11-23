@@ -1,5 +1,7 @@
 package com.prestigeplanner.notification.exception;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.prestigeplanner.notification.service.UserDirectoryUnavailableException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.*;
@@ -13,6 +15,8 @@ import java.util.UUID;
 
 @RestControllerAdvice
 public class NotificationExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(NotificationExceptionHandler.class);
+
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ApiError> status(ResponseStatusException ex, HttpServletRequest request) {
         return error(ex.getStatusCode(), code(ex.getStatusCode()), ex.getReason(), request, List.of());
@@ -42,6 +46,13 @@ public class NotificationExceptionHandler {
     }
     @ExceptionHandler(Exception.class)
     ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest request) {
+        // Spring's own web errors (wrong method, unknown path, unsupported media type...) carry their
+        // status and are the caller's mistake: answer that status, not a 500.
+        if (ex instanceof org.springframework.web.ErrorResponse spring) {
+            var answer = error(spring.getStatusCode(), code(spring.getStatusCode()), spring.getBody().getDetail(), request, List.of());
+            return ResponseEntity.status(answer.getStatusCode()).headers(spring.getHeaders()).body(answer.getBody());
+        }
+        log.error("Unhandled exception for {} {}", request.getMethod(), request.getRequestURI(), ex);
         return error(HttpStatus.INTERNAL_SERVER_ERROR, "NOTIFICATION_INTERNAL_ERROR", "Internal server error", request, List.of());
     }
     private static ResponseEntity<ApiError> error(HttpStatusCode status, String code, String message,
@@ -57,6 +68,7 @@ public class NotificationExceptionHandler {
         return switch (status.value()) {
             case 400 -> "NOTIFICATION_INVALID_REQUEST"; case 401 -> "AUTHENTICATION_REQUIRED";
             case 403 -> "NOTIFICATION_ACCESS_DENIED"; case 404 -> "NOTIFICATION_NOT_FOUND";
+            case 405 -> "NOTIFICATION_METHOD_NOT_ALLOWED";
             case 409 -> "NOTIFICATION_CONFLICT"; case 503 -> "NOTIFICATION_DEPENDENCY_UNAVAILABLE";
             default -> "NOTIFICATION_REQUEST_FAILED";
         };
