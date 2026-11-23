@@ -108,6 +108,47 @@ class PaymentLinkReuseTest {
         verifyNoInteractions(balances);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"DEPOSIT", "SHORTFALL"})
+    void bookingRetryReturnsStoredLiveLinkAndInstructionsWithoutCreatingAnother(String kind) {
+        UUID registration = UUID.randomUUID(), organizer = UUID.randomUUID(), event = UUID.randomUUID();
+        var context = new com.prestigeplanner.payment.provider.PaymentContext(
+                "SERVICE_BOOKING", "VENDOR", UUID.randomUUID(), "BKG-2026-001", kind);
+        PaymentAuthorization existing = row(registration, "PENDING");
+        existing.setPurpose(context.purpose());
+        existing.setPayeeType(context.payeeType());
+        existing.setVendorId(context.vendorId());
+        existing.setBookingId(context.bookingId());
+        existing.setPaymentKind(kind);
+        existing.setQrCode("stored-qr");
+        existing.setAccountNumber("123456");
+        existing.setAccountName("ACCOUNT NAME");
+        existing.setBankBin("970422");
+        existing.setPaymentDescription("Deposit");
+        existing.setPaymentExpiresAt(Instant.ofEpochSecond(1800000000L));
+        when(authorizations.findByRegistrationIdForUpdate(registration)).thenReturn(Optional.of(existing));
+        PaymentProvider gateway = mock(PaymentProvider.class);
+        when(providers.require("PAYOS")).thenReturn(gateway);
+        when(gateway.inspect("123456")).thenReturn(Optional.of(new Snapshot(Snapshot.PENDING, null, null)));
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var response = service.authorize(registration, USER, event, organizer, new BigDecimal("5000"),
+                    "Booking", "PAYOS", context);
+            assertThat(response.getPaymentUrl()).isEqualTo("https://pay.payos.vn/web/link-1");
+            assertThat(response.getQrCode()).isEqualTo("stored-qr");
+            assertThat(response.getAccountNumber()).isEqualTo("123456");
+            assertThat(response.getAccountName()).isEqualTo("ACCOUNT NAME");
+            assertThat(response.getBin()).isEqualTo("970422");
+            assertThat(response.getDescription()).isEqualTo("Deposit");
+            assertThat(response.getOrderCode()).isEqualTo(123456L);
+            assertThat(response.getExpiredAt()).isEqualTo(1800000000L);
+        }
+        verify(gateway, times(2)).inspect("123456");
+        verify(gateway, never()).authorize(any(), any(), any(), any(), any(), any(), any(), any());
+        verify(gateway, never()).replace(any(), any(), any(), any(), any(), any(), any(), any(), any());
+        verify(authorizations, never()).upsert(any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
     @Test
     void firstBookingIntentStoresMetadataBeforeProviderCall() {
         UUID registration = UUID.randomUUID(), organizer = UUID.randomUUID(), event = UUID.randomUUID();

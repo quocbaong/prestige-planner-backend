@@ -81,6 +81,8 @@ public class BookingPaymentService {
         else booking.setShortfallPaymentId(id);
         bookings.saveAndFlush(booking);
         var response = payments.authorize(booking, id, amount, kind);
-        return new BookingPaymentResponse(booking.getId(), id, response.paymentUrl(), amount, response.status());
+        return new BookingPaymentResponse(booking.getId(), id, response.paymentUrl(), amount, response.status(),
+                response.qrCode(), response.accountNumber(), response.accountName(), response.bin(),
+                response.description(), response.orderCode(), response.expiredAt());
     }
 }

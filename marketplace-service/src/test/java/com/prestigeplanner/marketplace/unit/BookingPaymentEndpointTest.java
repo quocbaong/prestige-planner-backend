@@ -44,7 +44,7 @@ class BookingPaymentEndpointTest {
         when(identity.require(any())).thenReturn(jwt);
         actor("ORGANIZER", "organizer");
         when(client.authorize(any(), anyString(), anyLong(), anyString()))
-                .thenReturn(new PaymentClient.Authorization("provider-reference", "https://pay.payos.vn/real-link", "PENDING"));
+                .thenReturn(new PaymentClient.Authorization("provider-reference", "https://pay.payos.vn/real-link", "PENDING", null, null, null, null, null, null, null, null));
         var payments = new BookingPaymentService(repository, client);
         mvc = MockMvcBuilders.standaloneSetup(new MarketplaceController(null, identity,
                 new BookingCommandService(repository, mock(com.prestigeplanner.marketplace.client.EventDirectoryClient.class), mock(com.prestigeplanner.marketplace.service.BookingLinkCancellationService.class)), payments, null, null)).build();
@@ -70,6 +70,34 @@ class BookingPaymentEndpointTest {
         assertEquals(id, booking.getDepositPaymentId());
         assertEquals("ACCEPTED", booking.getStatus());
         assertNull(booking.getDepositPaidAt());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"deposit", "shortfall"})
+    void returnsPaymentInstructionsForEachBookingPayment(String kind) throws Exception {
+        booking.setShortfallAmount(50000L);
+        String body = """
+                {"paymentId":"provider-reference","paymentUrl":"https://pay.payos.vn/real-link",
+                 "status":"PENDING","qrCode":"qr-payload","accountNumber":"123456",
+                 "accountName":"ACCOUNT NAME","bin":"970422","description":"Deposit",
+                 "orderCode":1234567890123,"expiredAt":1800000000,"amount":1,"message":"ok"}
+                """;
+        var upstream = new com.fasterxml.jackson.databind.ObjectMapper().readValue(body, PaymentClient.Authorization.class);
+        when(client.authorize(any(), anyString(), anyLong(), anyString())).thenReturn(upstream);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post(BASE + "/" + kind + "-payment")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.paymentUrl").value("https://pay.payos.vn/real-link"))
+                    .andExpect(jsonPath("$.amount").value(kind.equals("deposit") ? 300000 : 50000))
+                    .andExpect(jsonPath("$.qrCode").value("qr-payload"))
+                    .andExpect(jsonPath("$.accountNumber").value("123456"))
+                    .andExpect(jsonPath("$.accountName").value("ACCOUNT NAME"))
+                    .andExpect(jsonPath("$.bin").value("970422"))
+                    .andExpect(jsonPath("$.description").value("Deposit"))
+                    .andExpect(jsonPath("$.orderCode").value(1234567890123L))
+                    .andExpect(jsonPath("$.expiredAt").value(1800000000L));
+        }
+        verify(client, times(2)).authorize(eq(booking), eq(BookingPaymentService.paymentId("SB-1", kind.toUpperCase())),
+                eq(kind.equals("deposit") ? 300000L : 50000L), eq(kind.toUpperCase()));
     }
 
     @ParameterizedTest

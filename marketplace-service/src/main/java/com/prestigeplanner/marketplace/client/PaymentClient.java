@@ -81,7 +81,9 @@ public class PaymentClient {
                                        String payeeType, String vendorId, String bookingId, String paymentKind) { }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Authorization(String paymentId, String paymentUrl, String status) { }
+    public record Authorization(String paymentId, String paymentUrl, String status, String qrCode,
+                                String accountNumber, String accountName, String bin, Long amount, String description,
+                                Long orderCode, Long expiredAt) { }
 
     public static class PaymentServiceException extends ResponseStatusException {
         public PaymentServiceException(HttpStatusCode status, String message, Throwable cause) {
