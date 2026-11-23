@@ -285,6 +285,9 @@ services:
       TICKET_STORAGE_API_KEY: ${CLOUDINARY_API_KEY:-}
       TICKET_STORAGE_API_SECRET: ${CLOUDINARY_API_SECRET:-}
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health/readiness | grep -q 'UP'"]
       interval: 10s

@@ -15,6 +15,8 @@ import java.util.UUID;
 
 @Repository
 public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRepositoryCustom {
+    Optional<Ticket> findByTicketCode(String ticketCode);
+
     List<Ticket> findByRegistrationIdOrderByTicketTypeIdAscCreatedAtAsc(UUID registrationId);
 
     long countByTicketTypeId(UUID ticketTypeId);
@@ -51,7 +53,8 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
     @Query(value = """
             select t.id as "id", t.event_id as "eventId", t.ticket_code as "ticketCode",
                    tt.name as "ticketTypeName", tt.price as "ticketPrice", t.status as "status",
-                   q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt"
+                   q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt",
+                   t.holder_name as "holderName", t.holder_email as "holderEmail"
               from tickets t
               join ticket_types tt on tt.id = t.ticket_type_id
               left join qr_codes q on q.ticket_id = t.id
@@ -63,7 +66,8 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
     @Query(value = """
             select t.id as "id", t.event_id as "eventId", t.ticket_code as "ticketCode",
                    tt.name as "ticketTypeName", tt.price as "ticketPrice", t.status as "status",
-                   q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt"
+                   q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt",
+                   t.holder_name as "holderName", t.holder_email as "holderEmail"
               from tickets t
               join ticket_types tt on tt.id = t.ticket_type_id
               left join qr_codes q on q.ticket_id = t.id
@@ -75,7 +79,8 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
     @Query(value = """
             select t.id as "id", t.event_id as "eventId", t.ticket_code as "ticketCode",
                    tt.name as "ticketTypeName", tt.price as "ticketPrice", t.status as "status",
-                   q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt"
+                   q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt",
+                   t.holder_name as "holderName", t.holder_email as "holderEmail"
               from tickets t
               join ticket_types tt on tt.id = t.ticket_type_id
               join qr_codes q on q.ticket_id = t.id

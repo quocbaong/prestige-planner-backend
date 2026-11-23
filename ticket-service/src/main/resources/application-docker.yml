@@ -27,6 +27,9 @@ prestigeplanner:
     persistence-enabled: true
     event-service-url: ${EVENT_SERVICE_URL:http://event-service:8080}
     event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-event-token}
+    notification-service-url: ${NOTIFICATION_SERVICE_URL:http://notification-service:8080}
+    notification-internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-token}
+    frontend-url: ${FRONTEND_URL:http://localhost:5173}
     qr:
       provider: ${TICKET_QR_PROVIDER:local}
     storage:
