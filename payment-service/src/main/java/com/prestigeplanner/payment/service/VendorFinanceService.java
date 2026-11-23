@@ -37,7 +37,8 @@ public class VendorFinanceService {
                 .orElse(BigDecimal.ZERO);
         BigDecimal refund = finance.refunds(vendorId);
         BigDecimal net = finance.earnedNet(vendorId);
-        return new FinanceOverviewResponse(total, total.subtract(net), refund, net.subtract(refund),
+        // Refunded deposits never entered vendor payable; withdrawals are not lost revenue.
+        return new FinanceOverviewResponse(total, total.subtract(net), refund, net,
                 journal.vendorPayable(vendorId), withdrawals.vendorPendingAmount(vendorId));
     }
 

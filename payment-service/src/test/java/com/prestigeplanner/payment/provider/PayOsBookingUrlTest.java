@@ -28,4 +28,27 @@ class PayOsBookingUrlTest {
         assertThat(strategy.redirectUrl(true, registration, event, PaymentContext.TICKET))
                 .isEqualTo("https://tickets.test/result?status=cancel&keep=%2F&registrationId=" + registration + "&eventId=" + event);
     }
+    @Test
+    void linkRequestNamesEachPaymentPurpose() {
+        var client = org.mockito.Mockito.mock(vn.payos.PayOS.class);
+        var requests = org.mockito.Mockito.mock(vn.payos.service.blocking.v2.paymentRequests.PaymentRequestsService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(strategy, "payOS", client);
+        org.mockito.Mockito.when(client.paymentRequests()).thenReturn(requests);
+        org.mockito.Mockito.when(requests.create(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new vn.payos.model.v2.paymentRequests.CreatePaymentLinkResponse());
+        var deposit = new PaymentContext("SERVICE_BOOKING", "VENDOR", UUID.randomUUID(), "BKG-1", "DEPOSIT");
+        var shortfall = new PaymentContext("SERVICE_BOOKING", "VENDOR", UUID.randomUUID(), "BKG-1", "SHORTFALL");
+        for (var context : java.util.List.of(PaymentContext.TICKET, deposit, shortfall))
+            strategy.authorize(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                    new java.math.BigDecimal("30000"), "ignored", "1234567890123", context);
+        var captured = org.mockito.ArgumentCaptor.forClass(vn.payos.model.v2.paymentRequests.CreatePaymentLinkRequest.class);
+        org.mockito.Mockito.verify(requests, org.mockito.Mockito.times(3)).create(captured.capture());
+        var links = captured.getAllValues();
+        assertThat(links.get(0).getDescription()).isEqualTo("Ticket 1234567890123");
+        assertThat(links.get(0).getItems().get(0).getName()).isEqualTo("Ticket");
+        assertThat(links.get(1).getDescription()).isEqualTo("Deposit");
+        assertThat(links.get(1).getItems().get(0).getName()).isEqualTo("Booking deposit");
+        assertThat(links.get(2).getDescription()).isEqualTo("Shortfall");
+        assertThat(links.get(2).getItems().get(0).getName()).isEqualTo("Booking shortfall");
+    }
 }

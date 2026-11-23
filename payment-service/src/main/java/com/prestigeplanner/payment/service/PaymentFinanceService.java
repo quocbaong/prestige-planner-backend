@@ -638,11 +638,11 @@ public class PaymentFinanceService {
             if (entry == null) throw new IllegalStateException("Booking deposit already posted");
             escrow.holdBooking(authorization, pending.organizerId(), pending.amount(), entry);
         } else if ("SHORTFALL".equals(authorization.getPaymentKind())) {
-            if (settlements.markShortfallPaid(authorization.getBookingId(), authorization.getVendorId(),
-                    pending.organizerId(), pending.amount()) != 1)
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ph\u1ea7n c\u00f2n thi\u1ebfu \u0111\u00e3 thanh to\u00e1n ho\u1eb7c kh\u00f4ng h\u1ee3p l\u1ec7");
             BigDecimal fee = escrow.fee(pending.amount());
             BigDecimal net = pending.amount().subtract(fee);
+            if (settlements.markShortfallPaid(authorization.getBookingId(), authorization.getVendorId(),
+                    pending.organizerId(), pending.amount(), fee, net) != 1)
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ph\u1ea7n c\u00f2n thi\u1ebfu \u0111\u00e3 thanh to\u00e1n ho\u1eb7c kh\u00f4ng h\u1ee3p l\u1ec7");
             List<Posting> postings = new ArrayList<>();
             postings.add(Posting.debit(LedgerAccount.CASH_AT_PROVIDER, pending.organizerId(), pending.amount()));
             if (fee.signum() > 0) postings.add(Posting.credit(LedgerAccount.PLATFORM_FEE_REVENUE, null, fee));

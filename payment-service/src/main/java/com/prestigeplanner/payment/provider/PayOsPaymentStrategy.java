@@ -198,11 +198,16 @@ public class PayOsPaymentStrategy implements PaymentProvider {
         long dong = amount.longValueExact();
         String effectiveReturnUrl = redirectUrl(false, registrationId, eventId, context);
         String effectiveCancelUrl = redirectUrl(true, registrationId, eventId, context);
+        String itemName = !context.isBooking() ? "Ticket" : switch (context.paymentKind()) {
+            case "DEPOSIT" -> "Booking deposit";
+            case "SHORTFALL" -> "Booking shortfall";
+            default -> throw new IllegalArgumentException("Unsupported booking payment kind");
+        };
         CreatePaymentLinkRequest request = CreatePaymentLinkRequest.builder()
                 .orderCode(orderCode)
                 .amount(dong)
-                .description(description(orderCode))
-                .item(PaymentLinkItem.builder().name("Ticket").quantity(1).price(dong).build())
+                .description(description(orderCode, context))
+                .item(PaymentLinkItem.builder().name(itemName).quantity(1).price(dong).build())
                 .returnUrl(effectiveReturnUrl)
                 .cancelUrl(effectiveCancelUrl)
                 // The registration is released on a timer, so the link must stop accepting money on the
@@ -445,8 +450,13 @@ public class PayOsPaymentStrategy implements PaymentProvider {
      * PayOS caps this field and shows it to the payer on their bank statement, so it is built here rather
      * than forwarded from the caller's free text.
      */
-    private static String description(long orderCode) {
-        return "Ticket " + orderCode;
+    private static String description(long orderCode, PaymentContext context) {
+        if (!context.isBooking()) return "Ticket " + orderCode;
+        return switch (context.paymentKind()) {
+            case "DEPOSIT" -> "Deposit";
+            case "SHORTFALL" -> "Shortfall";
+            default -> throw new IllegalArgumentException("Unsupported booking payment kind");
+        };
     }
 
     public static String dynamicUrl(String base, UUID registrationId, UUID eventId) {

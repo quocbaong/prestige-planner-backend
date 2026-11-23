@@ -26,11 +26,12 @@ public interface BookingSettlementRepository extends JpaRepository<BookingSettle
     int insertIfNew(@Param("bookingId") String bookingId);
 
     @Modifying
-    @Query(value = "UPDATE booking_settlements SET shortfall_paid_at=now() "
+    @Query(value = "UPDATE booking_settlements SET shortfall_paid_at=now(), fee_amount=fee_amount+:fee, net_amount=net_amount+:net "
             + "WHERE booking_id=:bookingId AND vendor_id=:vendorId AND organizer_id=:organizerId "
             + "AND shortfall_amount=:amount AND settled_at IS NOT NULL AND shortfall_paid_at IS NULL", nativeQuery = true)
     int markShortfallPaid(@Param("bookingId") String bookingId,
                          @Param("vendorId") UUID vendorId,
                          @Param("organizerId") UUID organizerId,
-                         @Param("amount") BigDecimal amount);
+                         @Param("amount") BigDecimal amount,
+                         @Param("fee") BigDecimal fee, @Param("net") BigDecimal net);
 }

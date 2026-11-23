@@ -35,6 +35,17 @@ class VendorFinanceServiceTest {
         assertThat(result.getNetRevenue()).isEqualByComparingTo("9000");
         assertThat(result.getPendingWithdrawals()).isEqualByComparingTo("2000");
     }
+    @Test void refundedDepositsDoNotReduceEarnedVendorRevenue() {
+        when(balances.findById(vendor)).thenReturn(Optional.of(VendorFinanceBalance.builder()
+                .totalRevenue(new BigDecimal("120000")).build()));
+        when(finance.earnedNet(vendor)).thenReturn(new BigDecimal("117600"));
+        when(finance.refunds(vendor)).thenReturn(new BigDecimal("18000"));
+        when(journal.vendorPayable(vendor)).thenReturn(new BigDecimal("117600"));
+        when(withdrawals.vendorPendingAmount(vendor)).thenReturn(BigDecimal.ZERO);
+        var result = service.overview(vendor);
+        assertThat(result.getRefund()).isEqualByComparingTo("18000");
+        assertThat(result.getNetRevenue()).isEqualByComparingTo("117600");
+    }
     @Test void insufficientProjectionDoesNotPostMoney() {
         assertThatThrownBy(() -> service.createWithdrawal(vendor, request))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e -> assertThat(e.getStatusCode().value()).isEqualTo(400));

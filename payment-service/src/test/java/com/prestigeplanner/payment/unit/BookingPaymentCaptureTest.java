@@ -62,10 +62,10 @@ class BookingPaymentCaptureTest {
     @Test void shortfallPaysFeeAndVendorOnceWithoutAHold() throws Exception {
         prepare("SHORTFALL");
         when(settings.findPaymentOwned()).thenReturn(Map.of("finance.commissionRate", "10"));
-        when(settlements.markShortfallPaid("SB-string", vendor, organizer, amount)).thenReturn(1);
+        when(settlements.markShortfallPaid("SB-string", vendor, organizer, amount, new BigDecimal("10.00"), new BigDecimal("90.00"))).thenReturn(1);
         webhook.settleFromGateway("PAYOS", "first", "123", amount);
         webhook.settleFromGateway("PAYOS", "late", "123", amount);
-        verify(settlements).markShortfallPaid("SB-string", vendor, organizer, amount);
+        verify(settlements).markShortfallPaid("SB-string", vendor, organizer, amount, new BigDecimal("10.00"), new BigDecimal("90.00"));
         verify(vendorBalances).credit(vendor, amount, new BigDecimal("90.00"));
         verify(journal).postEntry(eq("CAPTURE"), eq("REGISTRATION"), eq(payment), eq("booking-shortfall:SB-string"), anyString(),
                 eq(List.of(JournalService.Posting.debit(LedgerAccount.CASH_AT_PROVIDER, organizer, amount),
@@ -74,6 +74,27 @@ class BookingPaymentCaptureTest {
         verify(transactions).insertPlatformFee(any(), eq(organizer), eq(organizer), isNull(), eq(new BigDecimal("10.00")), anyString(), eq(payment.toString()));
         verifyNoInteractions(holds, balances);
         assertEvent("marketplace.payment.succeeded", "SHORTFALL");
+    }
+
+    @Test void shortfallAddsTheSameFeeAndNetAsTheLedgerForTheLiveExample() {
+        prepare("SHORTFALL");
+        BigDecimal shortfall = new BigDecimal("21000.00");
+        BigDecimal fee = new BigDecimal("420.00"), net = new BigDecimal("20580.00");
+        when(transactions.findPending(payment)).thenReturn(new PendingTransaction(organizer, shortfall));
+        when(settings.findPaymentOwned()).thenReturn(Map.of("finance.commissionRate", "2"));
+        when(settlements.markShortfallPaid("SB-string", vendor, organizer, shortfall, fee, net)).thenReturn(1);
+        assertThat(finance.capture(payment)).isTrue();
+        verify(settlements).markShortfallPaid("SB-string", vendor, organizer, shortfall, fee, net);
+        verify(vendorBalances).credit(vendor, shortfall, net);
+        assertThat(new BigDecimal("180").add(fee)).isEqualByComparingTo("600");
+        assertThat(new BigDecimal("8820").add(net)).isEqualByComparingTo("29400");
+    }
+
+    @Test void shortfallSettlementUpdateIncludesFinalAmountsAndTimestamp() throws Exception {
+        var method = Arrays.stream(BookingSettlementRepository.class.getMethods())
+                .filter(m -> m.getName().equals("markShortfallPaid")).findFirst().orElseThrow();
+        String sql = method.getAnnotation(org.springframework.data.jpa.repository.Query.class).value().toLowerCase();
+        assertThat(sql).contains("shortfall_paid_at=now()", "fee_amount=fee_amount+", "net_amount=net_amount+");
     }
 
     @Test void invalidOrAlreadyPaidShortfallRefusesMoneyMovement() {
