@@ -27,6 +27,13 @@ public class PaymentAuthorization {
     @Column(name = "registration_id", nullable = false, unique = true) private UUID registrationId;
     @Column(name = "user_id") private UUID userId;
     @Column(name = "event_id") private UUID eventId;
+    @Builder.Default
+    @Column(nullable = false, length = 30) private String purpose = "TICKET_ORDER";
+    @Builder.Default
+    @Column(name = "payee_type", nullable = false, length = 20) private String payeeType = "ORGANIZER";
+    @Column(name = "vendor_id") private UUID vendorId;
+    @Column(name = "booking_id", length = 64) private String bookingId;
+    @Column(name = "payment_kind", length = 20) private String paymentKind;
     private BigDecimal amount;
     private String currency;
     private String provider;

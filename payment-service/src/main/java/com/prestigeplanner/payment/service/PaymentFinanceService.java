@@ -13,6 +13,7 @@ import com.prestigeplanner.payment.kafka.event.KafkaEventEnvelope;
 import com.prestigeplanner.payment.kafka.event.WithdrawalProcessedEvent;
 import com.prestigeplanner.payment.provider.PaymentAuthorization;
 import com.prestigeplanner.payment.provider.PaymentProvider;
+import com.prestigeplanner.payment.provider.PaymentContext;
 import com.prestigeplanner.payment.provider.PaymentProviderService;
 import com.prestigeplanner.payment.provider.PaymentProvider.Snapshot;
 import com.prestigeplanner.payment.entity.LedgerAccount;
@@ -24,6 +25,8 @@ import com.prestigeplanner.payment.repository.PaymentSettingsRepository;
 import com.prestigeplanner.payment.repository.PaymentTransactionRepository;
 import com.prestigeplanner.payment.repository.PaymentOutboxRepository;
 import com.prestigeplanner.payment.repository.WithdrawalRepository;
+import com.prestigeplanner.payment.repository.BookingSettlementRepository;
+import com.prestigeplanner.payment.repository.VendorFinanceBalanceRepository;
 import com.prestigeplanner.payment.service.JournalService.Posting;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -40,6 +43,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -70,6 +74,8 @@ public class PaymentFinanceService {
     private final ObjectMapper json;
     private final EscrowService escrow;
     private final PaymentLinkTransactions linkTx;
+    private final BookingSettlementRepository settlements;
+    private final VendorFinanceBalanceRepository vendorBalances;
 
     /** The test seam keeps its old signature and builds the same transaction helper around the mocks. */
     public PaymentFinanceService(PaymentAuthorizationRepository authorizations,
@@ -88,7 +94,6 @@ public class PaymentFinanceService {
                 tx, json, escrow, new PaymentLinkTransactions(authorizations, transactions, balances));
     }
 
-    @Autowired
     public PaymentFinanceService(PaymentAuthorizationRepository authorizations,
                                  PaymentTransactionRepository transactions,
                                  WithdrawalRepository withdrawals,
@@ -102,6 +107,20 @@ public class PaymentFinanceService {
                                  ObjectMapper json,
                                  EscrowService escrow,
                                  PaymentLinkTransactions linkTx) {
+        this(authorizations, transactions, withdrawals, balances, journal, settings, providers, outbox, users,
+                tx, json, escrow, linkTx, null, null);
+    }
+
+    @Autowired
+    public PaymentFinanceService(PaymentAuthorizationRepository authorizations, PaymentTransactionRepository transactions,
+            WithdrawalRepository withdrawals, OrganizerFinanceBalanceRepository balances, JournalService journal,
+            PaymentSettingsRepository settings, PaymentProviderService providers, PaymentOutboxRepository outbox,
+            UserDirectoryClient users, TransactionOperations tx, ObjectMapper json, EscrowService escrow,
+            PaymentLinkTransactions linkTx,
+            BookingSettlementRepository settlements,
+            VendorFinanceBalanceRepository vendorBalances) {
+        this.settlements = settlements;
+        this.vendorBalances = vendorBalances;
         this.authorizations = authorizations;
         this.transactions = transactions;
         this.withdrawals = withdrawals;
@@ -124,6 +143,11 @@ public class PaymentFinanceService {
      */
     public PaymentAuthorizationResponse authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
                                                   BigDecimal amount, String description, String provider) {
+        return authorize(registrationId, userId, eventId, organizerId, amount, description, provider, PaymentContext.TICKET);
+    }
+
+    public PaymentAuthorizationResponse authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                                  BigDecimal amount, String description, String provider, PaymentContext context) {
         // transactions.user_id is NOT NULL, so an authorisation without a user can never be settled: the
         // webhook has a paid gateway reference but nothing to post it against. Refuse at the door instead
         // of writing a row that is unpayable by construction.
@@ -139,10 +163,17 @@ public class PaymentFinanceService {
         Optional<com.prestigeplanner.payment.entity.PaymentAuthorization> existing =
                 linkTx.findExisting(registrationId);
         if (existing.isPresent()) {
+            var row = existing.get();
+            if (!java.util.Objects.equals((row.getPurpose() == null ? "TICKET_ORDER" : row.getPurpose()), context.purpose())
+                    || !java.util.Objects.equals((row.getPayeeType() == null ? "ORGANIZER" : row.getPayeeType()), context.payeeType())
+                    || !java.util.Objects.equals(row.getVendorId(), context.vendorId())
+                    || !java.util.Objects.equals(row.getBookingId(), context.bookingId())
+                    || !java.util.Objects.equals(row.getPaymentKind(), context.paymentKind()))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Th\u00f4ng tin thanh to\u00e1n kh\u00f4ng kh\u1edbp");
             return existingLinkOrReplacement(existing.get(), registrationId, userId, eventId, organizerId,
-                    amount, description, provider);
+                    amount, description, provider, context);
         }
-        return mintLink(registrationId, userId, eventId, organizerId, amount, description, provider);
+        return mintLink(registrationId, userId, eventId, organizerId, amount, description, provider, context);
     }
 
     /**
@@ -260,7 +291,7 @@ public class PaymentFinanceService {
     private PaymentAuthorizationResponse existingLinkOrReplacement(
             com.prestigeplanner.payment.entity.PaymentAuthorization row,
             UUID registrationId, UUID userId, UUID eventId, UUID organizerId, BigDecimal amount,
-            String description, String provider) {
+            String description, String provider, PaymentContext context) {
         // A row that already settled the money is not given another link, whatever the caller is retrying:
         // the payment is done, and the callback/reconciliation is what still has to catch up.
         if ("SUCCEEDED".equals(row.getStatus())) return paid(row, "SUCCEEDED");
@@ -280,7 +311,7 @@ public class PaymentFinanceService {
             if (!isBlank(latest.getPaymentUrl())) return response(latest);
             if (!"PENDING".equals(latest.getStatus()))
                 return existingLinkOrReplacement(latest, registrationId, userId, eventId, organizerId,
-                        amount, description, provider);
+                        amount, description, provider, context);
             return new PaymentAuthorizationResponse(latest.getProviderOrderCode(), "PENDING", null,
                     "Payment link is being created; retry shortly");
         }
@@ -328,12 +359,12 @@ public class PaymentFinanceService {
             // The gateway says the link is expired, cancelled, failed or unknown. Its order code is still
             // taken, so the replacement has to be derived from the code being abandoned.
             return replaceLink(gateway, provider, row.getProviderOrderCode(), true, registrationId,
-                    userId, eventId, organizerId, amount, description);
+                    userId, eventId, organizerId, amount, description, context);
         }
         // A row minted by another gateway is not ours to inspect or replace; the caller asked for this
         // provider, so this registration gets a link from it.
         return replaceLink(providers.require(provider), provider, null, false, registrationId,
-                userId, eventId, organizerId, amount, description);
+                userId, eventId, organizerId, amount, description, context);
     }
 
     /**
@@ -349,14 +380,15 @@ public class PaymentFinanceService {
 
     private PaymentAuthorizationResponse mintLink(UUID registrationId, UUID userId, UUID eventId,
                                                   UUID organizerId, BigDecimal amount, String description,
-                                                  String provider) {
+                                                  String provider, PaymentContext context) {
         PaymentProvider gateway = providers.require(provider);
         for (int attempt = 0; attempt < MAX_ORDER_CODE_ATTEMPTS; attempt++) {
             // Commit the local identity before the gateway call. The code is deterministic, so a webhook
             // carrying it can always find this row even if the later URL update is the thing that fails.
             String orderCode = gateway.prepareOrderCode(registrationId, null, attempt);
-            PaymentLinkTransactions.ReserveResult reservation = linkTx.createIntent(
-                    registrationId, userId, eventId, organizerId, amount, description, provider, orderCode);
+            PaymentLinkTransactions.ReserveResult reservation = context.isBooking()
+                    ? linkTx.createIntent(registrationId, userId, eventId, organizerId, amount, description, provider, orderCode, context)
+                    : linkTx.createIntent(registrationId, userId, eventId, organizerId, amount, description, provider, orderCode);
             if (reservation == PaymentLinkTransactions.ReserveResult.CODE_TAKEN) continue;
             if (reservation == PaymentLinkTransactions.ReserveResult.EXISTS) {
                 com.prestigeplanner.payment.entity.PaymentAuthorization existing =
@@ -364,11 +396,12 @@ public class PaymentFinanceService {
                                 new ResponseStatusException(HttpStatus.CONFLICT,
                                         "Payment intent changed while it was being created"));
                 return existingLinkOrReplacement(existing, registrationId, userId, eventId, organizerId,
-                        amount, description, provider);
+                        amount, description, provider, context);
             }
             try {
-                PaymentAuthorization result = providers.authorize(provider, registrationId, userId, eventId,
-                        organizerId, amount, description, orderCode);
+                PaymentAuthorization result = context.isBooking()
+                        ? gateway.authorize(registrationId, userId, eventId, organizerId, amount, description, orderCode, context)
+                        : providers.authorize(provider, registrationId, userId, eventId, organizerId, amount, description, orderCode);
                 return complete(result, registrationId, userId, eventId, amount, provider);
             } catch (RuntimeException failure) {
                 // The intent is already committed. Leave it PENDING so the webhook can still map a link
@@ -385,12 +418,13 @@ public class PaymentFinanceService {
     private PaymentAuthorizationResponse replaceLink(PaymentProvider gateway, String provider,
                                                      String abandonedOrderCode, boolean sameGateway,
                                                      UUID registrationId, UUID userId, UUID eventId,
-                                                     UUID organizerId, BigDecimal amount, String description) {
+                                                     UUID organizerId, BigDecimal amount, String description, PaymentContext context) {
         for (int attempt = 0; attempt < MAX_ORDER_CODE_ATTEMPTS; attempt++) {
             String replacementCode = gateway.prepareOrderCode(registrationId,
                     sameGateway ? abandonedOrderCode : null, attempt);
-            PaymentLinkTransactions.ReserveResult reservation = linkTx.replaceIntent(
-                    registrationId, userId, eventId, organizerId, amount, description, provider, replacementCode);
+            PaymentLinkTransactions.ReserveResult reservation = context.isBooking()
+                    ? linkTx.replaceIntent(registrationId, userId, eventId, organizerId, amount, description, provider, replacementCode, context)
+                    : linkTx.replaceIntent(registrationId, userId, eventId, organizerId, amount, description, provider, replacementCode);
             if (reservation == PaymentLinkTransactions.ReserveResult.CODE_TAKEN) continue;
             if (reservation == PaymentLinkTransactions.ReserveResult.EXISTS) {
                 com.prestigeplanner.payment.entity.PaymentAuthorization existing =
@@ -398,9 +432,13 @@ public class PaymentFinanceService {
                                 new ResponseStatusException(HttpStatus.CONFLICT,
                                         "Payment settled while its link was being replaced"));
                 return existingLinkOrReplacement(existing, registrationId, userId, eventId, organizerId,
-                        amount, description, provider);
+                        amount, description, provider, context);
             }
-            PaymentAuthorization replacement = sameGateway
+            PaymentAuthorization replacement = context.isBooking()
+                    ? (sameGateway
+                        ? gateway.replace(registrationId, userId, eventId, organizerId, amount, description, abandonedOrderCode, replacementCode, context)
+                        : gateway.authorize(registrationId, userId, eventId, organizerId, amount, description, replacementCode, context))
+                    : sameGateway
                     ? gateway.replace(registrationId, userId, eventId, organizerId, amount, description,
                             abandonedOrderCode, replacementCode)
                     : providers.authorize(provider, registrationId, userId, eventId, organizerId, amount,
@@ -503,6 +541,16 @@ public class PaymentFinanceService {
                 return;
             }
             authorizations.markStatus(registrationId, "SUCCEEDED");
+            if ("SERVICE_BOOKING".equals(row.getPurpose())) {
+                String type = "marketplace.payment.succeeded";
+                UUID eventId = UUID.nameUUIDFromBytes((type + ":" + registrationId).getBytes(StandardCharsets.UTF_8));
+                String paidAt = Instant.now().toString();
+                var envelope = new KafkaEventEnvelope<>(eventId, type, "v1", paidAt, "payment-service",
+                        registrationId.toString(), registrationId, new PaymentWebhookService.BookingPaymentSucceeded(
+                        registrationId, row.getBookingId(), row.getPaymentKind(), paidAmount, row.getProvider(), paidAt));
+                outbox.append(eventId, type, registrationId, toJson(envelope));
+                return;
+            }
             String reference = snapshot.settlementReference();
             String providerEventId = (reference != null && !reference.isBlank())
                     ? reference
@@ -553,6 +601,11 @@ public class PaymentFinanceService {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "Payment has not been authorized");
         if (transactions.capture(registrationId) != 1) return false;
+        var authorization = authorizations.findByRegistrationId(registrationId).orElse(null);
+        if (authorization != null && "SERVICE_BOOKING".equals(authorization.getPurpose())) {
+            captureBooking(authorization, pending);
+            return true;
+        }
         if (pending != null && pending.organizerId() != null) {
             // The ledger moves first: it is the authority, and the projection below only mirrors it.
             // The credit is the escrow liability, not the payable: the money has arrived but it is not the
@@ -568,6 +621,42 @@ public class PaymentFinanceService {
             balances.recordRevenue(pending.organizerId(), pending.amount());
         }
         return true;
+    }
+
+    private void captureBooking(com.prestigeplanner.payment.entity.PaymentAuthorization authorization,
+                                PendingTransaction pending) {
+        if (pending == null || pending.organizerId() == null || authorization.getVendorId() == null
+                || authorization.getBookingId() == null || !"VENDOR".equals(authorization.getPayeeType())
+                || !pending.organizerId().equals(authorization.getUserId()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Th\u00f4ng tin thanh to\u00e1n booking kh\u00f4ng h\u1ee3p l\u1ec7");
+        UUID registrationId = authorization.getRegistrationId();
+        if ("DEPOSIT".equals(authorization.getPaymentKind())) {
+            UUID entry = journal.postEntry("CAPTURE", "REGISTRATION", registrationId, "capture:" + registrationId,
+                    "Booking deposit " + authorization.getBookingId(), List.of(
+                    Posting.debit(LedgerAccount.CASH_AT_PROVIDER, pending.organizerId(), pending.amount()),
+                    Posting.credit(LedgerAccount.ESCROW_LIABILITY, pending.organizerId(), pending.amount())));
+            if (entry == null) throw new IllegalStateException("Booking deposit already posted");
+            escrow.holdBooking(authorization, pending.organizerId(), pending.amount(), entry);
+        } else if ("SHORTFALL".equals(authorization.getPaymentKind())) {
+            if (settlements.markShortfallPaid(authorization.getBookingId(), authorization.getVendorId(),
+                    pending.organizerId(), pending.amount()) != 1)
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ph\u1ea7n c\u00f2n thi\u1ebfu \u0111\u00e3 thanh to\u00e1n ho\u1eb7c kh\u00f4ng h\u1ee3p l\u1ec7");
+            BigDecimal fee = escrow.fee(pending.amount());
+            BigDecimal net = pending.amount().subtract(fee);
+            List<Posting> postings = new ArrayList<>();
+            postings.add(Posting.debit(LedgerAccount.CASH_AT_PROVIDER, pending.organizerId(), pending.amount()));
+            if (fee.signum() > 0) postings.add(Posting.credit(LedgerAccount.PLATFORM_FEE_REVENUE, null, fee));
+            if (net.signum() > 0) postings.add(Posting.credit(LedgerAccount.VENDOR_PAYABLE, authorization.getVendorId(), net));
+            String key = "booking-shortfall:" + authorization.getBookingId();
+            UUID entry = journal.postEntry("CAPTURE", "REGISTRATION", registrationId, key,
+                    "Booking shortfall " + authorization.getBookingId(), postings);
+            if (entry == null) throw new IllegalStateException("Booking shortfall already posted");
+            if (fee.signum() > 0) transactions.insertPlatformFee(
+                    UUID.nameUUIDFromBytes((key + ":fee").getBytes(StandardCharsets.UTF_8)),
+                    authorization.getUserId(), pending.organizerId(), authorization.getEventId(), fee,
+                    "Ph\u00ed n\u1ec1n t\u1ea3ng booking " + authorization.getBookingId(), registrationId.toString());
+            vendorBalances.credit(authorization.getVendorId(), pending.amount(), net);
+        } else throw new ResponseStatusException(HttpStatus.CONFLICT, "Lo\u1ea1i thanh to\u00e1n booking kh\u00f4ng h\u1ee3p l\u1ec7");
     }
 
     @Transactional(readOnly = true)
@@ -690,8 +779,13 @@ public class PaymentFinanceService {
                     "Withdrawal rejected; the money returns to what the organizer can withdraw",
                     List.of(
                             Posting.debit(LedgerAccount.PAYOUT_CLEARING, withdrawal.organizerId(), withdrawal.amount()),
-                            Posting.credit(LedgerAccount.ORGANIZER_PAYABLE, withdrawal.organizerId(), withdrawal.amount())));
-            balances.restoreAvailable(withdrawal.organizerId(), withdrawal.amount());
+                            Posting.credit("VENDOR".equals(withdrawal.payeeType()) ? LedgerAccount.VENDOR_PAYABLE : LedgerAccount.ORGANIZER_PAYABLE, withdrawal.organizerId(), withdrawal.amount())));
+            if ("VENDOR".equals(withdrawal.payeeType())) {
+                if (vendorBalances.restoreAvailable(withdrawal.organizerId(), withdrawal.amount()) != 1)
+                    throw new IllegalStateException("Thi\u1ebfu s\u1ed1 d\u01b0 nh\u00e0 cung c\u1ea5p, c\u1ea7n \u0111\u1ed1i so\u00e1t");
+            } else {
+                balances.restoreAvailable(withdrawal.organizerId(), withdrawal.amount());
+            }
         } else {
             if (!withdrawals.hasProof(withdrawalId)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

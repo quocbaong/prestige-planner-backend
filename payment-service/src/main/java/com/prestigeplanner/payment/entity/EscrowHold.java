@@ -31,9 +31,18 @@ public class EscrowHold {
     @Id private UUID id;
     @Column(name = "registration_id", nullable = false, unique = true) private UUID registrationId;
     @Column(name = "organizer_id", nullable = false) private UUID organizerId;
+    @Builder.Default
+    @Column(nullable = false, length = 30) private String purpose = "TICKET_ORDER";
+    @Builder.Default
+    @Column(name = "payee_type", nullable = false, length = 20) private String payeeType = "ORGANIZER";
+    @Column(name = "vendor_id") private UUID vendorId;
+    @Column(name = "booking_id", length = 64) private String bookingId;
+    @Column(name = "payment_kind", length = 20) private String paymentKind;
     private BigDecimal amount;
     @Column(name = "fee_amount") private BigDecimal feeAmount;
     @Column(name = "net_amount") private BigDecimal netAmount;
+    @Builder.Default
+    @Column(name = "consumed_amount", nullable = false, precision = 19, scale = 2) private BigDecimal consumedAmount = BigDecimal.ZERO;
     private String status;
     @Column(name = "held_at") private Instant heldAt;
     @Column(name = "released_at") private Instant releasedAt;

@@ -39,6 +39,9 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(controllers = {PaymentFinanceController.class, PaymentWebhookController.class}, properties = "prestigeplanner.payment.persistence-enabled=true")
 @Import({PaymentSecurityConfig.class, PaymentServiceTokenFilter.class})
 class PaymentTokenTypeTest {
+    @org.springframework.boot.test.mock.mockito.MockBean
+    com.prestigeplanner.payment.service.BookingSettlementService bookingSettlement;
+
     private static final String ISSUER = "https://issuer.example";
     private static final UUID USER = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final RSAKey KEY;

@@ -121,10 +121,12 @@ public class EscrowService {
             if (blocked == null && (summary.getOrganizerCount() != 1
                     || !event.organizerId().toString().equals(summary.getOrganizerId())))
                 blocked = "Không thể xác minh sự kiện và nhà tổ chức";
+            if (blocked == null && holds.hasHeldBookingDeposit(summary.getEventId()))
+                blocked = "C\u00f2n \u0111\u01a1n d\u1ecbch v\u1ee5 c\u1ee7a s\u1ef1 ki\u1ec7n ch\u01b0a nghi\u1ec7m thu";
             BigDecimal fee = summary.getFeeAmount();
             return new EventEscrowSummary(summary.getEventId(), event == null ? null : event.title(),
                     event == null ? null : event.endDate(), event == null ? null : event.status(),
-                    summary.getHoldCount(), summary.getAmount(), fee, summary.getAmount().subtract(fee),
+                    summary.getHoldCount(), summary.getAmount(), fee, summary.getNetAmount(),
                     filter, "HELD".equals(filter) && blocked == null, blocked);
         }));
     }
@@ -136,10 +138,11 @@ public class EscrowService {
         Page<EscrowHold> found = eventId == null ? holds.findUnidentifiedHolds(filter, request)
                 : holds.findEventHolds(filter, eventId, request);
         return pageResult(found.map(h -> {
-            BigDecimal fee = "RELEASED".equals(filter) ? h.getFeeAmount() : fee(h.getAmount(), rate);
-            BigDecimal net = "RELEASED".equals(filter) ? h.getNetAmount() : h.getAmount().subtract(fee);
+            BigDecimal fee = "RELEASED".equals(filter) ? h.getFeeAmount() : ticketFee(h, fee(h.getAmount(), rate));
+            BigDecimal net = "RELEASED".equals(filter) ? h.getNetAmount() : ticketNet(h, fee);
             return EscrowHoldResponse.builder().id(h.getId()).registrationId(h.getRegistrationId())
-                    .organizerId(h.getOrganizerId()).eventId(eventId).amount(h.getAmount())
+                    .organizerId(h.getOrganizerId()).purpose(h.getPurpose()).payeeType(h.getPayeeType())
+                    .vendorId(h.getVendorId()).bookingId(h.getBookingId()).eventId(eventId).amount(h.getAmount())
                     .feeAmount(fee).netAmount(net).status(h.getStatus()).heldAt(h.getHeldAt())
                     .releasedAt(h.getReleasedAt()).updatedAt(h.getUpdatedAt()).build();
         }));
@@ -163,6 +166,16 @@ public class EscrowService {
     }
 
     @Transactional
+    public UUID holdBooking(PaymentAuthorization authorization, UUID organizerId, BigDecimal amount, UUID entry) {
+        UUID id = UUID.randomUUID();
+        if (holds.insertBookingIfNew(id, authorization.getRegistrationId(), organizerId, amount,
+                authorization.getVendorId(), authorization.getBookingId()) == 0)
+            return holds.findByRegistrationId(authorization.getRegistrationId()).orElseThrow().getId();
+        holds.insertTransition(UUID.randomUUID(), id, "PENDING", "HELD", null, "Booking deposit held", entry);
+        return id;
+    }
+
+    @Transactional
     public EscrowRelease release(UUID holdId, UUID actorId, String reason) {
         return transition(holdId, "RELEASED", actorId, reason);
     }
@@ -177,12 +190,15 @@ public class EscrowService {
     public String freezeForRefund(UUID registrationId, String reason) {
         EscrowHold hold = holds.findByRegistrationId(registrationId).orElse(null);
         if (hold == null) return "NO_HOLD";
+        rejectConsumedRefund(hold);
         if ("HELD".equals(hold.getStatus()) && holds.markRefundPending(hold.getId()) == 1) {
             holds.insertTransition(UUID.randomUUID(), hold.getId(), "HELD", "REFUND_PENDING", null,
                     reason == null || reason.isBlank() ? "Refund required" : reason, null);
             return "REFUND_PENDING";
         }
-        String status = holds.findById(hold.getId()).map(EscrowHold::getStatus).orElse(hold.getStatus());
+        EscrowHold current = holds.findById(hold.getId()).orElse(hold);
+        rejectConsumedRefund(current);
+        String status = current.getStatus();
         if ("RELEASED".equals(status)) {
             log.error("REFUND REQUIRED for registration {} but its escrow was already released to organizer {}",
                     registrationId, hold.getOrganizerId());
@@ -200,6 +216,7 @@ public class EscrowService {
         EscrowHold hold = holds.findByRegistrationId(registrationId).orElse(null);
         if (hold == null) return "NO_HOLD";
         if ("REFUNDED".equals(hold.getStatus())) return "REFUNDED";
+        rejectConsumedRefund(hold);
         if (!Set.of("HELD", "REFUND_PENDING").contains(hold.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Escrow for registration " + registrationId
                     + " was already released to the organizer; recover the refund manually");
@@ -212,6 +229,7 @@ public class EscrowService {
         // A concurrent call posted the same refund first; its transaction owns the status change.
         if (entry == null) return "REFUNDED";
         if (holds.markRefunded(hold.getId()) != 1) {
+            holds.findById(hold.getId()).ifPresent(this::rejectConsumedRefund);
             throw new IllegalStateException("Escrow hold " + hold.getId() + " changed while it was being refunded");
         }
         holds.insertTransition(UUID.randomUUID(), hold.getId(), hold.getStatus(), "REFUNDED", actorId, reason, entry);
@@ -224,6 +242,12 @@ public class EscrowService {
         return "REFUNDED";
     }
 
+    private void rejectConsumedRefund(EscrowHold hold) {
+        if (hold.getConsumedAmount() != null && hold.getConsumedAmount().signum() > 0)
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Tiền vé đã được dùng để thanh toán nhà cung cấp; xử lý thủ công");
+    }
+
     /** Verify the event outside the transaction, then release its holds atomically. */
     @Transactional(propagation = Propagation.NEVER)
     public List<EscrowRelease> releaseEvent(UUID eventId, UUID actorId, String reason) {
@@ -233,6 +257,8 @@ public class EscrowService {
         String blocked = eventEligibility(event);
         if (blocked != null) throw new ResponseStatusException(HttpStatus.CONFLICT, blocked);
         return tx.execute(status -> {
+            if (holds.hasHeldBookingDeposit(eventId))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "C\u00f2n \u0111\u01a1n d\u1ecbch v\u1ee5 c\u1ee7a s\u1ef1 ki\u1ec7n ch\u01b0a nghi\u1ec7m thu");
             List<UUID> holdIds = holds.findHeldIdsByEventId(eventId);
             if (holdIds.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "No held escrow for this event");
             return holdIds.stream().map(id -> transition(id, "RELEASED", actorId, reason, event)).toList();
@@ -253,12 +279,13 @@ public class EscrowService {
                 event = eventCache.get(auth.getEventId());
             }
             String eligibility = eligibility(h, event);
-            BigDecimal fee = h.getFeeAmount() != null && h.getFeeAmount().signum() > 0 ? h.getFeeAmount() : fee(h.getAmount());
-            BigDecimal net = h.getNetAmount() != null && h.getNetAmount().signum() > 0 ? h.getNetAmount() : h.getAmount().subtract(fee);
+            BigDecimal fee = "RELEASED".equals(h.getStatus()) ? h.getFeeAmount() : ticketFee(h, fee(h.getAmount()));
+            BigDecimal net = "RELEASED".equals(h.getStatus()) ? h.getNetAmount() : ticketNet(h, fee);
             return EscrowHoldResponse.builder()
                     .id(h.getId())
                     .registrationId(h.getRegistrationId())
-                    .organizerId(h.getOrganizerId())
+                    .organizerId(h.getOrganizerId()).purpose(h.getPurpose()).payeeType(h.getPayeeType())
+                    .vendorId(h.getVendorId()).bookingId(h.getBookingId())
                     .eventId(auth == null ? null : auth.getEventId())
                     .eventTitle(event == null ? null : event.title())
                     .eventEndDate(event == null ? null : event.endDate())
@@ -290,6 +317,8 @@ public class EscrowService {
         if (reason == null || reason.isBlank()) throw new IllegalArgumentException("An escrow transition needs a reason");
         EscrowHold hold = holds.findById(holdId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Escrow hold not found: " + holdId));
+        if ("SERVICE_BOOKING".equals(hold.getPurpose()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Kho\u1ea3n booking ph\u1ea3i \u0111\u01b0\u1ee3c quy\u1ebft to\u00e1n cho nh\u00e0 cung c\u1ea5p");
         String to = requested == null ? "" : requested.trim().toUpperCase(Locale.ROOT);
         if (!ALLOWED.getOrDefault(hold.getStatus(), Set.of()).contains(to)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -309,23 +338,26 @@ public class EscrowService {
         if (amount == null || amount.signum() <= 0) {
             throw new IllegalStateException("Escrow hold " + holdId + " carries no money to release");
         }
-        BigDecimal fee = fee(amount);
-        BigDecimal net = amount.subtract(fee);
-        // The debit is the whole hold and the credits are carved out of it, so the entry balances by
-        // construction instead of by hoping the fee and the remainder add up.
+        BigDecimal consumed = hold.getConsumedAmount() == null ? BigDecimal.ZERO : hold.getConsumedAmount();
+        if (consumed.compareTo(amount) >= 0)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ti\u1ec1n v\u00e9 \u0111\u00e3 \u0111\u01b0\u1ee3c s\u1eed d\u1ee5ng h\u1ebft");
+        BigDecimal remaining = amount.subtract(consumed);
+        BigDecimal fee = ticketFee(hold, fee(amount));
+        BigDecimal net = remaining.subtract(fee);
+        // Consumed money has already left escrow; only the remaining balance is released.
         List<Posting> postings = new ArrayList<>();
-        postings.add(Posting.debit(LedgerAccount.ESCROW_LIABILITY, hold.getOrganizerId(), amount));
+        if (remaining.signum() > 0) postings.add(Posting.debit(LedgerAccount.ESCROW_LIABILITY, hold.getOrganizerId(), remaining));
         if (fee.signum() > 0) postings.add(Posting.credit(LedgerAccount.PLATFORM_FEE_REVENUE, null, fee));
         if (net.signum() > 0) postings.add(Posting.credit(LedgerAccount.ORGANIZER_PAYABLE, hold.getOrganizerId(), net));
 
-        UUID entry = journal.postEntry("ESCROW_RELEASE", "ESCROW_HOLD", holdId, "escrow-release:" + holdId,
+        UUID entry = remaining.signum() == 0 ? null : journal.postEntry("ESCROW_RELEASE", "ESCROW_HOLD", holdId, "escrow-release:" + holdId,
                 "Escrow released for registration " + hold.getRegistrationId() + ": " + reason, postings);
-        if (entry == null) {
+        if (remaining.signum() > 0 && entry == null) {
             // The idempotency key was already used, so the money has moved before and only the status can
             // be behind. Answering 409 is the truth: this call did not release anything.
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Escrow hold " + holdId + " was already released");
         }
-        if (holds.markReleased(holdId, fee, net) != 1) {
+        if (holds.markTicketReleased(holdId, fee, net, consumed) != 1) {
             // The ledger has posted but the row would not move: refuse rather than leave the two apart.
             throw new IllegalStateException("Escrow hold " + holdId + " changed while it was being released");
         }
@@ -335,10 +367,47 @@ public class EscrowService {
         return new EscrowRelease(holdId, hold.getRegistrationId(), to, amount, fee, net);
     }
 
+    @Transactional
+    public EscrowRelease releaseBooking(EscrowHold hold, String reason) {
+        if (!"SERVICE_BOOKING".equals(hold.getPurpose()) || !"DEPOSIT".equals(hold.getPaymentKind())
+                || !"HELD".equals(hold.getStatus()) || hold.getVendorId() == null)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Khoản đặt cọc không thể quyết toán");
+        BigDecimal amount = hold.getAmount();
+        BigDecimal fee = fee(amount);
+        BigDecimal net = amount.subtract(fee);
+        List<Posting> postings = new ArrayList<>();
+        postings.add(Posting.debit(LedgerAccount.ESCROW_LIABILITY, hold.getOrganizerId(), amount));
+        if (fee.signum() > 0) postings.add(Posting.credit(LedgerAccount.PLATFORM_FEE_REVENUE, null, fee));
+        if (net.signum() > 0) postings.add(Posting.credit(LedgerAccount.VENDOR_PAYABLE, hold.getVendorId(), net));
+        UUID entry = journal.postEntry("ESCROW_RELEASE", "ESCROW_HOLD", hold.getId(),
+                "escrow-release:" + hold.getId(), reason, postings);
+        if (entry == null || holds.markReleased(hold.getId(), fee, net) != 1)
+            throw new IllegalStateException("Booking deposit changed during settlement");
+        recordPlatformFee(hold, fee);
+        holds.insertTransition(UUID.randomUUID(), hold.getId(), "HELD", "RELEASED", null, reason, entry);
+        return new EscrowRelease(hold.getId(), hold.getRegistrationId(), "RELEASED", amount, fee, net);
+    }
+
     private String eligibility(EscrowHold hold, EventSnapshot event) {
+        if ("SERVICE_BOOKING".equals(hold.getPurpose())) return "Kho\u1ea3n booking ph\u1ea3i \u0111\u01b0\u1ee3c quy\u1ebft to\u00e1n cho nh\u00e0 cung c\u1ea5p";
         if (event == null || event.organizerId() == null || !event.organizerId().equals(hold.getOrganizerId()))
             return "Không thể xác minh sự kiện và nhà tổ chức";
-        return eventEligibility(event);
+        String blocked = eventEligibility(event);
+        if (blocked == null && holds.hasHeldBookingDeposit(event.eventId()))
+            return "C\u00f2n \u0111\u01a1n d\u1ecbch v\u1ee5 c\u1ee7a s\u1ef1 ki\u1ec7n ch\u01b0a nghi\u1ec7m thu";
+        if (blocked == null && hold.getConsumedAmount() != null && hold.getConsumedAmount().compareTo(hold.getAmount()) >= 0)
+            return "Ti\u1ec1n v\u00e9 \u0111\u00e3 \u0111\u01b0\u1ee3c s\u1eed d\u1ee5ng h\u1ebft";
+        return blocked;
+    }
+
+    private BigDecimal ticketFee(EscrowHold hold, BigDecimal fee) {
+        BigDecimal consumed = hold.getConsumedAmount() == null ? BigDecimal.ZERO : hold.getConsumedAmount();
+        return fee.min(hold.getAmount().subtract(consumed).max(BigDecimal.ZERO));
+    }
+
+    private BigDecimal ticketNet(EscrowHold hold, BigDecimal fee) {
+        BigDecimal consumed = hold.getConsumedAmount() == null ? BigDecimal.ZERO : hold.getConsumedAmount();
+        return hold.getAmount().subtract(fee).subtract(consumed).max(BigDecimal.ZERO);
     }
 
     private String eventEligibility(EventSnapshot event) {
@@ -368,7 +437,7 @@ public class EscrowService {
      * without a fee rather than refusing money the organizer has already earned -- and says so in the log,
      * because a silent zero here would hide a mistyped setting forever.
      */
-    private BigDecimal fee(BigDecimal amount) {
+    public BigDecimal fee(BigDecimal amount) {
         return fee(amount, commissionRate());
     }
 

@@ -53,6 +53,8 @@ public class PayOsPaymentStrategy implements PaymentProvider {
     private final ObjectMapper json;
     private final String returnUrl;
     private final String cancelUrl;
+    private final String bookingReturnUrl;
+    private final String bookingCancelUrl;
     private final Duration webhookMaxAge;
     private final Duration linkExpiry;
 
@@ -65,6 +67,23 @@ public class PayOsPaymentStrategy implements PaymentProvider {
             @Value("${prestigeplanner.payment.payos.webhook-max-age-seconds}") long webhookMaxAgeSeconds,
             @Value("${prestigeplanner.payment.payos.expiry-minutes:30}") long expiryMinutes,
             ObjectMapper json) {
+        this(clientId, apiKey, checksumKey, returnUrl, cancelUrl, webhookMaxAgeSeconds, expiryMinutes, json,
+                "http://localhost:5173/organizer/services/booking-payment-result?status=success",
+                "http://localhost:5173/organizer/services/booking-payment-result?status=cancel");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PayOsPaymentStrategy(
+            @Value("${prestigeplanner.payment.payos.client-id}") String clientId,
+            @Value("${prestigeplanner.payment.payos.api-key}") String apiKey,
+            @Value("${prestigeplanner.payment.payos.checksum-key}") String checksumKey,
+            @Value("${prestigeplanner.payment.payos.return-url}") String returnUrl,
+            @Value("${prestigeplanner.payment.payos.cancel-url}") String cancelUrl,
+            @Value("${prestigeplanner.payment.payos.webhook-max-age-seconds}") long webhookMaxAgeSeconds,
+            @Value("${prestigeplanner.payment.payos.expiry-minutes:30}") long expiryMinutes,
+            ObjectMapper json,
+            @Value("${prestigeplanner.payment.payos.booking-return-url:http://localhost:5173/organizer/services/booking-payment-result?status=success}") String bookingReturnUrl,
+            @Value("${prestigeplanner.payment.payos.booking-cancel-url:http://localhost:5173/organizer/services/booking-payment-result?status=cancel}") String bookingCancelUrl) {
         requireCredential(clientId, "PAYOS_CLIENT_ID");
         requireCredential(apiKey, "PAYOS_API_KEY");
         requireCredential(checksumKey, "PAYOS_CHECKSUM_KEY");
@@ -74,6 +93,8 @@ public class PayOsPaymentStrategy implements PaymentProvider {
                 .checksumKey(checksumKey)
                 .build());
         this.json = json;
+        this.bookingReturnUrl = bookingReturnUrl;
+        this.bookingCancelUrl = bookingCancelUrl;
         this.returnUrl = returnUrl;
         this.cancelUrl = cancelUrl;
         this.webhookMaxAge = Duration.ofSeconds(webhookMaxAgeSeconds);
@@ -143,13 +164,40 @@ public class PayOsPaymentStrategy implements PaymentProvider {
         return create(registrationId, eventId, parsePreparedCode(providerOrderCode), amount);
     }
 
+    @Override
+    public PaymentAuthorization authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                          BigDecimal amount, String description, String providerOrderCode, PaymentContext context) {
+        return create(registrationId, eventId, parsePreparedCode(providerOrderCode), amount, context);
+    }
+
+    @Override
+    public PaymentAuthorization replace(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                        BigDecimal amount, String description, String abandonedOrderCode,
+                                        String providerOrderCode, PaymentContext context) {
+        return create(registrationId, eventId, parsePreparedCode(providerOrderCode), amount, context);
+    }
+
+    String redirectUrl(boolean cancel, UUID registrationId, UUID eventId, PaymentContext context) {
+        if (context.isBooking()) {
+            String base = cancel ? bookingCancelUrl : bookingReturnUrl;
+            return base + (base.contains("?") ? "&" : "?") + "bookingId="
+                    + java.net.URLEncoder.encode(context.bookingId(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        return dynamicUrl(cancel ? cancelUrl : returnUrl, registrationId, eventId);
+    }
+
     private PaymentAuthorization create(UUID registrationId, UUID eventId, long orderCode, BigDecimal amount) {
+        return create(registrationId, eventId, orderCode, amount, PaymentContext.TICKET);
+    }
+
+    private PaymentAuthorization create(UUID registrationId, UUID eventId, long orderCode, BigDecimal amount,
+                                        PaymentContext context) {
         if (amount.stripTrailingZeros().scale() > 0) {
             throw new IllegalArgumentException("PayOS settles whole dong, and this amount is not whole: " + amount);
         }
         long dong = amount.longValueExact();
-        String effectiveReturnUrl = dynamicUrl(returnUrl, registrationId, eventId);
-        String effectiveCancelUrl = dynamicUrl(cancelUrl, registrationId, eventId);
+        String effectiveReturnUrl = redirectUrl(false, registrationId, eventId, context);
+        String effectiveCancelUrl = redirectUrl(true, registrationId, eventId, context);
         CreatePaymentLinkRequest request = CreatePaymentLinkRequest.builder()
                 .orderCode(orderCode)
                 .amount(dong)

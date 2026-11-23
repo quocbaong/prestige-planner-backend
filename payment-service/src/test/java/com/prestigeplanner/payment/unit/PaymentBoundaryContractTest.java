@@ -11,6 +11,7 @@ import java.util.Arrays;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PaymentBoundaryContractTest {
+
     /** Only a verified webhook may settle a payment; no controller route may call capture. */
     @Test
     void noHttpRouteCanSettleAPaymentDirectly() {

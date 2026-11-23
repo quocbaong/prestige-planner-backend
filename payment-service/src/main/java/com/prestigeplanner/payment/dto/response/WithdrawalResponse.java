@@ -15,6 +15,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class WithdrawalResponse {
     private UUID id;
+    private String payeeType;
+    private UUID payeeId;
     private BigDecimal amount;
     private String bankName;
     private String bankAccount;

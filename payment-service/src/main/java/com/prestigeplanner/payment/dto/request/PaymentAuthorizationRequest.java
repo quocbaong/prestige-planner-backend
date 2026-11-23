@@ -1,6 +1,10 @@
 package com.prestigeplanner.payment.dto.request;
 
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -25,4 +29,23 @@ public class PaymentAuthorizationRequest {
      */
     @NotNull 
     private String provider;
+    @Builder.Default
+    @Pattern(regexp = "TICKET_ORDER|SERVICE_BOOKING")
+    private String purpose = "TICKET_ORDER";
+    @Builder.Default
+    @Pattern(regexp = "ORGANIZER|VENDOR")
+    private String payeeType = "ORGANIZER";
+    private UUID vendorId;
+    @Size(max = 64)
+    private String bookingId;
+    @Pattern(regexp = "DEPOSIT|SHORTFALL")
+    private String paymentKind;
+
+    @JsonIgnore
+    @AssertTrue(message = "Thanh to\u00e1n d\u1ecbch v\u1ee5 c\u1ea7n m\u00e3 \u0111\u01a1n thu\u00ea, nh\u00e0 cung c\u1ea5p v\u00e0 lo\u1ea1i thanh to\u00e1n")
+    public boolean isBookingPaymentValid() {
+        return !"SERVICE_BOOKING".equals(purpose)
+                || (bookingId != null && !bookingId.isBlank() && vendorId != null && paymentKind != null);
+    }
+
 }

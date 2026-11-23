@@ -24,11 +24,12 @@ class PaymentObligationsControllerTest {
     private final OrganizerFinanceBalanceRepository balances = mock(OrganizerFinanceBalanceRepository.class);
     private final WithdrawalRepository withdrawals = mock(WithdrawalRepository.class);
     private final EscrowHoldRepository holds = mock(EscrowHoldRepository.class);
+    private final com.prestigeplanner.payment.service.JournalService journal = mock(com.prestigeplanner.payment.service.JournalService.class);
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        var service = new PaymentObligationsService(balances, withdrawals, holds);
+        var service = new PaymentObligationsService(balances, withdrawals, holds, journal);
         mvc = MockMvcBuilders.standaloneSetup(new PaymentObligationsController(service))
                 .addFilters(new PaymentServiceTokenFilter("expected")).build();
     }
@@ -85,5 +86,28 @@ class PaymentObligationsControllerTest {
         mvc.perform(get(path).param("organizerId", organizerId.toString())
                 .header("X-Service-Token", "wrong")).andExpect(status().isForbidden());
         verifyNoInteractions(balances, withdrawals, holds);
+    }
+
+    @Test
+    void vendorObligationsAcceptUserAndRoleAndRequireToken() throws Exception {
+        when(journal.vendorPayable(organizerId)).thenReturn(BigDecimal.ONE);
+        when(withdrawals.countVendorOpenObligations(organizerId)).thenReturn(2L);
+        when(holds.countVendorOpenObligations(organizerId)).thenReturn(3L);
+        mvc.perform(get("/api/v1/internal/finance/obligations").param("userId", organizerId.toString())
+                .param("role", "VENDOR").header("X-Service-Token", "expected"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.clear").value(false))
+                .andExpect(jsonPath("$.blockers.length()").value(3));
+        mvc.perform(get("/api/v1/internal/finance/obligations").param("userId", organizerId.toString())
+                .param("role", "VENDOR")).andExpect(status().isForbidden());
+        verifyNoInteractions(balances);
+    }
+
+    @Test
+    void invalidObligationParametersReturn400() throws Exception {
+        mvc.perform(get("/api/v1/internal/finance/obligations").header("X-Service-Token", "expected"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/internal/finance/obligations").param("userId", organizerId.toString())
+                .param("role", "ATTENDEE").header("X-Service-Token", "expected"))
+                .andExpect(status().isBadRequest());
     }
 }

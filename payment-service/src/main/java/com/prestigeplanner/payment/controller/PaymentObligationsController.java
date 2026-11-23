@@ -20,7 +20,13 @@ public class PaymentObligationsController {
     }
 
     @GetMapping("/obligations")
-    public ObligationsResponse obligations(@RequestParam UUID organizerId) {
-        return service.obligations(organizerId);
+    public ObligationsResponse obligations(@RequestParam(required = false) UUID organizerId,
+                                           @RequestParam(required = false) UUID userId,
+                                           @RequestParam(required = false) String role) {
+        if (organizerId != null && userId == null && role == null) return service.obligations(organizerId);
+        if (userId == null || role == null || organizerId != null)
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "C\u1ea7n userId v\u00e0 role ho\u1eb7c organizerId");
+        return service.obligations(userId, role);
     }
 }

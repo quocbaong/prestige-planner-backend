@@ -86,6 +86,11 @@ public class JournalService {
         return ledger.netCredit(LedgerAccount.ORGANIZER_PAYABLE.name(), organizerId);
     }
 
+    @Transactional(readOnly = true)
+    public BigDecimal vendorPayable(UUID vendorId) {
+        return ledger.netCredit(LedgerAccount.VENDOR_PAYABLE.name(), vendorId);
+    }
+
     private void requireBalanced(List<Posting> postings) {
         if (postings == null || postings.isEmpty()) {
             throw new IllegalArgumentException("A journal entry needs at least one line");

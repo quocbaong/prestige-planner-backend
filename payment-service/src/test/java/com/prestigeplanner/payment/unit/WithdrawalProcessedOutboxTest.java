@@ -177,4 +177,44 @@ class WithdrawalProcessedOutboxTest {
     private void verifyNoUserLookup() {
         verify(users, never()).email(any());
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"REJECTED", "COMPLETED"})
+    void vendorWithdrawalUsesSameGuardedAdminProcess(String status) {
+        var vendorBalances = mock(com.prestigeplanner.payment.repository.VendorFinanceBalanceRepository.class);
+        var vendorService = new PaymentFinanceService(authorizations, transactions, withdrawals, balances,
+                journal, settings, providers, outbox, users, new TransactionTemplate(transactionManager),
+                new ObjectMapper(), escrow, mock(com.prestigeplanner.payment.service.PaymentLinkTransactions.class),
+                mock(com.prestigeplanner.payment.repository.BookingSettlementRepository.class), vendorBalances);
+        UUID id = UUID.randomUUID(), vendor = UUID.randomUUID(), admin = UUID.randomUUID();
+        BigDecimal amount = new BigDecimal("1000");
+        when(withdrawals.findSnapshotById(id)).thenReturn(Optional.of(new WithdrawalRepository.WithdrawalSnapshot(
+                id, vendor, amount, "Bank", "123", "Vendor", "PROCESSING", "VENDOR")));
+        when(users.email(vendor)).thenReturn("vendor@example.test");
+        when(withdrawals.findResponseById(id)).thenReturn(Optional.of(WithdrawalResponse.builder()
+                .id(id).payeeType("VENDOR").payeeId(vendor).status(status).build()));
+        when(withdrawals.reject(id, admin, "note")).thenReturn(true);
+        when(vendorBalances.restoreAvailable(vendor, amount)).thenReturn(1);
+        when(withdrawals.hasProof(id)).thenReturn(true);
+        when(withdrawals.complete(eq(id), eq(admin), eq("note"), eq("REF"), any())).thenReturn(true);
+        assertThat(vendorService.processWithdrawal(id, admin, status, "note", "REF").getPayeeType()).isEqualTo("VENDOR");
+        if ("REJECTED".equals(status)) {
+            verify(vendorBalances).restoreAvailable(vendor, amount);
+            verify(journal).post(eq("WITHDRAWAL_REJECTED"), eq("WITHDRAWAL"), eq(id), any(), any(),
+                    argThat(p -> moves(p, LedgerAccount.PAYOUT_CLEARING, LedgerAccount.VENDOR_PAYABLE, amount)));
+        } else {
+            verifyNoVendorRestore(vendorBalances);
+            verify(journal).post(eq("WITHDRAWAL_PAID"), eq("WITHDRAWAL"), eq(id), any(), any(),
+                    argThat(p -> moves(p, LedgerAccount.PAYOUT_CLEARING, LedgerAccount.CASH_AT_PROVIDER, amount)));
+        }
+        verify(balances, never()).restoreAvailable(any(), any());
+        when(withdrawals.reject(id, admin, "note")).thenReturn(false);
+        when(withdrawals.complete(eq(id), eq(admin), eq("note"), eq("REF"), any())).thenReturn(false);
+        assertThatThrownBy(() -> vendorService.processWithdrawal(id, admin, status, "note", "REF"))
+                .isInstanceOf(ResponseStatusException.class);
+    }
+
+    private void verifyNoVendorRestore(com.prestigeplanner.payment.repository.VendorFinanceBalanceRepository repository) {
+        verify(repository, never()).restoreAvailable(any(), any());
+    }
 }

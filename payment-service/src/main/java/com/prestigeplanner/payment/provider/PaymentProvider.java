@@ -51,6 +51,18 @@ public interface PaymentProvider {
         return replace(registrationId, userId, eventId, organizerId, amount, description, abandonedOrderCode);
     }
 
+    default PaymentAuthorization authorize(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                           BigDecimal amount, String description, String providerOrderCode,
+                                           PaymentContext context) {
+        return authorize(registrationId, userId, eventId, organizerId, amount, description, providerOrderCode);
+    }
+
+    default PaymentAuthorization replace(UUID registrationId, UUID userId, UUID eventId, UUID organizerId,
+                                         BigDecimal amount, String description, String abandonedOrderCode,
+                                         String providerOrderCode, PaymentContext context) {
+        return replace(registrationId, userId, eventId, organizerId, amount, description, abandonedOrderCode, providerOrderCode);
+    }
+
     /**
      * The gateway's id for the link this registration is about to create.
      *

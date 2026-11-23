@@ -81,7 +81,7 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     int capture(@Param("registrationId") UUID registrationId);
 
     @Query("select coalesce(sum(t.amount), 0) from PaymentTransaction t "
-            + "where t.organizerId = :organizerId and t.status = 'SUCCESS' and t.type = :type")
+            + "where t.organizerId = :organizerId and t.status = 'SUCCESS' and t.type = :type and not exists (select a.id from PaymentAuthorization a where a.purpose = 'SERVICE_BOOKING' and (a.registrationId = t.registrationId or cast(a.registrationId as string) = t.reference))")
     BigDecimal successfulAmount(@Param("organizerId") UUID organizerId, @Param("type") String type);
 
     @Query("select coalesce(sum(t.amount), 0) from PaymentTransaction t "
@@ -90,7 +90,7 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     @Query("select new com.prestigeplanner.payment.dto.response.TransactionResponse("
             + "t.id,t.eventId,t.eventTitle,t.userName,t.userEmail,t.amount,t.fee,t.type,t.status,t.paymentMethod,t.description,t.createdAt) "
-            + "from PaymentTransaction t where t.organizerId = :organizerId and t.status = 'SUCCESS' order by t.createdAt desc")
+            + "from PaymentTransaction t where t.organizerId = :organizerId and t.status = 'SUCCESS' and not exists (select a.id from PaymentAuthorization a where a.purpose = 'SERVICE_BOOKING' and (a.registrationId = t.registrationId or cast(a.registrationId as string) = t.reference)) order by t.createdAt desc")
     List<TransactionResponse> findByOrganizer(@Param("organizerId") UUID organizerId);
 
     @Query("select new com.prestigeplanner.payment.dto.response.TransactionResponse("
@@ -99,37 +99,37 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     List<TransactionResponse> findAllResponses();
 
     @Query(value = "select date_trunc('day', created_at) as bucket, coalesce(sum(amount),0) as revenue, count(*) as count "
-            + "from transactions where organizer_id=:organizerId and status='SUCCESS' "
+            + "from transactions where organizer_id=:organizerId and status='SUCCESS' and not exists (select 1 from payment_authorizations a where a.purpose='SERVICE_BOOKING' and (a.registration_id=transactions.registration_id or cast(a.registration_id as text)=transactions.reference)) "
             + "and (:ticketSalesOnly = false or type='TICKET_SALE') group by 1 order by 1", nativeQuery = true)
     List<Map<String, Object>> metricsByDay(@Param("organizerId") UUID organizerId, @Param("ticketSalesOnly") boolean ticketSalesOnly);
 
     @Query(value = "select date_trunc('month', created_at) as bucket, coalesce(sum(amount),0) as revenue, count(*) as count "
-            + "from transactions where organizer_id=:organizerId and status='SUCCESS' "
+            + "from transactions where organizer_id=:organizerId and status='SUCCESS' and not exists (select 1 from payment_authorizations a where a.purpose='SERVICE_BOOKING' and (a.registration_id=transactions.registration_id or cast(a.registration_id as text)=transactions.reference)) "
             + "and (:ticketSalesOnly = false or type='TICKET_SALE') group by 1 order by 1", nativeQuery = true)
     List<Map<String, Object>> metricsByMonth(@Param("organizerId") UUID organizerId, @Param("ticketSalesOnly") boolean ticketSalesOnly);
 
     @Query(value = "select event_id as bucket, coalesce(sum(amount),0) as revenue, count(*) as count "
-            + "from transactions where organizer_id=:organizerId and status='SUCCESS' "
+            + "from transactions where organizer_id=:organizerId and status='SUCCESS' and not exists (select 1 from payment_authorizations a where a.purpose='SERVICE_BOOKING' and (a.registration_id=transactions.registration_id or cast(a.registration_id as text)=transactions.reference)) "
             + "and (:ticketSalesOnly = false or type='TICKET_SALE') group by 1 order by 1", nativeQuery = true)
     List<Map<String, Object>> metricsByEvent(@Param("organizerId") UUID organizerId, @Param("ticketSalesOnly") boolean ticketSalesOnly);
 
     @Query(value = "select cast(date_trunc('day', created_at) as text) as \"groupKey\", "
             + "coalesce(max(event_title),cast(date_trunc('day', created_at) as text)) as \"groupLabel\", "
             + "coalesce(sum(amount),0) as revenue, count(*) as count from transactions "
-            + "where organizer_id=:organizerId and status='SUCCESS' and type='TICKET_SALE' "
+            + "where organizer_id=:organizerId and status='SUCCESS' and not exists (select 1 from payment_authorizations a where a.purpose='SERVICE_BOOKING' and (a.registration_id=transactions.registration_id or cast(a.registration_id as text)=transactions.reference)) and type='TICKET_SALE' "
             + "group by 1 order by 1", nativeQuery = true)
     List<Map<String, Object>> ticketMetricsByDay(@Param("organizerId") UUID organizerId);
 
     @Query(value = "select cast(date_trunc('month', created_at) as text) as \"groupKey\", "
             + "coalesce(max(event_title),cast(date_trunc('month', created_at) as text)) as \"groupLabel\", "
             + "coalesce(sum(amount),0) as revenue, count(*) as count from transactions "
-            + "where organizer_id=:organizerId and status='SUCCESS' and type='TICKET_SALE' "
+            + "where organizer_id=:organizerId and status='SUCCESS' and not exists (select 1 from payment_authorizations a where a.purpose='SERVICE_BOOKING' and (a.registration_id=transactions.registration_id or cast(a.registration_id as text)=transactions.reference)) and type='TICKET_SALE' "
             + "group by 1 order by 1", nativeQuery = true)
     List<Map<String, Object>> ticketMetricsByMonth(@Param("organizerId") UUID organizerId);
 
     @Query(value = "select cast(event_id as text) as \"groupKey\", coalesce(max(event_title),cast(event_id as text)) as \"groupLabel\", "
             + "coalesce(sum(amount),0) as revenue, count(*) as count from transactions "
-            + "where organizer_id=:organizerId and status='SUCCESS' and type='TICKET_SALE' "
+            + "where organizer_id=:organizerId and status='SUCCESS' and not exists (select 1 from payment_authorizations a where a.purpose='SERVICE_BOOKING' and (a.registration_id=transactions.registration_id or cast(a.registration_id as text)=transactions.reference)) and type='TICKET_SALE' "
             + "group by 1 order by 1", nativeQuery = true)
     List<Map<String, Object>> ticketMetricsByEvent(@Param("organizerId") UUID organizerId);
 

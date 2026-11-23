@@ -66,6 +66,8 @@ prestigeplanner:
     outbox-publisher-delay-ms: ${PAYMENT_OUTBOX_PUBLISHER_DELAY_MS:1000}
     event-service-url: ${EVENT_SERVICE_URL:http://localhost:8083}
     event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-event-token}
+    marketplace-service-url: ${MARKETPLACE_SERVICE_URL:http://localhost:8087}
+    marketplace-token: ${CHAT_MARKETPLACE_INTERNAL_TOKEN:}
     user-service-url: ${USER_SERVICE_URL:http://localhost:8082}
     # The webhook is the only path that settles a payment, so a delivery that never arrives has to be
     # recoverable: this job asks the gateway itself about authorisations the webhook left PENDING. The grace
@@ -93,6 +95,8 @@ prestigeplanner:
       # Browser redirects belong to the frontend, not to this service or the gateway.
       return-url: ${PAYOS_RETURN_URL:http://localhost:5173/payment-result?status=success}
       cancel-url: ${PAYOS_CANCEL_URL:http://localhost:5173/payment-result?status=cancel}
+      booking-return-url: ${PAYOS_BOOKING_RETURN_URL:http://localhost:5173/organizer/services/booking-payment-result?status=success}
+      booking-cancel-url: ${PAYOS_BOOKING_CANCEL_URL:http://localhost:5173/organizer/services/booking-payment-result?status=cancel}
       # Where PayOS should POST a paid order. Registered with PayOS at boot when set (local ngrok or the
       # public gateway); left blank it must be configured in the PayOS dashboard instead.
       webhook-url: ${PAYOS_WEBHOOK_URL:}

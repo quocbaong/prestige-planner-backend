@@ -95,10 +95,15 @@ public class WithdrawalProofService {
 
     @Transactional(readOnly = true)
     public Proof get(UUID withdrawalId, UUID organizerId) {
+        return get(withdrawalId, organizerId, "ORGANIZER");
+    }
+
+    @Transactional(readOnly = true)
+    public Proof get(UUID withdrawalId, UUID organizerId, String payeeType) {
         String sql = "SELECT p.content_type, p.content FROM withdrawal_proofs p "
                 + "JOIN withdrawal_requests w ON w.id = p.withdrawal_id WHERE w.id = ?";
-        Object[] params = organizerId == null ? new Object[]{withdrawalId} : new Object[]{withdrawalId, organizerId};
-        if (organizerId != null) sql += " AND w.organizer_id = ? AND w.status = 'COMPLETED'";
+        Object[] params = organizerId == null ? new Object[]{withdrawalId} : new Object[]{withdrawalId, organizerId, payeeType};
+        if (organizerId != null) sql += " AND w.organizer_id = ? AND w.status = 'COMPLETED' AND w.payee_type = ?";
         return jdbc.query(sql, (rs, row) -> new Proof(rs.getString(1), rs.getBytes(2)), params).stream()
                 .findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Proof not found"));
     }
