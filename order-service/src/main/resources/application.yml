@@ -37,7 +37,7 @@ prestigeplanner:
     # Every outbound service call is bounded. Several of them run while order-service holds a
     # database transaction, so a hung peer must not pin a connection and a row lock indefinitely.
     connect-timeout-ms: ${ORDER_CONNECT_TIMEOUT_MS:1000}
-    read-timeout-ms: ${ORDER_READ_TIMEOUT_MS:2000}
+    read-timeout-ms: ${ORDER_READ_TIMEOUT_MS:5000}
     events-topic: ${ORDER_EVENTS_TOPIC:prestige-planner.order.events.v1}
     payment-events-topic: ${PAYMENT_EVENTS_TOPIC:prestige-planner.payment.events.v1}
     payment-events-group: ${PAYMENT_EVENTS_GROUP:order-service-payments}

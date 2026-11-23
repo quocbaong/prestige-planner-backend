@@ -23,7 +23,9 @@ public class PaymentClient {
             @Value("${prestigeplanner.marketplace.payment-service-token:local-payment-token}") String token) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
-        factory.setReadTimeout(5000);
+        // payment-service calls PayOS and user-service before answering; the first call after a restart
+        // runs cold and took over 5s locally. Stays under the web client's 15s.
+        factory.setReadTimeout(10000);
         payments = RestClient.builder().baseUrl(url).requestFactory(factory)
                 .defaultHeader("X-Service-Token", token).build();
         this.json = json;
