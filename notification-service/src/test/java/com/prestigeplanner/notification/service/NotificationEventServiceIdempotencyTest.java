@@ -92,6 +92,33 @@ class NotificationEventServiceIdempotencyTest {
     }
 
     @Test
+    void registrationConfirmedGeneratesWaitingRoomUrlForOnlineEvent() {
+        UUID eventId = UUID.randomUUID();
+        UUID attendeeId = UUID.randomUUID();
+        UUID registrationId = UUID.randomUUID();
+        UUID targetEventId = UUID.randomUUID();
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        var request = InternalEventRequest.builder().eventId(eventId).eventType("registration.confirmed")
+                .payload(Map.of(
+                        "registrationId", registrationId.toString(),
+                        "attendee", Map.of("id", attendeeId.toString(), "email", "attendee@example.test", "displayName", "Nguyễn Văn A"),
+                        "event", Map.of("id", targetEventId.toString(), "title", "Online Webinar 2026", "format", "ONLINE", "startDate", "2026-08-26T12:00:00Z", "venue", "Trực tuyến qua Zoom", "address", "Trực tuyến"),
+                        "tickets", List.of(Map.of("ticketCode", "ONLINE-99", "ticketType", Map.of("name", "Standard", "price", 50000)))))
+                .build();
+
+        service.accept(request);
+
+        ArgumentCaptor<EmailRequest> emailCaptor = ArgumentCaptor.forClass(EmailRequest.class);
+        verify(emails).queue(emailCaptor.capture());
+        EmailRequest email = emailCaptor.getValue();
+        org.assertj.core.api.Assertions.assertThat(email.getTemplate()).isEqualTo("ticket-confirmation");
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOffline")).isEqualTo(false);
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOnline")).isEqualTo(true);
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("eventId")).isEqualTo(targetEventId.toString());
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("waitingRoomUrl")).isEqualTo("https://example.test/events/" + targetEventId + "/room");
+    }
+
+    @Test
     void ticketTransferredSendsEmailWithDynamicQrLink() {
         UUID eventId = UUID.randomUUID();
         when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);

@@ -605,8 +605,12 @@ public class NotificationEventService {
         String venue = text(p, "venue", "");
         String address = text(p, "address", "");
         String eventFormat = text(p, "eventFormat", text(p, "format", ""));
-
-        boolean isOnline = "ONLINE".equalsIgnoreCase(eventFormat)
+        Object isOnlineRaw = p.get("isOnline");
+        if (isOnlineRaw == null && map(p.get("event")).containsKey("isOnline")) {
+            isOnlineRaw = map(p.get("event")).get("isOnline");
+        }
+        boolean isOnline = Boolean.parseBoolean(String.valueOf(isOnlineRaw))
+                || "ONLINE".equalsIgnoreCase(eventFormat)
                 || venue.toLowerCase(Locale.ROOT).contains("trực tuyến")
                 || venue.toLowerCase(Locale.ROOT).contains("online")
                 || address.toLowerCase(Locale.ROOT).contains("trực tuyến")
@@ -619,6 +623,17 @@ public class NotificationEventService {
                 : tickets.get(0).dynamicQrUrl();
         String viewTicketsUrl = frontendUrl + "/attendee/tickets";
 
+        String eventId = text(p, "eventId", text(p, "event_id", ""));
+        if (eventId.isBlank()) {
+            Map<String, Object> eventMap = map(p.get("event"));
+            if (!eventMap.isEmpty()) {
+                eventId = text(eventMap, "id", text(eventMap, "eventId", ""));
+            }
+        }
+        String waitingRoomUrl = eventId.isBlank()
+                ? frontendUrl + "/attendee/tickets"
+                : frontendUrl + "/events/" + eventId + "/room";
+
         TicketConfirmationEmailPayload payload = new TicketConfirmationEmailPayload(
                 new AttendeeEmailSnapshot(attendeeName, attendeeEmail),
                 new OrganizerEmailSnapshot(text(p, "organizerCompanyName", text(p, "organizerName", organizerEmail)), organizerEmail),
@@ -626,6 +641,8 @@ public class NotificationEventService {
                 new RegistrationEmailSnapshot(text(p, "registrationId", ""), decimal(p, "finalAmount", BigDecimal.ZERO)), tickets);
 
         Map<String, Object> model = asMap(payload);
+        model.put("eventId", eventId);
+        model.put("waitingRoomUrl", waitingRoomUrl);
         model.put("isOffline", isOffline);
         model.put("isOnline", isOnline);
         model.put("primaryDynamicQrUrl", primaryDynamicQrUrl);

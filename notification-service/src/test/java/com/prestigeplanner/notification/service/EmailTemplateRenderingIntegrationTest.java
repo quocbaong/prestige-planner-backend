@@ -69,6 +69,29 @@ class EmailTemplateRenderingIntegrationTest {
     }
 
     @Test
+    void rendersTicketConfirmationForOnlineEventWithZeroDirectLink() {
+        Map<String, Object> ticket = Map.of("ticketCode", "ONLINE-ABC", "ticketType", Map.of("name", "Standard", "price", new BigDecimal("50000")));
+        Map<String, Object> variables = Map.of(
+                "isOnline", true,
+                "isOffline", false,
+                "eventId", "11111111-2222-3333-4444-555555555555",
+                "waitingRoomUrl", "https://prestigeplanner.id.vn/events/11111111-2222-3333-4444-555555555555/room",
+                "attendee", Map.of("displayName", "Bob", "email", "bob@example.test"),
+                "organizer", Map.of("companyName", "Webinar Corp", "email", "organizer@example.test"),
+                "event", Map.of("title", "Tech Webinar 2026", "startDate", Instant.parse("2026-08-26T10:15:00Z"), "venue", "Trực tuyến qua Zoom", "address", "Trực tuyến"),
+                "registration", Map.of("id", "registration-online-1", "finalAmount", new BigDecimal("50000")),
+                "tickets", List.of(ticket));
+
+        String html = templates.render("ticket-confirmation", variables);
+
+        assertThat(html).contains("PH&Ograve;NG CHỜ SỰ KIỆN TRỰC TUYẾN",
+                "V&Agrave;O PH&Ograve;NG CHỜ SỰ KIỆN",
+                "https://prestigeplanner.id.vn/events/11111111-2222-3333-4444-555555555555/room",
+                "Phòng chờ")
+                .doesNotContain("zoom.us", "passcode", "password=");
+    }
+
+    @Test
     void rendersWithdrawalTemplateAndOmitsNullAdminNote() {
         Map<String, Object> request = new java.util.LinkedHashMap<>();
         request.put("id", "withdrawal-1");

@@ -45,6 +45,28 @@
                             </p>
                         </div>
 
+                        <!-- Thẻ thông báo Phòng Chờ Ảo (Áp dụng cho sự kiện Online / Trực tuyến) -->
+                        <div th:if="${isOnline}" style="background:linear-gradient(135deg,#0a0f1d 0%,#1e1b4b 100%);border-radius:12px;padding:24px;margin-bottom:24px;text-align:center;color:#ffffff;border:1px solid #4338ca;box-shadow:0 4px 16px rgba(15,23,42,0.2)">
+                            <div style="display:inline-block;background-color:rgba(99,102,241,0.25);border:1px solid rgba(165,180,252,0.4);border-radius:20px;padding:4px 14px;font-size:12px;font-weight:600;color:#c7d2fe;margin-bottom:12px">
+                                &#128187; PH&Ograve;NG CHỜ SỰ KIỆN TRỰC TUYẾN &bull; BẢO MẬT CAO
+                            </div>
+                            <h3 style="margin:0 0 8px;font-size:18px;font-weight:700;color:#ffffff">
+                                Tham Gia Ph&ograve;ng Chờ Sự Kiện Trực Tuyến
+                            </h3>
+                            <p style="margin:0 0 18px;font-size:13px;color:#cbd5e1;line-height:1.6">
+                                Cổng ph&ograve;ng họp sẽ mở trước giờ diễn ra sự kiện 30 ph&uacute;t. Để bảo đảm quyền lợi người tham dự c&oacute; v&eacute;, li&ecirc;n kết ph&ograve;ng họp được kiểm so&aacute;t trực tiếp tr&ecirc;n hệ thống v&agrave; kh&ocirc;ng gửi qua email.
+                            </p>
+                            <div style="margin:16px 0">
+                                <a th:href="${waitingRoomUrl != null ? waitingRoomUrl : viewTicketsUrl}" target="_blank"
+                                   style="display:inline-block;background:linear-gradient(135deg,#6366f1,#4f46e5);color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;padding:12px 28px;border-radius:8px;box-shadow:0 4px 14px rgba(79,70,229,0.4)">
+                                    &#128187; V&Agrave;O PH&Ograve;NG CHỜ SỰ KIỆN &rarr;
+                                </a>
+                            </div>
+                            <p style="margin:8px 0 0;font-size:11px;color:#94a3b8">
+                                * Lưu &yacute;: Vui l&ograve;ng đăng nhập đ&uacute;ng t&agrave;i khoản email đ&atilde; nhận v&eacute; để trạm g&aacute;c cổng (Gatekeeper) cấp quyền k&iacute;ch hoạt ph&ograve;ng họp.
+                            </p>
+                        </div>
+
                         <div style="background-color:#f8faff;border-radius:8px;padding:20px;margin-bottom:24px">
                             <h2 style="margin:0 0 12px;font-size:18px;color:#222" th:text="${event.title}">Tên sự kiện</h2>
                             <table cellspacing="0" cellpadding="0" style="font-size:14px;color:#555">
@@ -75,6 +97,7 @@
                                     <th style="padding:10px 12px;font-size:13px;color:#555;text-align:left">Loại vé</th>
                                     <th style="padding:10px 12px;font-size:13px;color:#555;text-align:right">Giá</th>
                                     <th th:if="${isOffline}" style="padding:10px 12px;font-size:13px;color:#555;text-align:center">QR Động (30s)</th>
+                                    <th th:if="${isOnline}" style="padding:10px 12px;font-size:13px;color:#555;text-align:center">Phòng chờ</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -88,11 +111,17 @@
                                             Xem QR &rarr;
                                         </a>
                                     </td>
+                                    <td th:if="${isOnline}" style="padding:10px 12px;font-size:13px;text-align:center">
+                                        <a th:href="${waitingRoomUrl != null ? waitingRoomUrl : viewTicketsUrl}" target="_blank"
+                                           style="color:#4f46e5;font-weight:600;text-decoration:none;display:inline-block;padding:3px 8px;border-radius:4px;background-color:#eef2ff">
+                                            Vào phòng &rarr;
+                                        </a>
+                                    </td>
                                 </tr>
                             </tbody>
                             <tfoot>
                                 <tr style="background-color:#f8faff">
-                                    <td th:colspan="${isOffline} ? 3 : 2" style="padding:10px 12px;font-size:14px;font-weight:600;color:#333">Tổng cộng</td>
+                                    <td th:colspan="${isOffline || isOnline} ? 3 : 2" style="padding:10px 12px;font-size:14px;font-weight:600;color:#333">Tổng cộng</td>
                                     <td style="padding:10px 12px;font-size:14px;font-weight:600;color:#667eea;text-align:right" th:text="${#numbers.formatDecimal(registration.finalAmount, 0, 'COMMA', 0, 'POINT') + ' VNĐ'}">0</td>
                                 </tr>
                             </tfoot>
@@ -100,7 +129,7 @@
 
                         <p style="margin:0 0 8px;font-size:13px;color:#64748b;line-height:1.5">
                             <span th:if="${isOffline}">Vui lòng mở liên kết mã QR động trên trình duyệt điện thoại khi đến quầy check-in cổng. Mã QR sẽ liên tục làm mới mỗi 30 giây để bảo đảm vé hợp lệ.</span>
-                            <span th:unless="${isOffline}">Vui lòng mang theo thông tin vé khi tham dự sự kiện trực tuyến.</span>
+                            <span th:if="${isOnline}">Phòng họp trực tuyến sẽ mở trước giờ bắt đầu 30 phút. Vui lòng bấm "Vào phòng chờ sự kiện" và đăng nhập bằng tài khoản email nhận vé để xác thực quyền tham dự.</span>
                             Bạn có thể xem lại toàn bộ vé trong mục <a th:href="${viewTicketsUrl != null ? viewTicketsUrl : '#'}" target="_blank" style="color:#4f46e5;text-decoration:underline;font-weight:500">"Vé tham gia"</a> trên tài khoản Prestige Planner.
                         </p>
                     </td>
