@@ -116,6 +116,7 @@ class TicketQrAccessTest {
         var payload = org.mockito.ArgumentCaptor.forClass(Map.class);
         verify(notifications).sendEvent(eq("ticket.revoked"), payload.capture());
         assertEquals("Real Event", payload.getValue().get("eventTitle"));
+        assertEquals(ticket.getTokenVersion(), payload.getValue().get("tokenVersion"));
         server.verify();
     }
     @Test void checkedInAndGuestStatusWireShapes() throws Exception {

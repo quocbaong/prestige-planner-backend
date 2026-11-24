@@ -442,7 +442,12 @@ public class NotificationEventService {
         vars.put("reason", reason);
 
         emails.queue(EmailRequest.builder()
-                .idempotencyKey("ticket-revoked:" + ticketCode + ":" + recipientEmail + ":" + System.currentTimeMillis() / 1000)
+                // The ticket's token version tells two revokes apart and stays the same on a redelivery;
+                // a wall-clock second did neither (two revokes in one second sent one email, and a
+                // redelivery a second later sent two). Older events without it keep the old key.
+                .idempotencyKey(p.get("tokenVersion") != null
+                        ? "ticket-revoked:" + ticketCode + ":" + recipientEmail + ":v" + p.get("tokenVersion")
+                        : "ticket-revoked:" + ticketCode + ":" + recipientEmail + ":" + System.currentTimeMillis() / 1000)
                 .to(recipientEmail)
                 .subject("Thông báo: Vé tham dự sự kiện '" + eventTitle + "' đã được thu hồi")
                 .template("ticket-revoked")

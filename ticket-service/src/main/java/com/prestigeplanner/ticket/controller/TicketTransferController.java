@@ -133,6 +133,7 @@ public class TicketTransferController {
 
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("ticketCode", saved.getTicketCode());
+            payload.put("tokenVersion", saved.getTokenVersion());
             payload.put("recipientEmail", previousHolderEmail);
             payload.put("recipientName", previousHolderName != null ? previousHolderName : "");
             payload.put("senderName", senderName);

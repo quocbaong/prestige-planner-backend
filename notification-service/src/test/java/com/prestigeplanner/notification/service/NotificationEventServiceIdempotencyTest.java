@@ -179,6 +179,23 @@ class NotificationEventServiceIdempotencyTest {
     }
 
     @Test
+    void revokeEmailKeyFollowsTheTokenVersionNotTheClock() {
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        for (int version : List.of(3, 5)) {
+            service.accept(InternalEventRequest.builder().eventId(UUID.randomUUID()).eventType("ticket.revoked")
+                    .payload(Map.of("ticketCode", "TICKET-1", "recipientEmail", "friend@example.test",
+                            "tokenVersion", version)).build());
+        }
+
+        // Two revokes in the same second used to share one key and send one email.
+        ArgumentCaptor<EmailRequest> captor = ArgumentCaptor.forClass(EmailRequest.class);
+        verify(emails, times(2)).queue(captor.capture());
+        org.assertj.core.api.Assertions.assertThat(captor.getAllValues()).extracting(EmailRequest::getIdempotencyKey)
+                .containsExactly("ticket-revoked:TICKET-1:friend@example.test:v3",
+                        "ticket-revoked:TICKET-1:friend@example.test:v5");
+    }
+
+    @Test
     void repeatedTransferToSameRecipientUsesVersionedKeysAndLinks() {
         when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
         for (int version : List.of(2, 4)) {
