@@ -22,4 +22,8 @@ public class EventOwnershipResponse {
      * Jackson dropped it. The delete guard is the first caller that needs it.
      */
     private String status;
+    private java.time.Instant startDate;
+    private java.time.Instant endDate;
+    @com.fasterxml.jackson.annotation.JsonProperty("isOnline")
+    private Boolean isOnline;
 }
