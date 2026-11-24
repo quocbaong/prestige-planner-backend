@@ -129,6 +129,9 @@ services:
       TICKET_DB_PASSWORD: ${TICKET_DB_PASSWORD:?Set TICKET_DB_PASSWORD in .env}
       TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:?Set TICKET_COMPATIBILITY_TOKEN in .env}
       EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:?Set EVENT_COMPATIBILITY_TOKEN in .env}
+      # Signs every dynamic check-in QR and guest ticket link. No fallback: a default here would be a key
+      # everyone can read, so a missing value must stop the deploy instead.
+      TICKET_QR_SECRET: ${TICKET_QR_SECRET:?Set TICKET_QR_SECRET in .env (random, at least 32 characters)}
       EVENT_SERVICE_URL: http://event-service:8080
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
