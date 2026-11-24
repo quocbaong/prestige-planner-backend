@@ -26,7 +26,7 @@
                         </p>
 
                         <!-- Thẻ thông báo QR Động (Áp dụng cho sự kiện Offline) -->
-                        <div th:if="${isOffline}" style="background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 100%);border-radius:12px;padding:24px;margin-bottom:24px;text-align:center;color:#ffffff;border:1px solid #3730a3;box-shadow:0 4px 16px rgba(15,23,42,0.15)">
+                        <div th:if="${isOffline and dynamicQrUrl != null}" style="background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 100%);border-radius:12px;padding:24px;margin-bottom:24px;text-align:center;color:#ffffff;border:1px solid #3730a3;box-shadow:0 4px 16px rgba(15,23,42,0.15)">
                             <div style="display:inline-block;background-color:rgba(99,102,241,0.25);border:1px solid rgba(165,180,252,0.4);border-radius:20px;padding:4px 14px;font-size:12px;font-weight:600;color:#c7d2fe;margin-bottom:12px">
                                 &#128737;&#65039; VÉ VÀO CỔNG CHÍNH CHỦ &bull; BẢO MẬT CAO
                             </div>

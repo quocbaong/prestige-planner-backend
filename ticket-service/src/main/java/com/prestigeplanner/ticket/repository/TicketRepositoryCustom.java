@@ -44,9 +44,7 @@ public interface TicketRepositoryCustom {
 
     FulfillmentStateResponse fulfillment(FulfillmentStateRequest r);
 
-    TicketItemResponse checkin(CheckInRequest r, UUID by);
-
     TicketMetricResponse metrics(UUID e);
 
-    List<TicketItemResponse> ticketsByEvent(UUID e);
+    List<TicketReportRowResponse> ticketsByEvent(UUID e);
 }

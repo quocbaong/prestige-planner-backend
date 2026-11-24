@@ -17,6 +17,14 @@ import java.util.UUID;
 public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRepositoryCustom {
     Optional<Ticket> findByTicketCode(String ticketCode);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from Ticket t where t.ticketCode = :code")
+    Optional<Ticket> findByTicketCodeForUpdate(@Param("code") String code);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from Ticket t where t.id = :id")
+    Optional<Ticket> findByIdForUpdate(@Param("id") UUID id);
+
     List<Ticket> findByRegistrationIdOrderByTicketTypeIdAscCreatedAtAsc(UUID registrationId);
 
     long countByTicketTypeId(UUID ticketTypeId);
@@ -68,7 +76,7 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
     List<TicketRowProjection> findRowsByRegistrationId(@Param("registrationId") UUID registrationId);
 
     @Query(value = """
-            select t.id as "id", t.event_id as "eventId", t.ticket_code as "ticketCode",
+            select t.id as "id", t.event_id as "eventId", t.registration_id as "registrationId", t.ticket_code as "ticketCode",
                    tt.name as "ticketTypeName", tt.price as "ticketPrice", t.status as "status",
                    q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt",
                    t.holder_name as "holderName", t.holder_email as "holderEmail"
@@ -78,7 +86,7 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
              where t.event_id = :eventId
              order by t.created_at, t.id
             """, nativeQuery = true)
-    List<TicketRowProjection> findRowsByEventId(@Param("eventId") UUID eventId);
+    List<TicketReportRowProjection> findRowsByEventId(@Param("eventId") UUID eventId);
 
     @Query(value = """
             select t.id as "id", t.event_id as "eventId", t.ticket_code as "ticketCode",
@@ -87,23 +95,10 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
                    t.holder_name as "holderName", t.holder_email as "holderEmail"
               from tickets t
               join ticket_types tt on tt.id = t.ticket_type_id
-              join qr_codes q on q.ticket_id = t.id
+              left join qr_codes q on q.ticket_id = t.id
              where t.id = :ticketId
             """, nativeQuery = true)
     Optional<TicketRowProjection> findRowById(@Param("ticketId") UUID ticketId);
-
-    @Query(value = """
-            select t.id as "id", t.event_id as "eventId", t.status as "status"
-              from tickets t
-              join qr_codes q on q.ticket_id = t.id
-             where t.event_id = :eventId
-               and (q.token = cast(:token as varchar) or t.ticket_code = cast(:ticketCode as varchar))
-             limit 1
-            """, nativeQuery = true)
-    Optional<TicketLookupProjection> findCheckinCandidate(
-            @Param("eventId") UUID eventId,
-            @Param("token") String token,
-            @Param("ticketCode") String ticketCode);
 
     @Modifying
     @Transactional

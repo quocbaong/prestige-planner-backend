@@ -22,6 +22,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 @EnabledIfSystemProperty(named = "postgres.integration", matches = "true")
+@org.springframework.test.context.TestPropertySource(properties = "prestigeplanner.ticket.qr.secret=test-only-qr-secret-at-least-32-characters")
 @SpringBootTest(
         classes = TicketServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE,

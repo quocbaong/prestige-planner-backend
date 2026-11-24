@@ -17,8 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
 
@@ -389,16 +387,8 @@ public class NotificationEventService {
                 : frontendUrl + "/events/" + targetEventId + "/room";
 
         String dynamicQrUrl = text(p, "dynamicQrUrl", null);
-        if (dynamicQrUrl == null || dynamicQrUrl.isBlank()) {
-            dynamicQrUrl = frontendUrl + "/tickets/guest-view"
-                    + "?code=" + urlEncode(ticketCode)
-                    + "&email=" + urlEncode(recipientEmail)
-                    + "&name=" + urlEncode(recipientName)
-                    + "&event=" + urlEncode(eventTitle)
-                    + "&venue=" + urlEncode(venue)
-                    + (seatNumber.isBlank() ? "" : "&seat=" + urlEncode(seatNumber))
-                    + (isOnline ? "&online=true" : "")
-                    + (!targetEventId.isBlank() ? "&eventId=" + urlEncode(targetEventId) : "");
+        if (dynamicQrUrl == null) {
+            log.warn("ticket.transferred missing dynamicQrUrl eventId={}", eventId);
         }
 
         Map<String, Object> vars = new LinkedHashMap<>();
@@ -421,8 +411,10 @@ public class NotificationEventService {
                 ? "Bạn nhận được quyền tham dự sự kiện trực tuyến '" + eventTitle + "' từ " + senderName
                 : "Bạn nhận được vé tham dự sự kiện '" + eventTitle + "' từ " + senderName;
 
+        String idempotencyKey = "ticket-transferred:" + ticketCode + ":" + recipientEmail;
+        if (p.get("tokenVersion") != null) idempotencyKey += ":v" + p.get("tokenVersion");
         emails.queue(EmailRequest.builder()
-                .idempotencyKey("ticket-transferred:" + ticketCode + ":" + recipientEmail)
+                .idempotencyKey(idempotencyKey)
                 .to(recipientEmail)
                 .subject(subject)
                 .template("ticket-transfer")
@@ -450,7 +442,12 @@ public class NotificationEventService {
         vars.put("reason", reason);
 
         emails.queue(EmailRequest.builder()
-                .idempotencyKey("ticket-revoked:" + ticketCode + ":" + recipientEmail + ":" + System.currentTimeMillis() / 1000)
+                // The ticket's token version tells two revokes apart and stays the same on a redelivery;
+                // a wall-clock second did neither (two revokes in one second sent one email, and a
+                // redelivery a second later sent two). Older events without it keep the old key.
+                .idempotencyKey(p.get("tokenVersion") != null
+                        ? "ticket-revoked:" + ticketCode + ":" + recipientEmail + ":v" + p.get("tokenVersion")
+                        : "ticket-revoked:" + ticketCode + ":" + recipientEmail + ":" + System.currentTimeMillis() / 1000)
                 .to(recipientEmail)
                 .subject("Thông báo: Vé tham dự sự kiện '" + eventTitle + "' đã được thu hồi")
                 .template("ticket-revoked")
@@ -767,13 +764,12 @@ public class NotificationEventService {
         String attendeeName = text(p, "attendeeName", attendeeEmail);
         String eventTitle = text(p, "eventTitle", "Sự kiện");
         String venue = text(p, "venue", "");
+        String address = text(p, "address", "");
         boolean isOnline = isOnlineEvent(p);
         boolean isOffline = !isOnline;
 
-        List<TicketEmailItem> tickets = ticketItems(p, attendeeEmail, attendeeName, eventTitle, venue);
-        String primaryDynamicQrUrl = tickets.isEmpty() || tickets.get(0).dynamicQrUrl() == null
-                ? frontendUrl + "/attendee/tickets"
-                : tickets.get(0).dynamicQrUrl();
+        List<TicketEmailItem> tickets = ticketItems(p);
+        String primaryDynamicQrUrl = frontendUrl + "/attendee/tickets";
         String viewTicketsUrl = frontendUrl + "/attendee/tickets";
 
         String eventId = text(p, "eventId", text(p, "event_id", ""));
@@ -813,14 +809,6 @@ public class NotificationEventService {
     }
 
     private List<TicketEmailItem> ticketItems(Map<String, Object> p) {
-        String attendeeEmail = text(p, "attendeeEmail", "Người dùng");
-        String attendeeName = text(p, "attendeeName", attendeeEmail);
-        String eventTitle = text(p, "eventTitle", "Sự kiện");
-        String venue = text(p, "venue", "");
-        return ticketItems(p, attendeeEmail, attendeeName, eventTitle, venue);
-    }
-
-    private List<TicketEmailItem> ticketItems(Map<String, Object> p, String attendeeEmail, String attendeeName, String eventTitle, String venue) {
         List<TicketEmailItem> result = new ArrayList<>();
         for (Object value : rawList(p, "tickets")) {
             Map<String, Object> ticket = map(value), type = map(ticket.get("ticketType"));
@@ -828,25 +816,11 @@ public class NotificationEventService {
             BigDecimal price = decimal(type, "price", decimal(ticket, "ticketPrice", decimal(ticket, "price", BigDecimal.ZERO)));
             String ticketCode = text(ticket, "ticketCode", text(ticket, "code", ""));
 
-            String dynamicQrUrl = frontendUrl + "/tickets/guest-view"
-                    + "?code=" + urlEncode(ticketCode)
-                    + "&email=" + urlEncode(attendeeEmail)
-                    + "&name=" + urlEncode(attendeeName)
-                    + "&event=" + urlEncode(eventTitle)
-                    + "&venue=" + urlEncode(venue);
+            String dynamicQrUrl = frontendUrl + "/attendee/tickets";
 
             result.add(new TicketEmailItem(ticketCode, new TicketTypeSnapshot(name, price), dynamicQrUrl));
         }
         return result;
-    }
-
-    private static String urlEncode(String val) {
-        if (val == null) return "";
-        try {
-            return URLEncoder.encode(val, StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            return val;
-        }
     }
 
     private Map<String, Object> asMap(Object value) {

@@ -19,5 +19,4 @@ public class CheckInRequest {
 
     private String token;
 
-    private String ticketCode;
 }

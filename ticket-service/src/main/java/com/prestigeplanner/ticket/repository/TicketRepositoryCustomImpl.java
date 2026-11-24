@@ -135,7 +135,7 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
         if (request == null || request.getRegistrationId() == null || request.getEventId() == null)
             throw bad("registrationId and eventId must not be null");
         return issueInternal(request.getRegistrationId(), request.getEventId(), request.getTickets(),
-                request.getHolderName(), request.getHolderEmail(), request.getHolderPhone(), false);
+                request.getHolderName(), request.getHolderEmail(), request.getHolderPhone(), request.getAttendeeId(), false);
     }
 
     @Override
@@ -143,11 +143,11 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
         if (request == null || request.getRegistrationId() == null || request.getEventId() == null)
             throw bad("registrationId and eventId must not be null");
         return issueInternal(request.getRegistrationId(), request.getEventId(), request.getTickets(),
-                request.getHolderName(), request.getHolderEmail(), request.getHolderPhone(), true);
+                request.getHolderName(), request.getHolderEmail(), request.getHolderPhone(), null, true);
     }
 
     private List<TicketItemResponse> issueInternal(UUID registrationId, UUID eventId,
-            List<TicketLineRequest> raw, String holderName, String holderEmail, String holderPhone, boolean repair) {
+            List<TicketLineRequest> raw, String holderName, String holderEmail, String holderPhone, UUID ownerId, boolean repair) {
         List<TicketLineRequest> wanted = norm(raw);
         String hash = CanonicalTicketLines.issuanceHash(registrationId, eventId, wanted);
         TicketIssuance stored = issuances.findByRegistrationId(registrationId).orElse(null);
@@ -167,7 +167,7 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
                         .ticketTypeId(line.getTicketTypeId())
                         .ticketCode("TKT-" + UUID.randomUUID().toString().replace("-", "")
                                 .substring(0, 8).toUpperCase(Locale.ROOT))
-                        .status("PENDING").holderName(holderName).holderEmail(holderEmail).holderPhone(holderPhone)
+                        .ownerId(ownerId).status("PENDING").holderName(holderName).holderEmail(holderEmail).holderPhone(holderPhone)
                         .createdAt(now).updatedAt(now).build());
             }
         }
@@ -290,44 +290,6 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
     }
 
     @Override
-    public TicketItemResponse checkin(CheckInRequest request, UUID by) {
-        if (by == null) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Authenticated organizer is required");
-        if (request == null || request.getEventId() == null || (blank(request.getToken()) && blank(request.getTicketCode())))
-            throw bad("eventId and token or ticketCode are required");
-        String token = blank(request.getToken()) ? null : request.getToken();
-        String code = blank(request.getTicketCode()) ? null : request.getTicketCode();
-        if (token != null && token.startsWith("TOTP_") && token.contains("_STEP_")) {
-            int stepIdx = token.indexOf("_STEP_");
-            int hashIdx = token.indexOf("_HASH_");
-            if (stepIdx > 5) {
-                String extractedCode = token.substring(5, stepIdx);
-                if (code == null || code.isBlank()) {
-                    code = extractedCode;
-                }
-                if (hashIdx > stepIdx + 6) {
-                    try {
-                        long scannedStep = Long.parseLong(token.substring(stepIdx + 6, hashIdx));
-                        long currentStep = System.currentTimeMillis() / 30000L;
-                        if (Math.abs(currentStep - scannedStep) > 2) {
-                            throw bad("Mã QR đã hết hạn (quá chu kỳ 30 giây). Vui lòng quét lại mã mới nhất trên màn hình.");
-                        }
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-            }
-        }
-        TicketLookupProjection candidate = tickets.findCheckinCandidate(request.getEventId(), token, code)
-                .orElseThrow(() -> nf("Ticket does not belong to event or ticket not found"));
-        if (tickets.markUsed(candidate.getId(), request.getEventId(), by) != 1) {
-            Ticket current = tickets.findById(candidate.getId()).orElseThrow();
-            if (!"ACTIVE".equals(current.getStatus())) throw conflict("Ticket is not active");
-            throw nf("Ticket QR not found");
-        }
-        return tickets.findRowById(candidate.getId()).map(this::item)
-                .orElseThrow(() -> nf("Ticket QR not found"));
-    }
-
-    @Override
     public TicketMetricResponse metrics(UUID eventId) {
         TicketMetricProjection metric = tickets.metricsProjection(eventId);
         long sold = metric.getTypeSold();
@@ -338,8 +300,11 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
     }
 
     @Override
-    public List<TicketItemResponse> ticketsByEvent(UUID eventId) {
-        return tickets.findRowsByEventId(eventId).stream().map(this::item).toList();
+    public List<TicketReportRowResponse> ticketsByEvent(UUID eventId) {
+        return tickets.findRowsByEventId(eventId).stream().map(row -> new TicketReportRowResponse(
+                row.getId(), row.getTicketCode(), row.getTicketTypeName(), row.getTicketPrice(),
+                row.getStatus(), row.getQrToken(), row.getQrImageUrl(), row.getCheckedInAt(),
+                row.getHolderName(), row.getHolderEmail(), row.getRegistrationId())).toList();
     }
 
     private void lockEvent(UUID eventId) {

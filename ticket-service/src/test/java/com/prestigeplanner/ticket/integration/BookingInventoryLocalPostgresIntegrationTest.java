@@ -17,6 +17,7 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.*;
 
 @EnabledIfSystemProperty(named = "postgres.integration", matches = "true")
+@org.springframework.test.context.TestPropertySource(properties = "prestigeplanner.ticket.qr.secret=test-only-qr-secret-at-least-32-characters")
 @SpringBootTest(classes = TicketServiceApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE,
     properties = {
         "spring.autoconfigure.exclude=", "spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate",
@@ -29,6 +30,7 @@ class BookingInventoryLocalPostgresIntegrationTest {
     @Autowired TicketApplicationService service;
     @Autowired TicketConfirmationService confirmation;
     @Autowired TicketRepository store;
+    @Autowired com.prestigeplanner.ticket.qr.DynamicQrCodec codec;
     @Autowired JdbcTemplate jdbc;
 
     private TicketTypeResponse type(UUID event, int capacity) {
@@ -43,20 +45,24 @@ class BookingInventoryLocalPostgresIntegrationTest {
     }
 
     @Test
-    void preparedTicketCannotCheckInUntilActivationAndRepeatedPreparationDoesNotConsumeTwice() {
+    void preparedTicketCannotCheckInUntilActivationAndRepeatedPreparationDoesNotConsumeTwice() throws Exception {
         UUID event = UUID.randomUUID();
         UUID type = type(event, 2).getId();
         UUID id = issue(event, type);
         TicketItemResponse prepared = confirmation.prepare(id, 2).get(0);
         assertThat(prepared.getStatus()).isEqualTo("PENDING");
         assertThat(prepared.getQrImageUrl()).startsWith("data:image/png;base64,");
-        assertThatThrownBy(() -> store.checkin(new CheckInRequest(event, prepared.getQrCodeToken(), null), UUID.randomUUID()))
-                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("not active");
+        UUID organizer = UUID.randomUUID();
+        try (CheckInTestOwner owner = new CheckInTestOwner(organizer, store, confirmation, codec)) {
+        String token = codec.issue(prepared.getId(), 1).payload();
+        assertThatThrownBy(() -> owner.service.checkin(new CheckInRequest(event, token), organizer))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("not valid");
         assertThat(confirmation.prepare(id, 2).get(0).getQrCodeToken()).isEqualTo(prepared.getQrCodeToken());
         assertThat(jdbc.queryForObject("select sold_quantity from ticket_types where id=?", Integer.class, type)).isEqualTo(1);
         store.activate(id);
         store.activate(id);
-        assertThat(store.checkin(new CheckInRequest(event, prepared.getQrCodeToken(), null), UUID.randomUUID()).getStatus()).isEqualTo("USED");
+        assertThat(owner.service.checkin(new CheckInRequest(event, token), organizer).status()).isEqualTo("USED");
+        }
         store.activate(id);
         assertThat(store.tickets(id).get(0).getStatus()).isEqualTo("USED");
     }

@@ -3,6 +3,14 @@ package com.prestigeplanner.ticket.service;
 import com.prestigeplanner.ticket.dto.request.*;
 import com.prestigeplanner.ticket.dto.response.*;
 import com.prestigeplanner.ticket.repository.TicketRepository;
+import com.prestigeplanner.ticket.entity.Ticket;
+import com.prestigeplanner.ticket.qr.DynamicQrCodec;
+import com.prestigeplanner.ticket.exception.TicketConflictException;
+import com.prestigeplanner.ticket.exception.TicketWireException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.env.Environment;
@@ -21,9 +29,19 @@ public class TicketApplicationService {
     private final RestClient event;
     private final String eventToken;
     private final TicketConfirmationService confirmation;
+    private final DynamicQrCodec codec;
+    private final Clock clock;
+    private final Duration opensBefore;
+    private final Duration closesAfterStart;
 
-    public TicketApplicationService(
-            TicketRepository store, Environment env, TicketConfirmationService confirmation) {
+    @Autowired
+    public TicketApplicationService(TicketRepository store, Environment env, TicketConfirmationService confirmation,
+            DynamicQrCodec codec) {
+        this(store, env, confirmation, codec, Clock.systemUTC());
+    }
+
+    public TicketApplicationService(TicketRepository store, Environment env, TicketConfirmationService confirmation,
+            DynamicQrCodec codec, Clock clock) {
         this.store = store;
         this.event =
                 RestClient.builder()
@@ -37,6 +55,10 @@ public class TicketApplicationService {
                         "prestigeplanner.ticket.event-compatibility-token",
                         "local-event-token");
         this.confirmation = confirmation;
+        this.codec = codec;
+        this.clock = clock;
+        this.opensBefore = org.springframework.boot.convert.DurationStyle.detectAndParse(env.getProperty("prestigeplanner.ticket.checkin.opens-before", "PT3H"));
+        this.closesAfterStart = org.springframework.boot.convert.DurationStyle.detectAndParse(env.getProperty("prestigeplanner.ticket.checkin.closes-after-start", "PT30M"));
     }
 
     public List<TicketTypeResponse> list(UUID eventId) {
@@ -132,13 +154,48 @@ public class TicketApplicationService {
         return store.tickets(id);
     }
 
-    public TicketItemResponse checkin(CheckInRequest r) {
-        return store.checkin(r, null);
+    public Map<String, Long> checkInPolicy() {
+        return Map.of("opensBeforeMinutes", opensBefore.toMinutes(),
+                "closesAfterStartMinutes", closesAfterStart.toMinutes());
     }
 
-    public TicketItemResponse checkin(CheckInRequest r, UUID organizerId) {
-        ensureOwner(r.getEventId(), organizerId);
-        return store.checkin(r, organizerId);
+    public CheckInResultResponse checkin(CheckInRequest r, UUID organizerId) {
+        if (r == null || r.getEventId() == null || r.getToken() == null || r.getToken().isBlank())
+            throw new TicketWireException(HttpStatus.BAD_REQUEST, "TICKET_INVALID_REQUEST", "eventId and token are required");
+        EventOwnershipResponse ownership = ensureOwner(r.getEventId(), organizerId);
+        if ("CANCELLED".equals(ownership.getStatus())) throw new TicketConflictException("EVENT_CANCELLED", "Event is cancelled");
+        if (Boolean.TRUE.equals(ownership.getIsOnline())) throw new TicketConflictException("EVENT_ONLINE", "Event is online");
+        Instant start = ownership.getStartDate();
+        if (start == null) throw new TicketConflictException("CHECKIN_NOT_OPEN", "Check-in is not open");
+        Instant opensAt = start.minus(opensBefore), closesAt = start.plus(closesAfterStart), now = clock.instant();
+        Map<String, Object> bounds = Map.of("opensAt", opensAt, "closesAt", closesAt);
+        if (now.isBefore(opensAt)) throw new TicketConflictException("CHECKIN_NOT_OPEN", "Check-in is not open", bounds);
+        if (now.isAfter(closesAt)) throw new TicketConflictException("CHECKIN_CLOSED", "Check-in is closed", bounds);
+        var verification = codec.verify(r.getToken(), id -> store.findById(id)
+                .filter(ticket -> r.getEventId().equals(ticket.getEventId())).map(Ticket::getTokenVersion));
+        if (verification.failure() != null) {
+            String code = verification.failure() == DynamicQrCodec.Failure.EXPIRED ? "QR_EXPIRED" : "QR_INVALID";
+            throw new TicketWireException(HttpStatus.BAD_REQUEST, code, "Invalid or expired QR");
+        }
+        Ticket ticket = store.findById(verification.ticketId())
+                .filter(t -> r.getEventId().equals(t.getEventId()))
+                .orElseThrow(() -> new TicketWireException(HttpStatus.BAD_REQUEST, "QR_INVALID", "Invalid QR"));
+        if ("USED".equals(ticket.getStatus())) throw alreadyCheckedIn(ticket.getCheckedInAt());
+        if (!"ACTIVE".equals(ticket.getStatus()))
+            throw new TicketWireException(HttpStatus.BAD_REQUEST, "TICKET_NOT_VALID", "Ticket is not valid");
+        if (store.markUsed(ticket.getId(), r.getEventId(), organizerId) != 1) {
+            Instant checked = store.findById(ticket.getId()).map(Ticket::getCheckedInAt).orElse(null);
+            throw alreadyCheckedIn(checked);
+        }
+        var row = store.findRowById(ticket.getId()).orElseThrow();
+        return new CheckInResultResponse(row.getId(), row.getEventId(), row.getTicketCode(),
+                row.getHolderName(), row.getTicketTypeName(), row.getStatus(), row.getCheckedInAt());
+    }
+
+    private TicketConflictException alreadyCheckedIn(Instant checkedInAt) {
+        Map<String, Object> fields = new HashMap<>();
+        fields.put("checkedInAt", checkedInAt);
+        return new TicketConflictException("TICKET_ALREADY_CHECKED_IN", "Ticket already checked in", fields);
     }
 
     public TicketMetricResponse metrics(UUID id) {

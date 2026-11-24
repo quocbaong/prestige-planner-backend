@@ -15,4 +15,11 @@ public class GoogleAuthRequest {
     private String idToken;
 
     private String role;
+    /** Same meaning as on password login: false keeps the refresh cookie to this browser session. */
+    private boolean rememberMe;
+
+    /** Callers that predate rememberMe get a session-scoped cookie, which is the field's default. */
+    public GoogleAuthRequest(String idToken, String role) {
+        this(idToken, role, false);
+    }
 }

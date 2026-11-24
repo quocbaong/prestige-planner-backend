@@ -14,11 +14,19 @@ import org.springframework.web.server.ResponseStatusException;
  */
 public class TicketConflictException extends ResponseStatusException {
     private final String code;
+    private final java.util.Map<String, Object> fields;
 
     public TicketConflictException(String code, String message) {
+        this(code, message, java.util.Map.of());
+    }
+
+    public TicketConflictException(String code, String message, java.util.Map<String, Object> fields) {
         super(HttpStatus.CONFLICT, message);
         this.code = code;
+        this.fields = fields;
     }
+
+    public java.util.Map<String, Object> getFields() { return fields; }
 
     public String getCode() {
         return code;

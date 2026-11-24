@@ -24,6 +24,9 @@ async function members(conversationId) {
   const result = await database.query('SELECT user_id FROM conversation_participants WHERE conversation_id=$1 AND left_at IS NULL', [conversationId]);
   return result.rows.map(row => row.user_id);
 }
+function emitToUser(userId, event, payload) {
+  if (io) io.to(`user:${userId}`).emit(event, payload);
+}
 async function emitConversation(conversationId, event, payload, except) {
   if (!io) return;
   for (const userId of await members(conversationId)) {
@@ -201,4 +204,4 @@ async function stopRealtime() {
   for (const client of [pub, sub, presence]) if (client) client.disconnect();
   io = null;
 }
-module.exports = { startRealtime, stopRealtime, emitConversation, emitToAiOwner, emitConversationUpdated, requestSync };
+module.exports = { startRealtime, stopRealtime, emitToUser, emitConversation, emitToAiOwner, emitConversationUpdated, requestSync };

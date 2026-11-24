@@ -2,6 +2,7 @@ package com.prestigeplanner.event.controller;
 
 import com.prestigeplanner.event.dto.response.*;
 import com.prestigeplanner.event.entity.Event;
+import com.prestigeplanner.event.repository.EventOnlineConfigRepository;
 import com.prestigeplanner.event.repository.EventRepository;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -26,12 +27,15 @@ import java.util.*;
 @RequestMapping("/api/v1/internal/events")
 public class EventInternalController {
     private final EventRepository repository;
+    private final EventOnlineConfigRepository onlineConfigs;
     private final byte[] expectedToken;
 
     EventInternalController(
             EventRepository repository,
+            EventOnlineConfigRepository onlineConfigs,
             @Value("${prestigeplanner.event.compatibility-token}") String expectedToken) {
         this.repository = repository;
+        this.onlineConfigs = onlineConfigs;
         this.expectedToken = expectedToken.getBytes(StandardCharsets.UTF_8);
     }
 
@@ -69,6 +73,7 @@ public class EventInternalController {
         x.setLongitude(e.getLongitude());
         x.setStartDate(e.getStartDate());
         x.setEndDate(e.getEndDate());
+        x.setIsOnline(onlineConfigs.findByEventId(eventId).isPresent());
         x.setRegistrationDeadline(e.getRegistrationDeadline());
         x.setPublishedAt(e.getPublishedAt());
         x.setMaxAttendees(e.getMaxAttendees());

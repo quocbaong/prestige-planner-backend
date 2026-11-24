@@ -41,6 +41,16 @@ public class Ticket {
     @Column(name = "status")
     private String status;
 
+    @Column(name = "owner_id")
+    private UUID ownerId;
+
+    @Builder.Default
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 1;
+
+    @Column(name = "transferred_at")
+    private Instant transferredAt;
+
     @Column(name = "holder_name")
     private String holderName;
 

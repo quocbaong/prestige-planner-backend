@@ -49,7 +49,7 @@ class ServiceTokenIssuerTest {
                 .privateKey((RSAPrivateKey) pair.getPrivate()).keyID("test-key").build();
         keys = new JwtKeyService(mock(SigningKeyRepository.class), "test-issuer", 900);
         ReflectionTestUtils.setField(keys, "activeKey", key);
-        var config = new ServiceClientProperties(123, SECRET, "", "chat-service", "ai-service", "ai:context:read", "");
+        var config = new ServiceClientProperties(123, SECRET, "", "chat-service", "ai-service", "ai:context:read", "", SECRET, "chat-service", "chat:realtime:publish");
         mvc = MockMvcBuilders.standaloneSetup(new ServiceTokenController(new ServiceTokenService(config, keys), mapper))
                 .setControllerAdvice(new AuthExceptionHandler()).build();
     }
@@ -116,7 +116,11 @@ class ServiceTokenIssuerTest {
                 .forEach(environment.getPropertySources()::addLast);
         String aiScopes = environment.getProperty("prestigeplanner.auth.service-clients.ai-scopes");
         String chatScopes = environment.getProperty("prestigeplanner.auth.service-clients.chat-scopes");
-        var config = new ServiceClientProperties(300, SECRET, SECRET, "chat-service", "ai-service", aiScopes, chatScopes);
+        String ticketAudiences = environment.getProperty("prestigeplanner.auth.service-clients.ticket-audiences");
+        String ticketScopes = environment.getProperty("prestigeplanner.auth.service-clients.ticket-scopes");
+        assertEquals("chat-service", ticketAudiences);
+        assertEquals("chat:realtime:publish", ticketScopes);
+        var config = new ServiceClientProperties(300, SECRET, SECRET, "chat-service", "ai-service", aiScopes, chatScopes, SECRET, ticketAudiences, ticketScopes);
         mvc = MockMvcBuilders.standaloneSetup(new ServiceTokenController(new ServiceTokenService(config, keys), mapper))
                 .setControllerAdvice(new AuthExceptionHandler()).build();
 
@@ -133,8 +137,32 @@ class ServiceTokenIssuerTest {
     }
 
     @Test
+    void ticketClientIssuesScopedTokenAndRejectsUnauthorizedRequests() throws Exception {
+        String scope = ",\"scope\":\"chat:realtime:publish\"";
+        String response = request(body("ticket-service", SECRET, "chat-service", scope))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        SignedJWT jwt = SignedJWT.parse(mapper.readTree(response).get("access_token").asText());
+        var jwk = RSAKey.parse(mapper.writeValueAsString(((java.util.List<?>) keys.jwks().get("keys")).getFirst()));
+        assertTrue(jwt.verify(new RSASSAVerifier(jwk)));
+        var claims = jwt.getJWTClaimsSet();
+        assertEquals("ticket-service", claims.getSubject());
+        assertEquals(java.util.List.of("chat-service"), claims.getAudience());
+        assertEquals("chat:realtime:publish", claims.getStringClaim("scope"));
+        request(body("ticket-service", "wrong", "chat-service", scope)).andExpect(status().isUnauthorized());
+        request(body("ticket-service", SECRET, "ai-service", scope)).andExpect(status().isForbidden());
+        request(body("ticket-service", SECRET, "chat-service", ",\"scope\":\"other\""))
+                .andExpect(status().isForbidden());
+
+        var blankConfig = new ServiceClientProperties(300, SECRET, SECRET, "chat-service", "ai-service",
+                "", "", " ", "chat-service", "chat:realtime:publish");
+        mvc = MockMvcBuilders.standaloneSetup(new ServiceTokenController(new ServiceTokenService(blankConfig, keys), mapper))
+                .setControllerAdvice(new AuthExceptionHandler()).build();
+        request(body("ticket-service", " ", "chat-service", scope)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void initialScopeListsDenyRequestedScopesForBothClients() {
-        var config = new ServiceClientProperties(300, SECRET, SECRET, "chat-service", "ai-service", "", "");
+        var config = new ServiceClientProperties(300, SECRET, SECRET, "chat-service", "ai-service", "", "", "", "chat-service", "chat:realtime:publish");
         var service = new ServiceTokenService(config, keys);
         var ai = assertThrows(org.springframework.web.server.ResponseStatusException.class,
                 () -> service.issue("ai-service", SECRET, "chat-service", "ai:context:read"));

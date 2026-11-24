@@ -38,6 +38,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 @Testcontainers(disabledWithoutDocker = true)
+@org.springframework.test.context.TestPropertySource(properties = "prestigeplanner.ticket.qr.secret=test-only-qr-secret-at-least-32-characters")
 @SpringBootTest(
         classes = TicketServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
@@ -67,6 +68,9 @@ class TicketIntegrityIntegrationTest {
 
     @Autowired TicketApplicationService service;
     @Autowired TicketRepository store;
+    @Autowired DynamicQrCodec codec;
+    CheckInTestOwner checkInOwner;
+    @org.junit.jupiter.api.AfterEach void stopOwner() { if (checkInOwner != null) checkInOwner.close(); }
     @Autowired TicketConfirmationService confirmation;
     @Autowired JdbcTemplate jdbc;
     @MockBean StaticQrImageProvider qrImages;
@@ -169,7 +173,7 @@ class TicketIntegrityIntegrationTest {
     }
 
     @Test
-    void issuanceIsIdempotentAndCheckinIsAtomicAndPrincipalOwned() {
+    void issuanceIsIdempotentAndCheckinIsAtomicAndPrincipalOwned() throws Exception {
         UUID event = UUID.randomUUID(),
                 registration = UUID.randomUUID(),
                 attendee = UUID.randomUUID(),
@@ -213,21 +217,23 @@ class TicketIntegrityIntegrationTest {
                                 Integer.class,
                                 type.getId()))
                 .isEqualTo(1);
-        TicketItemResponse used =
-                store.checkin(new CheckInRequest(event, active.getQrCodeToken(), null), organizer);
-        assertThat(used.getStatus()).isEqualTo("USED");
-        assertThat(used.getCheckedInAt()).isNotNull();
+        checkInOwner = new CheckInTestOwner(organizer, store, confirmation, codec);
+        String dynamicToken = codec.issue(active.getId(), 1).payload();
+        CheckInResultResponse used =
+                checkInOwner.service.checkin(new CheckInRequest(event, dynamicToken), organizer);
+        assertThat(used.status()).isEqualTo("USED");
+        assertThat(used.checkedInAt()).isNotNull();
         assertThat(
                         jdbc.queryForObject(
                                 "select checked_in_by from tickets where id=?",
                                 UUID.class,
-                                used.getId()))
+                                used.ticketId()))
                 .isEqualTo(organizer);
 
         assertThatThrownBy(
                         () ->
-                                store.checkin(
-                                        new CheckInRequest(event, active.getQrCodeToken(), null),
+                                checkInOwner.service.checkin(
+                                        new CheckInRequest(event, dynamicToken),
                                         organizer))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(
@@ -236,19 +242,19 @@ class TicketIntegrityIntegrationTest {
                                         .isEqualTo(409));
         assertThatThrownBy(
                         () ->
-                                store.checkin(
+                                checkInOwner.service.checkin(
                                         new CheckInRequest(
-                                                UUID.randomUUID(), active.getQrCodeToken(), null),
+                                                UUID.randomUUID(), dynamicToken),
                                         organizer))
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(
                         x ->
                                 assertThat(((ResponseStatusException) x).getStatusCode().value())
-                                        .isEqualTo(404));
+                                        .isEqualTo(400));
 
         assertThat(service.issue(request))
                 .extracting(TicketItemResponse::getId)
-                .containsExactly(used.getId());
+                .containsExactly(used.ticketId());
         TicketItemResponse confirmedAgain = service.confirm(registration).get(0);
         assertThat(confirmedAgain.getQrCodeToken()).isEqualTo(active.getQrCodeToken());
         assertThat(confirmedAgain.getQrImageUrl()).isEqualTo(active.getQrImageUrl());
@@ -378,7 +384,9 @@ class TicketIntegrityIntegrationTest {
                         null,
                         List.of(new TicketLineRequest(type.getId(), 1)),
                         false));
-        String token = service.confirm(registration).get(0).getQrCodeToken();
+        TicketItemResponse active = service.confirm(registration).get(0);
+        String token = codec.issue(active.getId(), 1).payload();
+        checkInOwner = new CheckInTestOwner(organizer, store, confirmation, codec);
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);
@@ -404,7 +412,7 @@ class TicketIntegrityIntegrationTest {
         ready.countDown();
         start.await(10, TimeUnit.SECONDS);
         try {
-            store.checkin(new CheckInRequest(event, token, null), organizer);
+            checkInOwner.service.checkin(new CheckInRequest(event, token), organizer);
             return 200;
         } catch (ResponseStatusException e) {
             return e.getStatusCode().value();

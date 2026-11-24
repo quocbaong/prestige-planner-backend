@@ -21,5 +21,5 @@ public class TicketReportResponse {
 
     private List<TicketTypeResponse> ticketTypes;
 
-    private List<TicketItemResponse> tickets;
+    private List<TicketReportRowResponse> tickets;
 }

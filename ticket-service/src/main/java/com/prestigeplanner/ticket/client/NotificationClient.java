@@ -43,7 +43,7 @@ public class NotificationClient {
                     .toBodilessEntity();
             log.info("Dispatched notification event from ticket-service: eventType={}", eventType);
         } catch (Exception ex) {
-            log.warn("Failed to dispatch notification event {}: {}", eventType, ex.getMessage());
+            log.warn("Failed to dispatch notification event {}", eventType);
         }
     }
 }

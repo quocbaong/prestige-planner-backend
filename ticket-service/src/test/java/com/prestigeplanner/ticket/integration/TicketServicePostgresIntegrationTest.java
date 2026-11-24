@@ -24,6 +24,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 @Testcontainers(disabledWithoutDocker = true)
+@org.springframework.test.context.TestPropertySource(properties = "prestigeplanner.ticket.qr.secret=test-only-qr-secret-at-least-32-characters")
 @SpringBootTest(
         classes = TicketServiceApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE,
@@ -69,7 +70,7 @@ where table_schema = 'public'
                      'ticket_issuance')
 """,
                         Integer.class);
-        assertThat(history).isEqualTo(5);
+        assertThat(history).isEqualTo(6);
         assertThat(tables).isEqualTo(4);
         assertThat(
                         jdbc.queryForObject(

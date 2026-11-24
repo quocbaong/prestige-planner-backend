@@ -25,6 +25,21 @@ import java.util.UUID;
 
 class TicketAuthorizationTest {
     @Test
+    void reportForAnotherOrganizersEventIsForbidden() throws Exception {
+        UUID eventId = UUID.randomUUID(), owner = UUID.randomUUID(), other = UUID.randomUUID();
+        TicketRepository store = mock(TicketRepository.class);
+        HttpServer server = ownershipStub(eventId, owner, "DRAFT");
+        try {
+            assertThatThrownBy(() -> servicePointingAt(server, store).report(eventId, other))
+                    .isInstanceOf(ResponseStatusException.class)
+                    .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode().value()).isEqualTo(403));
+            verifyNoInteractions(store);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void organizerWhoDoesNotOwnEventIsForbidden() throws Exception {
         UUID eventId = UUID.randomUUID(), owner = UUID.randomUUID(), other = UUID.randomUUID();
         HttpServer server = ownershipStub(eventId, owner, "DRAFT");
@@ -134,6 +149,6 @@ class TicketAuthorizationTest {
                         .withProperty(
                                 "prestigeplanner.ticket.event-service-url",
                                 "http://127.0.0.1:" + server.getAddress().getPort()),
-                mock(TicketConfirmationService.class));
+                mock(TicketConfirmationService.class), mock(com.prestigeplanner.ticket.qr.DynamicQrCodec.class));
     }
 }

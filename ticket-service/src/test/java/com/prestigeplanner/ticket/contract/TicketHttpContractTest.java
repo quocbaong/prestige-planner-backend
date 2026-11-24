@@ -140,55 +140,47 @@ class TicketHttpContractTest {
     }
 
     @Test
-    void checkInKeepsStaticQrFieldsAndCurrentStatus() throws Exception {
+    void checkInReturnsScannerSafeFields() throws Exception {
         UUID ticketId = UUID.randomUUID();
-        TicketItemResponse item =
-                new TicketItemResponse(
-                        ticketId,
-                        "TKT-ABCD1234",
-                        "VIP",
-                        new BigDecimal("125.50"),
-                        "USED",
-                        "QR-token",
-                        "https://res.cloudinary.com/test/image/upload/prestigeplanner/qrcodes/static.png",
-                        Instant.parse("2026-08-21T11:00:00Z"));
+        CheckInResultResponse item = new CheckInResultResponse(ticketId, eventId, "TKT-ABCD1234", "Holder", "VIP", "USED", Instant.parse("2026-08-21T11:00:00Z"));
         when(service.checkin(any(), eq(organizerId))).thenReturn(item);
-        String checkinRequest =
-                """
-                {"eventId":"%s","token":"QR-token","checkedInBy":"%s"}
-                """
-                        .formatted(eventId, UUID.randomUUID());
-
-        mvc.perform(
-                        post("/api/v1/tickets/check-in")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(checkinRequest))
+        mvc.perform(post("/api/v1/tickets/check-in").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"eventId\":\"" + eventId + "\",\"token\":\"PPQ1.example\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(ticketId.toString()))
-                .andExpect(jsonPath("$.ticketCode").value("TKT-ABCD1234"))
+                .andExpect(jsonPath("$.ticketId").value(ticketId.toString()))
+                .andExpect(jsonPath("$.holderName").value("Holder"))
+                .andExpect(jsonPath("$.ticketTypeName").value("VIP"))
                 .andExpect(jsonPath("$.status").value("USED"))
-                .andExpect(jsonPath("$.qrCodeToken").value("QR-token"))
-                .andExpect(
-                        jsonPath("$.qrImageUrl")
-                                .value(
-                                        "https://res.cloudinary.com/test/image/upload/prestigeplanner/qrcodes/static.png"))
-                .andExpect(jsonPath("$.checkedInAt").value("2026-08-21T11:00:00Z"));
+                .andExpect(jsonPath("$.checkedInAt").value("2026-08-21T11:00:00Z"))
+                .andExpect(jsonPath("$.holderEmail").doesNotExist())
+                .andExpect(jsonPath("$.holderPhone").doesNotExist())
+                .andExpect(jsonPath("$.qrCodeToken").doesNotExist());
+    }
+
+    @Test
+    void checkInPolicyUsesServiceConfiguration() throws Exception {
+        when(service.checkInPolicy()).thenReturn(java.util.Map.of("opensBeforeMinutes", 150L, "closesAfterStartMinutes", 40L));
+        mvc.perform(get("/api/v1/tickets/check-in-policy"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.opensBeforeMinutes").value(150))
+                .andExpect(jsonPath("$.closesAfterStartMinutes").value(40));
     }
 
     @Test
     void ticketMetricsAndReportExposeTicketOwnedReadFields() throws Exception {
+        UUID registrationId = UUID.randomUUID();
         TicketMetricResponse metrics =
                 new TicketMetricResponse(eventId, 4, 3, 1, 0, 25.0, 100, 96, 4, 1);
-        TicketItemResponse item =
-                new TicketItemResponse(
+        TicketReportRowResponse item =
+                new TicketReportRowResponse(
                         UUID.randomUUID(),
                         "TKT-REPORT01",
                         "VIP",
                         new BigDecimal("125.50"),
-                        "ACTIVE",
+                        "USED",
                         "QR-report",
                         "https://res.cloudinary.com/test/image/upload/prestigeplanner/qrcodes/static-report.png",
-                        null);
+                        Instant.parse("2026-08-21T11:00:00Z"), null, null, registrationId);
         TicketReportResponse report =
                 new TicketReportResponse(eventId, "Ticket", metrics, List.of(type), List.of(item));
         when(service.metrics(eventId, organizerId)).thenReturn(metrics);
@@ -207,6 +199,9 @@ class TicketHttpContractTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.owner").value("Ticket"))
                 .andExpect(jsonPath("$.ticketTypes[0].price").value(125.50))
+                .andExpect(jsonPath("$.tickets[0].registrationId").value(registrationId.toString()))
+                .andExpect(jsonPath("$.tickets[0].status").value("USED"))
+                .andExpect(jsonPath("$.tickets[0].checkedInAt").value("2026-08-21T11:00:00Z"))
                 .andExpect(jsonPath("$.tickets[0].qrCodeToken").value("QR-report"));
     }
 
