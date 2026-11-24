@@ -30,7 +30,24 @@ public class NotificationQueryService {
             };
             String location = null;
             String action = null;
-            if ("TICKET_CONFIRMED".equals(n.getType())) action = "CHI TIẾT VÉ";
+            String title = n.getTitle();
+            String description = n.getBody();
+            if ("TICKET_CONFIRMED".equals(n.getType())) {
+                boolean isOnline = (n.getData() != null && Boolean.parseBoolean(String.valueOf(n.getData().get("isOnline"))))
+                        || (title != null && (title.toLowerCase(Locale.ROOT).contains("trực tuyến") || title.toLowerCase(Locale.ROOT).contains("online")))
+                        || (description != null && (description.toLowerCase(Locale.ROOT).contains("trực tuyến") || description.toLowerCase(Locale.ROOT).contains("hội thảo ai")));
+                action = isOnline ? "VÀO PHÒNG CHỜ" : "CHI TIẾT VÉ";
+                if (isOnline) {
+                    if (title != null && !title.toLowerCase(Locale.ROOT).contains("trực tuyến")) {
+                        title = title.replace("Đăng ký vé thành công", "Đăng ký vé trực tuyến thành công")
+                                     .replace("Đăng ký vé mới", "Đăng ký vé trực tuyến mới");
+                    }
+                    if (description != null && description.contains("Vé điện tử và mã QR")) {
+                        description = description.replace("Vé điện tử và mã QR đã được tạo sẵn trong tài khoản của bạn.",
+                                "Quyền tham dự phòng chờ sự kiện đã sẵn sàng trong tài khoản của bạn.");
+                    }
+                }
+            }
             else if ("SERVICE_APPROVED".equals(n.getType())) action = "XEM DỊCH VỤ";
             else if ("SERVICE_REVISION".equals(n.getType())) action = "BỔ SUNG THÔNG TIN";
             else if ("SERVICE_REJECTED".equals(n.getType())) action = "CHI TIẾT";
@@ -42,9 +59,9 @@ public class NotificationQueryService {
             long mins = n.getCreatedAt() == null ? 0 : Math.max(0, Duration.between(n.getCreatedAt(), now).toMinutes());
             String time = n.getCreatedAt() == null ? "Hôm nay" : mins < 60 ? Math.max(1, mins) + " phút trước" : mins < 1440 ? (mins / 60) + " giờ trước" : DATE.format(n.getCreatedAt());
             return com.prestigeplanner.notification.dto.NotificationResponse.builder()
-                    .id(n.getId()).type(uiType).title(n.getTitle()).description(n.getBody())
+                    .id(n.getId()).type(uiType).title(title).description(description)
                     .time(time).date(n.getCreatedAt() == null ? "" : DATE.format(n.getCreatedAt()))
-                    .location(location).actionLabel(action).unread(!n.isRead()).isNew(!n.isRead()).build();
+                    .location(location).actionLabel(action).data(n.getData()).unread(!n.isRead()).isNew(!n.isRead()).build();
         }).toList();
     }
 

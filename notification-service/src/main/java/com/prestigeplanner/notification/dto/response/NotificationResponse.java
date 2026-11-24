@@ -14,6 +14,7 @@ public class NotificationResponse {
     private String date;
     private String location;
     private String actionLabel;
+    private java.util.Map<String, Object> data;
     private boolean unread;
     @JsonProperty("isNew")
     private boolean isNew;
