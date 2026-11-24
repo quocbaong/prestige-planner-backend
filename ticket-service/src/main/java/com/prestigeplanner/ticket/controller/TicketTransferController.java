@@ -49,7 +49,7 @@ public class TicketTransferController {
 
         Ticket ticket = findTicketForUpdate(ticketCode);
         access.requireOwner(ticket, auth, false);
-        access.requireUnlocked(ticket);
+        var event = access.requireUnlocked(ticket);
         if (!"ACTIVE".equals(ticket.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Vé không ở trạng thái hợp lệ để chuyển nhượng (đã qua cổng hoặc đã hủy)");
         }
@@ -65,7 +65,7 @@ public class TicketTransferController {
         final Ticket saved = store.save(ticket);
 
         String baseFront = (frontendUrl == null ? "http://localhost:5173" : frontendUrl).replaceAll("/+$", "");
-        String eventTitle = request.eventTitle() != null ? request.eventTitle() : "Sự kiện";
+        String eventTitle = eventTitle(event.getTitle(), request.eventTitle());
         String venue = request.venue() != null ? request.venue() : "";
         String seatNumber = request.seatNumber() != null ? request.seatNumber() : "";
 
@@ -73,7 +73,7 @@ public class TicketTransferController {
                 ? request.eventId()
                 : (saved.getEventId() != null ? saved.getEventId().toString() : "");
 
-        boolean isOnline = Boolean.TRUE.equals(request.isOnline())
+        boolean isOnline = event.getIsOnline() != null ? event.getIsOnline() : Boolean.TRUE.equals(request.isOnline())
                 || (venue != null && (venue.toLowerCase().contains("online") || venue.toLowerCase().contains("trực tuyến") || venue.toLowerCase().contains("meet") || venue.toLowerCase().contains("zoom") || venue.toLowerCase().contains("teams")))
                 || (eventTitle != null && (eventTitle.toLowerCase().contains("online") || eventTitle.toLowerCase().contains("trực tuyến")));
 
@@ -81,6 +81,7 @@ public class TicketTransferController {
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("ticketCode", saved.getTicketCode());
+        payload.put("tokenVersion", saved.getTokenVersion());
         payload.put("recipientEmail", recipientEmail);
         payload.put("recipientName", recipientName);
         payload.put("senderName", request.senderName() != null && !request.senderName().isBlank() ? request.senderName() : "Một người bạn");
@@ -107,7 +108,7 @@ public class TicketTransferController {
     ) {
         Ticket ticket = findTicketForUpdate(ticketCode);
         access.requireOwner(ticket, auth, false);
-        access.requireUnlocked(ticket);
+        var event = access.requireUnlocked(ticket);
         if (!"ACTIVE".equals(ticket.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Không thể thu hồi vé đã qua cổng hoặc đã hủy");
         }
@@ -124,9 +125,8 @@ public class TicketTransferController {
         final Ticket saved = store.save(ticket);
 
         if (previousHolderEmail != null && !previousHolderEmail.isBlank()) {
-            String eventTitle = body != null && body.get("eventTitle") != null
-                    ? String.valueOf(body.get("eventTitle"))
-                    : "Sự kiện";
+            String eventTitle = eventTitle(event.getTitle(), body != null && body.get("eventTitle") != null
+                    ? String.valueOf(body.get("eventTitle")) : null);
             String senderName = body != null && body.get("senderName") != null
                     ? String.valueOf(body.get("senderName"))
                     : "Chủ sở hữu vé";
@@ -225,6 +225,12 @@ public class TicketTransferController {
                 .holderName(ticket.getHolderName())
                 .holderEmail(ticket.getHolderEmail())
                 .build();
+    }
+
+    private static String eventTitle(String probeTitle, String requestTitle) {
+        if (probeTitle != null && !probeTitle.isBlank()) return probeTitle;
+        if (requestTitle != null && !requestTitle.isBlank()) return requestTitle;
+        return "Sự kiện";
     }
 
     private static String urlEncode(String val) {

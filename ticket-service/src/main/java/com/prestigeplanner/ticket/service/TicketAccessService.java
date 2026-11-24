@@ -50,7 +50,7 @@ public class TicketAccessService {
         }
         throw new AccessDeniedException("Ticket access denied");
     }
-    public void requireUnlocked(Ticket ticket) {
+    public EventOwnershipResponse requireUnlocked(Ticket ticket) {
         EventOwnershipResponse result;
         try {
             result = event.get().uri("/api/v1/internal/events/{id}/ownership", ticket.getEventId())
@@ -63,6 +63,7 @@ public class TicketAccessService {
         Instant lockedFrom = result.getStartDate().minus(lockBefore);
         if (!clock.instant().isBefore(lockedFrom))
             throw new TicketConflictException("TRANSFER_LOCKED", "Transfer is locked", Map.of("lockedFrom", lockedFrom.toString()));
+        return result;
     }
     public Instant now() { return clock.instant(); }
     public static String subject(Authentication auth) { return ((Jwt) auth.getPrincipal()).getSubject(); }

@@ -13,6 +13,7 @@ import java.util.UUID;
 @AllArgsConstructor
 public class EventOwnershipResponse {
     private UUID eventId;
+    private String title;
 
     private UUID organizerId;
 

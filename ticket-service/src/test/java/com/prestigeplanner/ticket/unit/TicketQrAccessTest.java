@@ -96,6 +96,28 @@ class TicketQrAccessTest {
         assertFalse(transfers.getGuestStatus("ticket", null).containsKey("holderName"));
         server.verify();
     }
+    @Test void transferUsesProbeTitleAndOnlineFlag() {
+        server.expect(requestTo("/api/v1/internal/events/" + event + "/ownership"))
+            .andRespond(withSuccess("{\"startDate\":\"2026-11-24T12:00:00Z\",\"title\":\"Real Event\",\"isOnline\":false}", MediaType.APPLICATION_JSON));
+        var request = new TicketTransferRequest("guest@example.com", "Guest", "Owner", null, "Online venue", "", "", "");
+        transfers.transfer("ticket", request, auth(owner, "owner@example.com"));
+        var payload = org.mockito.ArgumentCaptor.forClass(Map.class);
+        verify(notifications).sendEvent(eq("ticket.transferred"), payload.capture());
+        assertEquals("Real Event", payload.getValue().get("eventTitle"));
+        assertEquals(false, payload.getValue().get("isOnline"));
+        assertEquals(ticket.getTokenVersion(), payload.getValue().get("tokenVersion"));
+        server.verify();
+    }
+    @Test void revokeUsesProbeTitleWithEmptyBody() {
+        ticket.setHolderEmail("guest@example.com");
+        server.expect(requestTo("/api/v1/internal/events/" + event + "/ownership"))
+            .andRespond(withSuccess("{\"startDate\":\"2026-11-24T12:00:00Z\",\"title\":\"Real Event\"}", MediaType.APPLICATION_JSON));
+        transfers.revoke("ticket", Map.of(), auth(owner, "owner@example.com"));
+        var payload = org.mockito.ArgumentCaptor.forClass(Map.class);
+        verify(notifications).sendEvent(eq("ticket.revoked"), payload.capture());
+        assertEquals("Real Event", payload.getValue().get("eventTitle"));
+        server.verify();
+    }
     @Test void checkedInAndGuestStatusWireShapes() throws Exception {
         ticket.setStatus("USED"); ticket.setCheckedInAt(now);
         var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(qr, transfers)
