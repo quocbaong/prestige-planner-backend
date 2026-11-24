@@ -82,6 +82,7 @@ services:
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?Set AUTH_DB_PASSWORD in .env}
       SERVICE_CLIENT_SECRET_AI_SERVICE: ${SERVICE_CLIENT_SECRET_AI_SERVICE:?Set SERVICE_CLIENT_SECRET_AI_SERVICE in .env}
       SERVICE_CLIENT_SECRET_CHAT_SERVICE: ${SERVICE_CLIENT_SECRET_CHAT_SERVICE:?Set SERVICE_CLIENT_SECRET_CHAT_SERVICE in .env}
+      SERVICE_CLIENT_SECRET_TICKET_SERVICE: ${SERVICE_CLIENT_SECRET_TICKET_SERVICE:?Set SERVICE_CLIENT_SECRET_TICKET_SERVICE in .env}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       # Auth now calls notification-service to send and check OTPs. Same token notification
       # already requires; this only adds a second reader. Port is 8088 here, not the 8080 the
@@ -132,6 +133,8 @@ services:
       # Signs every dynamic check-in QR and guest ticket link. No fallback: a default here would be a key
       # everyone can read, so a missing value must stop the deploy instead.
       TICKET_QR_SECRET: ${TICKET_QR_SECRET:?Set TICKET_QR_SECRET in .env (random, at least 32 characters)}
+      # Lets ticket-service get a service token from auth-service to push check-in updates through chat-service.
+      SERVICE_CLIENT_SECRET_TICKET_SERVICE: ${SERVICE_CLIENT_SECRET_TICKET_SERVICE:?Set SERVICE_CLIENT_SECRET_TICKET_SERVICE in .env}
       EVENT_SERVICE_URL: http://event-service:8080
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081

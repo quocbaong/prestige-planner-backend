@@ -153,6 +153,9 @@ PAYMENT_SERVICE_TOKEN=$(hex 32)
 CHAT_MARKETPLACE_INTERNAL_TOKEN=$(hex 32)
 SERVICE_CLIENT_SECRET_AI_SERVICE=$(hex 32)
 SERVICE_CLIENT_SECRET_CHAT_SERVICE=$(hex 32)
+SERVICE_CLIENT_SECRET_TICKET_SERVICE=$(hex 32)
+# Signs check-in QR codes and guest ticket links; changing it invalidates every link already emailed.
+TICKET_QR_SECRET=$(hex 32)
 # Also the MinIO root user and password.
 STORAGE_S3_ACCESS_KEY=pp$(hex 10)
 STORAGE_S3_SECRET_KEY=$(hex 24)
