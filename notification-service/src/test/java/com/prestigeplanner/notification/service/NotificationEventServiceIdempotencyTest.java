@@ -86,9 +86,7 @@ class NotificationEventServiceIdempotencyTest {
         org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOffline")).isEqualTo(true);
         org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOnline")).isEqualTo(false);
         String qrUrl = (String) email.getVariables().get("primaryDynamicQrUrl");
-        org.assertj.core.api.Assertions.assertThat(qrUrl).contains("https://example.test/tickets/guest-view")
-                .contains("code=OFFLINE-99")
-                .contains("email=attendee%40example.test");
+        org.assertj.core.api.Assertions.assertThat(qrUrl).isEqualTo("https://example.test/attendee/tickets");
 
         ArgumentCaptor<NotificationEntity> notifCaptor = ArgumentCaptor.forClass(NotificationEntity.class);
         verify(notifications).save(notifCaptor.capture());
@@ -140,6 +138,7 @@ class NotificationEventServiceIdempotencyTest {
         when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
         var request = InternalEventRequest.builder().eventId(eventId).eventType("ticket.transferred")
                 .payload(Map.of(
+                        "dynamicQrUrl", "https://example.test/tickets/guest-view?t=PPL1.example",
                         "ticketCode", "TCK-VIP-8899",
                         "senderName", "Nguyễn Văn A",
                         "recipientEmail", "friend@example.test",
@@ -159,9 +158,7 @@ class NotificationEventServiceIdempotencyTest {
         org.assertj.core.api.Assertions.assertThat(email.getTo()).isEqualTo("friend@example.test");
         org.assertj.core.api.Assertions.assertThat(email.getSubject()).contains("Concert Hà Nội 2026").contains("Nguyễn Văn A");
         String qrUrl = (String) email.getVariables().get("dynamicQrUrl");
-        org.assertj.core.api.Assertions.assertThat(qrUrl).contains("https://example.test/tickets/guest-view")
-                .contains("code=TCK-VIP-8899")
-                .contains("email=friend%40example.test");
+        org.assertj.core.api.Assertions.assertThat(qrUrl).isEqualTo("https://example.test/tickets/guest-view?t=PPL1.example");
     }
 
     @Test
