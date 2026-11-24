@@ -89,6 +89,14 @@ class NotificationEventServiceIdempotencyTest {
         org.assertj.core.api.Assertions.assertThat(qrUrl).contains("https://example.test/tickets/guest-view")
                 .contains("code=OFFLINE-99")
                 .contains("email=attendee%40example.test");
+
+        ArgumentCaptor<NotificationEntity> notifCaptor = ArgumentCaptor.forClass(NotificationEntity.class);
+        verify(notifications).save(notifCaptor.capture());
+        NotificationEntity notif = notifCaptor.getValue();
+        org.assertj.core.api.Assertions.assertThat(notif.getTitle()).isEqualTo("Đăng ký vé thành công");
+        org.assertj.core.api.Assertions.assertThat(notif.getBody()).contains("mã QR");
+        org.assertj.core.api.Assertions.assertThat(notif.getData().get("isOnline")).isEqualTo(false);
+        org.assertj.core.api.Assertions.assertThat(notif.getData().get("actionLabel")).isEqualTo("CHI TIẾT VÉ");
     }
 
     @Test
@@ -116,6 +124,14 @@ class NotificationEventServiceIdempotencyTest {
         org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOnline")).isEqualTo(true);
         org.assertj.core.api.Assertions.assertThat(email.getVariables().get("eventId")).isEqualTo(targetEventId.toString());
         org.assertj.core.api.Assertions.assertThat(email.getVariables().get("waitingRoomUrl")).isEqualTo("https://example.test/events/" + targetEventId + "/room");
+
+        ArgumentCaptor<NotificationEntity> notifCaptor = ArgumentCaptor.forClass(NotificationEntity.class);
+        verify(notifications).save(notifCaptor.capture());
+        NotificationEntity notif = notifCaptor.getValue();
+        org.assertj.core.api.Assertions.assertThat(notif.getTitle()).isEqualTo("Đăng ký vé trực tuyến thành công");
+        org.assertj.core.api.Assertions.assertThat(notif.getBody()).contains("phòng họp trực tuyến");
+        org.assertj.core.api.Assertions.assertThat(notif.getData().get("isOnline")).isEqualTo(true);
+        org.assertj.core.api.Assertions.assertThat(notif.getData().get("actionLabel")).isEqualTo("VÀO PHÒNG CHỜ");
     }
 
     @Test
@@ -146,6 +162,35 @@ class NotificationEventServiceIdempotencyTest {
         org.assertj.core.api.Assertions.assertThat(qrUrl).contains("https://example.test/tickets/guest-view")
                 .contains("code=TCK-VIP-8899")
                 .contains("email=friend%40example.test");
+    }
+
+    @Test
+    void ticketTransferredOnlineSendsEmailWithWaitingRoomLink() {
+        UUID eventId = UUID.randomUUID();
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        var request = InternalEventRequest.builder().eventId(eventId).eventType("ticket.transferred")
+                .payload(Map.of(
+                        "ticketCode", "TCK-ONL-1234",
+                        "senderName", "Nguyễn Văn A",
+                        "recipientEmail", "companion@example.test",
+                        "recipientName", "Bạn Online",
+                        "eventTitle", "Hội thảo AI Trực tuyến 2026",
+                        "venue", "Phòng họp trực tuyến (Google Meet)",
+                        "isOnline", true,
+                        "startDate", "2026-12-05 09:00"
+                ))
+                .build();
+
+        service.accept(request);
+
+        ArgumentCaptor<EmailRequest> emailCaptor = ArgumentCaptor.forClass(EmailRequest.class);
+        verify(emails, atLeastOnce()).queue(emailCaptor.capture());
+        EmailRequest email = emailCaptor.getValue();
+        org.assertj.core.api.Assertions.assertThat(email.getTemplate()).isEqualTo("ticket-transfer");
+        org.assertj.core.api.Assertions.assertThat(email.getTo()).isEqualTo("companion@example.test");
+        org.assertj.core.api.Assertions.assertThat(email.getSubject()).contains("quyền tham dự sự kiện trực tuyến");
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOnline")).isEqualTo(true);
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("waitingRoomUrl")).isEqualTo("https://example.test/events/" + eventId + "/room");
     }
 
     @Test

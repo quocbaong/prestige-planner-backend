@@ -60,13 +60,23 @@ public class TicketTransferController {
         String venue = request.venue() != null ? request.venue() : "";
         String seatNumber = request.seatNumber() != null ? request.seatNumber() : "";
 
+        String effectiveEventId = request.eventId() != null && !request.eventId().isBlank()
+                ? request.eventId()
+                : (saved.getEventId() != null ? saved.getEventId().toString() : "");
+
+        boolean isOnline = Boolean.TRUE.equals(request.isOnline())
+                || (venue != null && (venue.toLowerCase().contains("online") || venue.toLowerCase().contains("trực tuyến") || venue.toLowerCase().contains("meet") || venue.toLowerCase().contains("zoom") || venue.toLowerCase().contains("teams")))
+                || (eventTitle != null && (eventTitle.toLowerCase().contains("online") || eventTitle.toLowerCase().contains("trực tuyến")));
+
         String dynamicQrUrl = baseFront + "/tickets/guest-view"
                 + "?code=" + urlEncode(saved.getTicketCode())
                 + "&email=" + urlEncode(recipientEmail)
                 + "&name=" + urlEncode(recipientName)
                 + "&event=" + urlEncode(eventTitle)
                 + "&venue=" + urlEncode(venue)
-                + (seatNumber.isBlank() ? "" : "&seat=" + urlEncode(seatNumber));
+                + (seatNumber.isBlank() ? "" : "&seat=" + urlEncode(seatNumber))
+                + (isOnline ? "&online=true" : "")
+                + (!effectiveEventId.isBlank() ? "&eventId=" + urlEncode(effectiveEventId) : "");
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("ticketCode", saved.getTicketCode());
@@ -79,6 +89,8 @@ public class TicketTransferController {
         payload.put("startDate", request.startDate());
         payload.put("seatNumber", seatNumber);
         payload.put("dynamicQrUrl", dynamicQrUrl);
+        payload.put("isOnline", isOnline);
+        payload.put("eventId", effectiveEventId);
 
         notifications.sendEvent("ticket.transferred", payload);
 
