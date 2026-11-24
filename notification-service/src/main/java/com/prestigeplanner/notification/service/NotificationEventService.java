@@ -411,8 +411,10 @@ public class NotificationEventService {
                 ? "Bạn nhận được quyền tham dự sự kiện trực tuyến '" + eventTitle + "' từ " + senderName
                 : "Bạn nhận được vé tham dự sự kiện '" + eventTitle + "' từ " + senderName;
 
+        String idempotencyKey = "ticket-transferred:" + ticketCode + ":" + recipientEmail;
+        if (p.get("tokenVersion") != null) idempotencyKey += ":v" + p.get("tokenVersion");
         emails.queue(EmailRequest.builder()
-                .idempotencyKey("ticket-transferred:" + ticketCode + ":" + recipientEmail)
+                .idempotencyKey(idempotencyKey)
                 .to(recipientEmail)
                 .subject(subject)
                 .template("ticket-transfer")

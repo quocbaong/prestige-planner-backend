@@ -154,11 +154,49 @@ class NotificationEventServiceIdempotencyTest {
         ArgumentCaptor<EmailRequest> emailCaptor = ArgumentCaptor.forClass(EmailRequest.class);
         verify(emails).queue(emailCaptor.capture());
         EmailRequest email = emailCaptor.getValue();
+        org.assertj.core.api.Assertions.assertThat(email.getIdempotencyKey()).isEqualTo("ticket-transferred:TCK-VIP-8899:friend@example.test");
         org.assertj.core.api.Assertions.assertThat(email.getTemplate()).isEqualTo("ticket-transfer");
         org.assertj.core.api.Assertions.assertThat(email.getTo()).isEqualTo("friend@example.test");
         org.assertj.core.api.Assertions.assertThat(email.getSubject()).contains("Concert Hà Nội 2026").contains("Nguyễn Văn A");
         String qrUrl = (String) email.getVariables().get("dynamicQrUrl");
         org.assertj.core.api.Assertions.assertThat(qrUrl).isEqualTo("https://example.test/tickets/guest-view?t=PPL1.example");
+    }
+
+    @Test
+    void duplicateTicketTransferQueuesOneEmail() {
+        UUID eventId = UUID.randomUUID();
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1, 0);
+        var request = InternalEventRequest.builder().eventId(eventId).eventType("ticket.transferred")
+                .payload(Map.of("ticketCode", "TICKET-1", "recipientEmail", "friend@example.test",
+                        "tokenVersion", 2, "dynamicQrUrl", "https://example.test/link-2")).build();
+
+        service.accept(request);
+        service.accept(request);
+
+        verify(emails).queue(argThat(email -> email.getIdempotencyKey()
+                .equals("ticket-transferred:TICKET-1:friend@example.test:v2")));
+        verify(inboxEvents).incrementDelivery(eventId);
+    }
+
+    @Test
+    void repeatedTransferToSameRecipientUsesVersionedKeysAndLinks() {
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        for (int version : List.of(2, 4)) {
+            service.accept(InternalEventRequest.builder().eventId(UUID.randomUUID()).eventType("ticket.transferred")
+                    .payload(Map.of("ticketCode", "TICKET-1", "recipientEmail", "friend@example.test",
+                            "tokenVersion", version, "dynamicQrUrl", "https://example.test/link-" + version)).build());
+        }
+
+        ArgumentCaptor<EmailRequest> captor = ArgumentCaptor.forClass(EmailRequest.class);
+        verify(emails, times(2)).queue(captor.capture());
+        var queued = captor.getAllValues();
+        for (int i = 0; i < 2; i++) {
+            int version = i == 0 ? 2 : 4;
+            org.assertj.core.api.Assertions.assertThat(queued.get(i).getIdempotencyKey())
+                    .isEqualTo("ticket-transferred:TICKET-1:friend@example.test:v" + version);
+            org.assertj.core.api.Assertions.assertThat(queued.get(i).getVariables().get("dynamicQrUrl"))
+                    .isEqualTo("https://example.test/link-" + version);
+        }
     }
 
     @Test
