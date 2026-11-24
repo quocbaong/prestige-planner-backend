@@ -10,7 +10,8 @@ const { createRouter: createAiConversations } = require('./ai/aiConversations');
 const { database } = require('./config/dependencies');
 const environment = require('./config/environment');
 const { verifyEvent } = require('./integration/attendeeContextClient');
-const { emitConversation } = require('./realtime/realtime');
+const { emitConversation, emitToUser } = require('./realtime/realtime');
+const { createRealtimePublishRouter } = require('./realtime/publishRoutes');
 const { createInternalRouter } = require('./ai/internalRoutes');
 const { accountAccessResult } = require('./integration/authAccessClient');
 
@@ -22,6 +23,7 @@ app.use(requestLogger);
 app.use(express.json({ limit: '100kb' }));
 app.use('/actuator/health', healthRoutes);
 app.use('/internal/v1', createInternalRouter({ database, checkAccess: accountAccessResult }));
+app.use('/internal/v1', createRealtimePublishRouter({ emitToUser }));
 app.use('/api/v1/chat', authenticate);
 app.get('/api/v1/chat/health', healthResponse);
 app.get('/api/v1/chat/ready', async (_req, res) => {
