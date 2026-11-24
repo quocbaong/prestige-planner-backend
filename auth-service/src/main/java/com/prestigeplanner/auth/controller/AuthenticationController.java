@@ -52,8 +52,21 @@ public class AuthenticationController {
     }
 
     @PostMapping("/api/v1/auth/google")
-    AuthResponse googleLogin(@Valid @RequestBody com.prestigeplanner.auth.dto.request.GoogleAuthRequest request) {
-        return authentication.googleLogin(request);
+    ResponseEntity<AuthResponse> googleLogin(
+            @Valid @RequestBody com.prestigeplanner.auth.dto.request.GoogleAuthRequest request,
+            @RequestHeader(value = CLIENT_PLATFORM_HEADER, required = false) String platform) {
+        AuthResponse issued = authentication.googleLogin(request);
+        // Same single carrier as password login. Returning the refresh token in the body here left
+        // the web with no cookie at all, so every reload's boot refresh answered 401 and signed a
+        // Google user out.
+        return isMobile(platform)
+                ? ResponseEntity.ok(issued)
+                : ResponseEntity.ok()
+                        .header(
+                                HttpHeaders.SET_COOKIE,
+                                cookies.issue(issued.getRefreshToken(), request.isRememberMe())
+                                        .toString())
+                        .body(withoutRefreshToken(issued));
     }
 
     @PostMapping("/api/v1/auth/logout")

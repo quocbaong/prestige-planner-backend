@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.prestigeplanner.auth.config.SecurityConfig;
 import com.prestigeplanner.auth.controller.AuthenticationController;
 import com.prestigeplanner.auth.controller.TokenController;
+import com.prestigeplanner.auth.dto.request.GoogleAuthRequest;
 import com.prestigeplanner.auth.dto.request.LoginRequest;
 import com.prestigeplanner.auth.dto.response.AuthResponse;
 import com.prestigeplanner.auth.service.AuthenticationService;
@@ -186,6 +187,53 @@ class AuthCookieFlowTest {
                 .andExpect(status().isOk());
 
         verify(authentication).logout(userId, null);
+    }
+
+    @Test
+    void googleLoginOnTheWebGetsTheSameHttpOnlyCookieAndNoTokenInTheBody() throws Exception {
+        when(authentication.googleLogin(any(GoogleAuthRequest.class)))
+                .thenReturn(issued("access-g", "refresh-g"));
+
+        mvc.perform(post("/api/v1/auth/google")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"idToken\":\"id-token\"}"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        header().string(
+                                        HttpHeaders.SET_COOKIE,
+                                        allOf(
+                                                containsString("refresh_token=refresh-g"),
+                                                containsString("HttpOnly"),
+                                                containsString("Path=/api/v1/auth"),
+                                                not(containsString("Max-Age")))))
+                .andExpect(jsonPath("$.accessToken").value("access-g"))
+                .andExpect(jsonPath("$.refreshToken").doesNotExist());
+    }
+
+    @Test
+    void googleLoginThatAsksToBeRememberedGetsTheSevenDayCookie() throws Exception {
+        when(authentication.googleLogin(any(GoogleAuthRequest.class)))
+                .thenReturn(issued("access-g", "refresh-g"));
+
+        mvc.perform(post("/api/v1/auth/google")
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"idToken\":\"id-token\",\"rememberMe\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=604800")));
+    }
+
+    @Test
+    void googleLoginFromMobileKeepsTheTokenInTheBody() throws Exception {
+        when(authentication.googleLogin(any(GoogleAuthRequest.class)))
+                .thenReturn(issued("access-g", "refresh-g"));
+
+        mvc.perform(post("/api/v1/auth/google")
+                        .contentType(APPLICATION_JSON)
+                        .header(AuthenticationController.CLIENT_PLATFORM_HEADER, "mobile")
+                        .content("{\"idToken\":\"id-token\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").value("refresh-g"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
     }
 
     @Test
