@@ -89,6 +89,14 @@ class NotificationEventServiceIdempotencyTest {
         org.assertj.core.api.Assertions.assertThat(qrUrl).contains("https://example.test/tickets/guest-view")
                 .contains("code=OFFLINE-99")
                 .contains("email=attendee%40example.test");
+
+        ArgumentCaptor<NotificationEntity> notifCaptor = ArgumentCaptor.forClass(NotificationEntity.class);
+        verify(notifications).save(notifCaptor.capture());
+        NotificationEntity notif = notifCaptor.getValue();
+        org.assertj.core.api.Assertions.assertThat(notif.getTitle()).isEqualTo("Đăng ký vé thành công");
+        org.assertj.core.api.Assertions.assertThat(notif.getBody()).contains("mã QR");
+        org.assertj.core.api.Assertions.assertThat(notif.getData().get("isOnline")).isEqualTo(false);
+        org.assertj.core.api.Assertions.assertThat(notif.getData().get("actionLabel")).isEqualTo("CHI TIẾT VÉ");
     }
 
     @Test
@@ -116,6 +124,14 @@ class NotificationEventServiceIdempotencyTest {
         org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOnline")).isEqualTo(true);
         org.assertj.core.api.Assertions.assertThat(email.getVariables().get("eventId")).isEqualTo(targetEventId.toString());
         org.assertj.core.api.Assertions.assertThat(email.getVariables().get("waitingRoomUrl")).isEqualTo("https://example.test/events/" + targetEventId + "/room");
+
+        ArgumentCaptor<NotificationEntity> notifCaptor = ArgumentCaptor.forClass(NotificationEntity.class);
+        verify(notifications).save(notifCaptor.capture());
+        NotificationEntity notif = notifCaptor.getValue();
+        org.assertj.core.api.Assertions.assertThat(notif.getTitle()).isEqualTo("Đăng ký vé trực tuyến thành công");
+        org.assertj.core.api.Assertions.assertThat(notif.getBody()).contains("phòng họp trực tuyến");
+        org.assertj.core.api.Assertions.assertThat(notif.getData().get("isOnline")).isEqualTo(true);
+        org.assertj.core.api.Assertions.assertThat(notif.getData().get("actionLabel")).isEqualTo("VÀO PHÒNG CHỜ");
     }
 
     @Test

@@ -287,19 +287,39 @@ public class NotificationEventService {
     private void registrationConfirmed(UUID eventId, Map<String, Object> p) {
         UUID attendeeId = uuid(p, "attendeeId"), registrationId = uuid(p, "registrationId");
         String eventTitle = text(p, "eventTitle", "Sự kiện");
+        boolean isOnline = isOnlineEvent(p);
         Map<String, Object> data = new LinkedHashMap<>();
         String eventIdValue = text(p, "eventId", null);
         if (eventIdValue != null) data.put("eventId", eventIdValue);
         if (registrationId != null) data.put("registrationId", registrationId.toString());
-        if (attendeeId != null) notifications.save(NotificationEntity.builder().id(UUID.randomUUID()).userId(attendeeId)
-                .type("TICKET_CONFIRMED").title("Đăng ký vé thành công")
-                .body("Chúc mừng! Bạn đã đăng ký thành công vé cho sự kiện '" + eventTitle + "'. Vé điện tử và mã QR đã được tạo sẵn trong tài khoản của bạn.")
-                .data(data).isRead(false).createdAt(Instant.now()).sourceEventId(eventId).build());
+        data.put("isOnline", isOnline);
+        data.put("actionLabel", isOnline ? "VÀO PHÒNG CHỜ" : "CHI TIẾT VÉ");
+
+        if (attendeeId != null) {
+            String title = isOnline ? "Đăng ký vé trực tuyến thành công" : "Đăng ký vé thành công";
+            String body = isOnline
+                    ? "Chúc mừng! Bạn đã đăng ký thành công vé cho sự kiện trực tuyến '" + eventTitle + "'. Quyền tham dự phòng họp trực tuyến đã được cấp trong tài khoản của bạn."
+                    : "Chúc mừng! Bạn đã đăng ký thành công vé cho sự kiện '" + eventTitle + "'. Vé điện tử và mã QR đã được tạo sẵn trong tài khoản của bạn.";
+
+            notifications.save(NotificationEntity.builder().id(UUID.randomUUID()).userId(attendeeId)
+                    .type("TICKET_CONFIRMED").title(title)
+                    .body(body)
+                    .data(data).isRead(false).createdAt(Instant.now()).sourceEventId(eventId).build());
+        }
+
         UUID organizerId = uuid(p, "organizerId");
-        if (organizerId != null) notifications.save(NotificationEntity.builder().id(UUID.randomUUID()).userId(organizerId)
-                .type("TICKET_CONFIRMED").title("Đăng ký vé mới")
-                .body("Người dùng " + text(p, "attendeeName", text(p, "attendeeEmail", "Người dùng")) + " vừa đăng ký thành công " + rawList(p, "tickets").size() + " vé cho sự kiện '" + eventTitle + "'.")
-                .data(data).isRead(false).createdAt(Instant.now()).sourceEventId(eventId).build());
+        if (organizerId != null) {
+            String title = isOnline ? "Đăng ký vé trực tuyến mới" : "Đăng ký vé mới";
+            String body = "Người dùng " + text(p, "attendeeName", text(p, "attendeeEmail", "Người dùng"))
+                    + " vừa đăng ký thành công " + rawList(p, "tickets").size()
+                    + (isOnline ? " vé trực tuyến cho sự kiện '" : " vé cho sự kiện '") + eventTitle + "'.";
+
+            notifications.save(NotificationEntity.builder().id(UUID.randomUUID()).userId(organizerId)
+                    .type("TICKET_CONFIRMED").title(title)
+                    .body(body)
+                    .data(data).isRead(false).createdAt(Instant.now()).sourceEventId(eventId).build());
+        }
+
         String email = text(p, "attendeeEmail", null);
         if (email != null && registrationId != null) emails.queue(EmailRequest.builder()
                 .idempotencyKey("registration-confirmed:" + registrationId).to(email)
@@ -707,10 +727,7 @@ public class NotificationEventService {
                 .build());
     }
 
-    private Map<String, Object> ticketVariables(Map<String, Object> p) {
-        String attendeeEmail = text(p, "attendeeEmail", "Người dùng"), organizerEmail = text(p, "organizerEmail", null);
-        String attendeeName = text(p, "attendeeName", attendeeEmail);
-        String eventTitle = text(p, "eventTitle", "Sự kiện");
+    private static boolean isOnlineEvent(Map<String, Object> p) {
         String venue = text(p, "venue", "");
         String address = text(p, "address", "");
         String eventFormat = text(p, "eventFormat", text(p, "format", ""));
@@ -718,12 +735,20 @@ public class NotificationEventService {
         if (isOnlineRaw == null && map(p.get("event")).containsKey("isOnline")) {
             isOnlineRaw = map(p.get("event")).get("isOnline");
         }
-        boolean isOnline = Boolean.parseBoolean(String.valueOf(isOnlineRaw))
+        return Boolean.parseBoolean(String.valueOf(isOnlineRaw))
                 || "ONLINE".equalsIgnoreCase(eventFormat)
                 || venue.toLowerCase(Locale.ROOT).contains("trực tuyến")
                 || venue.toLowerCase(Locale.ROOT).contains("online")
                 || address.toLowerCase(Locale.ROOT).contains("trực tuyến")
                 || address.toLowerCase(Locale.ROOT).contains("online");
+    }
+
+    private Map<String, Object> ticketVariables(Map<String, Object> p) {
+        String attendeeEmail = text(p, "attendeeEmail", "Người dùng"), organizerEmail = text(p, "organizerEmail", null);
+        String attendeeName = text(p, "attendeeName", attendeeEmail);
+        String eventTitle = text(p, "eventTitle", "Sự kiện");
+        String venue = text(p, "venue", "");
+        boolean isOnline = isOnlineEvent(p);
         boolean isOffline = !isOnline;
 
         List<TicketEmailItem> tickets = ticketItems(p, attendeeEmail, attendeeName, eventTitle, venue);
@@ -830,6 +855,7 @@ public class NotificationEventService {
             p.putIfAbsent("address", event.get("address"));
             p.putIfAbsent("format", event.get("format"));
             p.putIfAbsent("eventFormat", event.get("eventFormat"));
+            if (event.containsKey("isOnline")) p.putIfAbsent("isOnline", event.get("isOnline"));
         }
         return p;
     }

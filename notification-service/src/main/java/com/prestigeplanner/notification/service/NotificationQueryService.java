@@ -30,7 +30,10 @@ public class NotificationQueryService {
             };
             String location = null;
             String action = null;
-            if ("TICKET_CONFIRMED".equals(n.getType())) action = "CHI TIẾT VÉ";
+            if ("TICKET_CONFIRMED".equals(n.getType())) {
+                boolean isOnline = n.getData() != null && Boolean.parseBoolean(String.valueOf(n.getData().get("isOnline")));
+                action = isOnline ? "VÀO PHÒNG CHỜ" : "CHI TIẾT VÉ";
+            }
             else if ("SERVICE_APPROVED".equals(n.getType())) action = "XEM DỊCH VỤ";
             else if ("SERVICE_REVISION".equals(n.getType())) action = "BỔ SUNG THÔNG TIN";
             else if ("SERVICE_REJECTED".equals(n.getType())) action = "CHI TIẾT";
