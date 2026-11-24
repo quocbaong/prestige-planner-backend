@@ -165,6 +165,35 @@ class NotificationEventServiceIdempotencyTest {
     }
 
     @Test
+    void ticketTransferredOnlineSendsEmailWithWaitingRoomLink() {
+        UUID eventId = UUID.randomUUID();
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        var request = InternalEventRequest.builder().eventId(eventId).eventType("ticket.transferred")
+                .payload(Map.of(
+                        "ticketCode", "TCK-ONL-1234",
+                        "senderName", "Nguyễn Văn A",
+                        "recipientEmail", "companion@example.test",
+                        "recipientName", "Bạn Online",
+                        "eventTitle", "Hội thảo AI Trực tuyến 2026",
+                        "venue", "Phòng họp trực tuyến (Google Meet)",
+                        "isOnline", true,
+                        "startDate", "2026-12-05 09:00"
+                ))
+                .build();
+
+        service.accept(request);
+
+        ArgumentCaptor<EmailRequest> emailCaptor = ArgumentCaptor.forClass(EmailRequest.class);
+        verify(emails, atLeastOnce()).queue(emailCaptor.capture());
+        EmailRequest email = emailCaptor.getValue();
+        org.assertj.core.api.Assertions.assertThat(email.getTemplate()).isEqualTo("ticket-transfer");
+        org.assertj.core.api.Assertions.assertThat(email.getTo()).isEqualTo("companion@example.test");
+        org.assertj.core.api.Assertions.assertThat(email.getSubject()).contains("quyền tham dự sự kiện trực tuyến");
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOnline")).isEqualTo(true);
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("waitingRoomUrl")).isEqualTo("https://example.test/events/" + eventId + "/room");
+    }
+
+    @Test
     void duplicateOtpEventQueuesOneEmailAndKeepsResendGenerationInKey() {
         UUID eventId = UUID.randomUUID();
         when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1, 0);

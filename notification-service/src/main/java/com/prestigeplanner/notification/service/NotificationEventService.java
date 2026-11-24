@@ -380,6 +380,14 @@ public class NotificationEventService {
         String eventStartDate = text(p, "startDate", "");
         String seatNumber = text(p, "seatNumber", "");
 
+        boolean isOnline = isOnlineEvent(p);
+        boolean isOffline = !isOnline;
+
+        String targetEventId = text(p, "eventId", eventId != null ? eventId.toString() : "");
+        String waitingRoomUrl = targetEventId.isBlank()
+                ? frontendUrl + "/attendee/tickets"
+                : frontendUrl + "/events/" + targetEventId + "/room";
+
         String dynamicQrUrl = text(p, "dynamicQrUrl", null);
         if (dynamicQrUrl == null || dynamicQrUrl.isBlank()) {
             dynamicQrUrl = frontendUrl + "/tickets/guest-view"
@@ -388,12 +396,15 @@ public class NotificationEventService {
                     + "&name=" + urlEncode(recipientName)
                     + "&event=" + urlEncode(eventTitle)
                     + "&venue=" + urlEncode(venue)
-                    + (seatNumber.isBlank() ? "" : "&seat=" + urlEncode(seatNumber));
+                    + (seatNumber.isBlank() ? "" : "&seat=" + urlEncode(seatNumber))
+                    + (isOnline ? "&online=true" : "")
+                    + (!targetEventId.isBlank() ? "&eventId=" + urlEncode(targetEventId) : "");
         }
 
         Map<String, Object> vars = new LinkedHashMap<>();
         vars.put("senderName", senderName);
         vars.put("recipientName", recipientName);
+        vars.put("recipientEmail", recipientEmail);
         vars.put("eventTitle", eventTitle);
         vars.put("venue", venue);
         vars.put("address", address);
@@ -401,11 +412,19 @@ public class NotificationEventService {
         vars.put("ticketCode", ticketCode);
         vars.put("seatNumber", seatNumber);
         vars.put("dynamicQrUrl", dynamicQrUrl);
+        vars.put("isOnline", isOnline);
+        vars.put("isOffline", isOffline);
+        vars.put("waitingRoomUrl", waitingRoomUrl);
+        vars.put("eventId", targetEventId);
+
+        String subject = isOnline
+                ? "Bạn nhận được quyền tham dự sự kiện trực tuyến '" + eventTitle + "' từ " + senderName
+                : "Bạn nhận được vé tham dự sự kiện '" + eventTitle + "' từ " + senderName;
 
         emails.queue(EmailRequest.builder()
                 .idempotencyKey("ticket-transferred:" + ticketCode + ":" + recipientEmail)
                 .to(recipientEmail)
-                .subject("Bạn nhận được vé tham dự sự kiện '" + eventTitle + "' từ " + senderName)
+                .subject(subject)
                 .template("ticket-transfer")
                 .variables(vars)
                 .build());
