@@ -1,5 +1,6 @@
 package com.prestigeplanner.notification.service;
 
+import com.prestigeplanner.notification.dto.EmailRequest;
 import com.prestigeplanner.notification.dto.InternalEventRequest;
 import com.prestigeplanner.notification.repository.InboxEventRepository;
 import com.prestigeplanner.notification.repository.NotificationRepository;
@@ -60,6 +61,91 @@ class NotificationEventServiceIdempotencyTest {
         verify(emails).queue(argThat(email -> email.getIdempotencyKey().equals("registration-confirmed:" + registrationId)
                 && email.getTo().equals("attendee@example.test")));
         verifyNoMoreInteractions(emails);
+    }
+
+    @Test
+    void registrationConfirmedGeneratesDynamicQrUrlsForOfflineEvent() {
+        UUID eventId = UUID.randomUUID();
+        UUID attendeeId = UUID.randomUUID();
+        UUID registrationId = UUID.randomUUID();
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        var request = InternalEventRequest.builder().eventId(eventId).eventType("registration.confirmed")
+                .payload(Map.of(
+                        "registrationId", registrationId.toString(),
+                        "attendee", Map.of("id", attendeeId.toString(), "email", "attendee@example.test", "displayName", "Nguyễn Văn A"),
+                        "event", Map.of("id", UUID.randomUUID().toString(), "title", "Offline Music Fest", "startDate", "2026-08-26T12:00:00Z", "venue", "Sân vận động Thống Nhất", "address", "123 Thống Nhất"),
+                        "tickets", List.of(Map.of("ticketCode", "OFFLINE-99", "ticketType", Map.of("name", "Standard", "price", 50000)))))
+                .build();
+
+        service.accept(request);
+
+        ArgumentCaptor<EmailRequest> emailCaptor = ArgumentCaptor.forClass(EmailRequest.class);
+        verify(emails).queue(emailCaptor.capture());
+        EmailRequest email = emailCaptor.getValue();
+        org.assertj.core.api.Assertions.assertThat(email.getTemplate()).isEqualTo("ticket-confirmation");
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOffline")).isEqualTo(true);
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOnline")).isEqualTo(false);
+        String qrUrl = (String) email.getVariables().get("primaryDynamicQrUrl");
+        org.assertj.core.api.Assertions.assertThat(qrUrl).contains("https://example.test/tickets/guest-view")
+                .contains("code=OFFLINE-99")
+                .contains("email=attendee%40example.test");
+    }
+
+    @Test
+    void registrationConfirmedGeneratesWaitingRoomUrlForOnlineEvent() {
+        UUID eventId = UUID.randomUUID();
+        UUID attendeeId = UUID.randomUUID();
+        UUID registrationId = UUID.randomUUID();
+        UUID targetEventId = UUID.randomUUID();
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        var request = InternalEventRequest.builder().eventId(eventId).eventType("registration.confirmed")
+                .payload(Map.of(
+                        "registrationId", registrationId.toString(),
+                        "attendee", Map.of("id", attendeeId.toString(), "email", "attendee@example.test", "displayName", "Nguyễn Văn A"),
+                        "event", Map.of("id", targetEventId.toString(), "title", "Online Webinar 2026", "format", "ONLINE", "startDate", "2026-08-26T12:00:00Z", "venue", "Trực tuyến qua Zoom", "address", "Trực tuyến"),
+                        "tickets", List.of(Map.of("ticketCode", "ONLINE-99", "ticketType", Map.of("name", "Standard", "price", 50000)))))
+                .build();
+
+        service.accept(request);
+
+        ArgumentCaptor<EmailRequest> emailCaptor = ArgumentCaptor.forClass(EmailRequest.class);
+        verify(emails).queue(emailCaptor.capture());
+        EmailRequest email = emailCaptor.getValue();
+        org.assertj.core.api.Assertions.assertThat(email.getTemplate()).isEqualTo("ticket-confirmation");
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOffline")).isEqualTo(false);
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("isOnline")).isEqualTo(true);
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("eventId")).isEqualTo(targetEventId.toString());
+        org.assertj.core.api.Assertions.assertThat(email.getVariables().get("waitingRoomUrl")).isEqualTo("https://example.test/events/" + targetEventId + "/room");
+    }
+
+    @Test
+    void ticketTransferredSendsEmailWithDynamicQrLink() {
+        UUID eventId = UUID.randomUUID();
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        var request = InternalEventRequest.builder().eventId(eventId).eventType("ticket.transferred")
+                .payload(Map.of(
+                        "ticketCode", "TCK-VIP-8899",
+                        "senderName", "Nguyễn Văn A",
+                        "recipientEmail", "friend@example.test",
+                        "recipientName", "Trần Thị B",
+                        "eventTitle", "Concert Hà Nội 2026",
+                        "venue", "Cung Điền Kinh",
+                        "startDate", "2026-12-01 19:00"
+                ))
+                .build();
+
+        service.accept(request);
+
+        ArgumentCaptor<EmailRequest> emailCaptor = ArgumentCaptor.forClass(EmailRequest.class);
+        verify(emails).queue(emailCaptor.capture());
+        EmailRequest email = emailCaptor.getValue();
+        org.assertj.core.api.Assertions.assertThat(email.getTemplate()).isEqualTo("ticket-transfer");
+        org.assertj.core.api.Assertions.assertThat(email.getTo()).isEqualTo("friend@example.test");
+        org.assertj.core.api.Assertions.assertThat(email.getSubject()).contains("Concert Hà Nội 2026").contains("Nguyễn Văn A");
+        String qrUrl = (String) email.getVariables().get("dynamicQrUrl");
+        org.assertj.core.api.Assertions.assertThat(qrUrl).contains("https://example.test/tickets/guest-view")
+                .contains("code=TCK-VIP-8899")
+                .contains("email=friend%40example.test");
     }
 
     @Test
@@ -180,5 +266,29 @@ class NotificationEventServiceIdempotencyTest {
                 && email.getTo().equals("organizer@example.test")
                 && email.getTemplate().equals("event-approved")
                 && "https://example.test/organizer/events".equals(email.getVariables().get("dashboardUrl"))));
+    }
+
+    @Test
+    void ticketRevokedSendsEmailNotificationToPreviousRecipient() {
+        UUID eventId = UUID.randomUUID();
+        when(inboxEvents.insertIfAbsent(any(), anyString(), anyString())).thenReturn(1);
+        var request = InternalEventRequest.builder()
+                .eventId(eventId)
+                .eventType("ticket.revoked")
+                .payload(Map.of(
+                        "ticketCode", "TKT-REV-100",
+                        "recipientEmail", "friend@example.test",
+                        "recipientName", "Bạn Thân",
+                        "senderName", "Chủ vé",
+                        "eventTitle", "Concert Đêm Nhạc"))
+                .build();
+
+        service.accept(request);
+
+        verify(emails).queue(argThat(email ->
+                email.getTo().equals("friend@example.test")
+                        && email.getTemplate().equals("ticket-revoked")
+                        && "Concert Đêm Nhạc".equals(email.getVariables().get("eventTitle"))
+                        && "TKT-REV-100".equals(email.getVariables().get("ticketCode"))));
     }
 }

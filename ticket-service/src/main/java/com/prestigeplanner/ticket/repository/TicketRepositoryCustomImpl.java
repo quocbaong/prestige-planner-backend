@@ -296,6 +296,26 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
             throw bad("eventId and token or ticketCode are required");
         String token = blank(request.getToken()) ? null : request.getToken();
         String code = blank(request.getTicketCode()) ? null : request.getTicketCode();
+        if (token != null && token.startsWith("TOTP_") && token.contains("_STEP_")) {
+            int stepIdx = token.indexOf("_STEP_");
+            int hashIdx = token.indexOf("_HASH_");
+            if (stepIdx > 5) {
+                String extractedCode = token.substring(5, stepIdx);
+                if (code == null || code.isBlank()) {
+                    code = extractedCode;
+                }
+                if (hashIdx > stepIdx + 6) {
+                    try {
+                        long scannedStep = Long.parseLong(token.substring(stepIdx + 6, hashIdx));
+                        long currentStep = System.currentTimeMillis() / 30000L;
+                        if (Math.abs(currentStep - scannedStep) > 2) {
+                            throw bad("Mã QR đã hết hạn (quá chu kỳ 30 giây). Vui lòng quét lại mã mới nhất trên màn hình.");
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
         TicketLookupProjection candidate = tickets.findCheckinCandidate(request.getEventId(), token, code)
                 .orElseThrow(() -> nf("Ticket does not belong to event or ticket not found"));
         if (tickets.markUsed(candidate.getId(), request.getEventId(), by) != 1) {
@@ -385,7 +405,8 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
     }
     private TicketItemResponse item(TicketRowProjection row) {
         return new TicketItemResponse(row.getId(), row.getTicketCode(), row.getTicketTypeName(), row.getTicketPrice(),
-                row.getStatus(), row.getQrToken(), row.getQrImageUrl(), row.getCheckedInAt());
+                row.getStatus(), row.getQrToken(), row.getQrImageUrl(), row.getCheckedInAt(),
+                row.getHolderName(), row.getHolderEmail());
     }
     private static String value(String value, String fallback) { return value == null ? fallback : value; }
     private static BigDecimal nz(BigDecimal value) { return value == null ? BigDecimal.ZERO : value; }

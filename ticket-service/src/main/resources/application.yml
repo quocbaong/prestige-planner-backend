@@ -35,6 +35,9 @@ prestigeplanner:
     compatibility-token: ${TICKET_COMPATIBILITY_TOKEN:local-ticket-token}
     event-service-url: ${EVENT_SERVICE_URL:http://localhost:8083}
     event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-event-token}
+    notification-service-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
+    notification-internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-token}
+    frontend-url: ${FRONTEND_URL:http://localhost:5173}
     qr:
       provider: ${TICKET_QR_PROVIDER:local}
     storage:

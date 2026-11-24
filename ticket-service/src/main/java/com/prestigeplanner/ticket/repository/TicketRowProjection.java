@@ -14,4 +14,6 @@ public interface TicketRowProjection {
     String getQrToken();
     String getQrImageUrl();
     Instant getCheckedInAt();
+    String getHolderName();
+    String getHolderEmail();
 }

@@ -132,6 +132,9 @@ services:
       EVENT_SERVICE_URL: http://event-service:8080
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
+      FRONTEND_URL: ${FRONTEND_URL:-https://prestigeplanner.id.vn}
 
   order-service:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-order-service:${IMAGE_TAG:-deployed}
@@ -146,6 +149,9 @@ services:
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:?Set PAYMENT_SERVICE_TOKEN in .env}
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
+      NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:-local-notification-token}
+      FRONTEND_URL: ${FRONTEND_URL:-https://prestigeplanner.id.vn}
 
   payment-service:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-payment-service:${IMAGE_TAG:-deployed}

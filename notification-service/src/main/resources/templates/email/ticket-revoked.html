@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thông báo thu hồi vé sự kiện</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f7fa;font-family:'Segoe UI',Arial,sans-serif">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f7fa;padding:40px 0">
+    <tr>
+        <td align="center">
+            <table role="presentation" width="560" cellspacing="0" cellpadding="0" style="background-color:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08)">
+                <tr>
+                    <td style="background:linear-gradient(135deg,#e11d48,#be123c);padding:32px 40px;text-align:center">
+                        <div style="font-size:36px;margin-bottom:8px">&#128274;</div>
+                        <h1 style="color:#ffffff;margin:0;font-size:24px;font-weight:700">Thông báo thu hồi vé tham dự</h1>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="padding:40px">
+                        <p style="margin:0 0 16px;font-size:16px;color:#333">
+                            Xin chào <strong th:text="${recipientName != null && !recipientName.isBlank() ? recipientName : recipientEmail}">Bạn</strong>,
+                        </p>
+                        <p style="margin:0 0 24px;font-size:15px;color:#555;line-height:1.6">
+                            Hệ thống <strong>Prestige Planner</strong> xin thông báo: Vé tham dự sự kiện dưới đây từng được chia sẻ cho bạn đã được <strong style="color:#be123c" th:text="${senderName}">Người mua vé</strong> thu hồi về tài khoản chính.
+                        </p>
+
+                        <!-- Khối cảnh báo vô hiệu hóa -->
+                        <div style="background-color:#fff1f2;border-radius:12px;padding:24px;margin-bottom:24px;border:1px solid #fecdd3;text-align:center">
+                            <div style="display:inline-block;background-color:#ffe4e6;border:1px solid #fda4af;border-radius:20px;padding:4px 14px;font-size:12px;font-weight:700;color:#9f1239;margin-bottom:10px">
+                                &#9888;&#65039; LIÊN KẾT TRUY CẬP ĐÃ HẾT HIỆU LỰC
+                            </div>
+                            <h3 style="margin:0 0 8px;font-size:17px;font-weight:700;color:#881337">
+                                Mã QR Động &amp; Thẻ Vé Đã Bị Vô Hiệu Hóa
+                            </h3>
+                            <p style="margin:0;font-size:13px;color:#9f1239;line-height:1.6">
+                                Đường link mở thẻ vé điện tử trước đó sẽ không còn tồn tại hoặc không thể hiển thị mã QR check-in. Vé này không còn quyền vào cổng sự kiện.
+                            </p>
+                        </div>
+
+                        <!-- Thông tin vé thu hồi -->
+                        <div style="background-color:#f8faff;border-radius:8px;padding:20px;margin-bottom:24px">
+                            <h2 style="margin:0 0 12px;font-size:18px;color:#222" th:text="${eventTitle}">Tên sự kiện</h2>
+                            <table cellspacing="0" cellpadding="0" style="font-size:14px;color:#555;width:100%">
+                                <tr>
+                                    <td style="padding:4px 12px 4px 0;color:#888;width:110px">Mã vé</td>
+                                    <td style="padding:4px 0;font-family:monospace;font-weight:700;color:#be123c" th:text="${ticketCode}">CODE</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:4px 12px 4px 0;color:#888">Người thực hiện</td>
+                                    <td style="padding:4px 0;font-weight:600;color:#333" th:text="${senderName}">Chủ vé</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:4px 12px 4px 0;color:#888">Trạng thái</td>
+                                    <td style="padding:4px 0;font-weight:700;color:#be123c">ĐÃ THU HỒI VỀ TÀI KHOẢN CHÍNH</td>
+                                </tr>
+                            </table>
+                        </div>
+
+                        <p style="margin:0 0 8px;font-size:13px;color:#64748b;line-height:1.5">
+                            Nếu bạn cho rằng đây là một sự nhầm lẫn, vui lòng liên hệ trực tiếp với người gửi (<span th:text="${senderName}">người gửi</span>) để được cấp lại vé mới.
+                        </p>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="background-color:#fafafa;padding:20px 40px;text-align:center;border-top:1px solid #eee">
+                        <p style="margin:0;font-size:12px;color:#aaa">&copy; 2026 Prestige Planner. All rights reserved.</p>
+                    </td>
+                </tr>
+            </table>
+        </td>
+    </tr>
+</table>
+</body>
+</html>

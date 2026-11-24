@@ -29,4 +29,20 @@ public class TicketItemResponse {
     private String qrImageUrl;
 
     private Instant checkedInAt;
+
+    private String holderName;
+
+    private String holderEmail;
+
+    public TicketItemResponse(
+            UUID id,
+            String ticketCode,
+            String ticketTypeName,
+            BigDecimal ticketPrice,
+            String status,
+            String qrCodeToken,
+            String qrImageUrl,
+            Instant checkedInAt) {
+        this(id, ticketCode, ticketTypeName, ticketPrice, status, qrCodeToken, qrImageUrl, checkedInAt, null, null);
+    }
 }

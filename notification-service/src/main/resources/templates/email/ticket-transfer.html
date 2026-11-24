@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bạn nhận được vé tham dự sự kiện</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f7fa;font-family:'Segoe UI',Arial,sans-serif">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f7fa;padding:40px 0">
+    <tr>
+        <td align="center">
+            <table role="presentation" width="560" cellspacing="0" cellpadding="0" style="background-color:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.08)">
+                <tr>
+                    <td style="background:linear-gradient(135deg,#6366f1,#8b5cf6);padding:32px 40px;text-align:center">
+                        <div style="font-size:32px;margin-bottom:8px">&#127873;</div>
+                        <h1 style="color:#ffffff;margin:0;font-size:24px;font-weight:700">Bạn nhận được vé sự kiện!</h1>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="padding:40px">
+                        <p style="margin:0 0 16px;font-size:16px;color:#333">
+                            Xin chào <strong th:text="${recipientName != null && !recipientName.isBlank() ? recipientName : recipientEmail}">Bạn</strong>,
+                        </p>
+                        <p style="margin:0 0 24px;font-size:15px;color:#555;line-height:1.6">
+                            <strong style="color:#4f46e5" th:text="${senderName}">Một người bạn</strong> vừa gửi tặng bạn 01 vé tham dự sự kiện dưới đây trên hệ thống <strong>Prestige Planner</strong>.
+                        </p>
+
+                        <!-- Thẻ thông báo QR Động -->
+                        <div style="background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 100%);border-radius:12px;padding:24px;margin-bottom:24px;text-align:center;color:#ffffff;border:1px solid #3730a3;box-shadow:0 4px 16px rgba(15,23,42,0.15)">
+                            <div style="display:inline-block;background-color:rgba(99,102,241,0.25);border:1px solid rgba(165,180,252,0.4);border-radius:20px;padding:4px 14px;font-size:12px;font-weight:600;color:#c7d2fe;margin-bottom:12px">
+                                &#128737;&#65039; VÉ VÀO CỔNG CHÍNH CHỦ &bull; BẢO MẬT CAO
+                            </div>
+                            <h3 style="margin:0 0 8px;font-size:18px;font-weight:700;color:#ffffff">
+                                Mã QR Động Check-in (Tự Động Đổi Mỗi 30 Giây)
+                            </h3>
+                            <p style="margin:0 0 18px;font-size:13px;color:#cbd5e1;line-height:1.6">
+                                Bạn không cần tải app hay đăng ký tài khoản. Chỉ cần bấm nút bên dưới trên điện thoại để mở thẻ vé điện tử và xuất trình mã QR tại cổng soát vé.
+                            </p>
+                            <div style="margin:16px 0">
+                                <a th:href="${dynamicQrUrl}" target="_blank"
+                                   style="display:inline-block;background:linear-gradient(135deg,#6366f1,#4f46e5);color:#ffffff;text-decoration:none;font-weight:bold;font-size:15px;padding:12px 28px;border-radius:8px;box-shadow:0 4px 14px rgba(79,70,229,0.4)">
+                                    &#128242; Mở Vé &amp; Xem Mã QR Động Vào Cổng &rarr;
+                                </a>
+                            </div>
+                            <p style="margin:8px 0 0;font-size:11px;color:#94a3b8">
+                                * Lưu ý: Mã QR tự động làm mới mỗi 30 giây để chống vé giả mạo. Cổng soát vé sẽ không chấp nhận ảnh chụp màn hình cũ.
+                            </p>
+                        </div>
+
+                        <!-- Thông tin chi tiết sự kiện -->
+                        <div style="background-color:#f8faff;border-radius:8px;padding:20px;margin-bottom:24px">
+                            <h2 style="margin:0 0 12px;font-size:18px;color:#222" th:text="${eventTitle}">Tên sự kiện</h2>
+                            <table cellspacing="0" cellpadding="0" style="font-size:14px;color:#555;width:100%">
+                                <tr th:if="${startDate != null && !startDate.isBlank()}">
+                                    <td style="padding:4px 12px 4px 0;color:#888;width:100px">Thời gian</td>
+                                    <td style="padding:4px 0;font-weight:500;color:#333" th:text="${startDate}">01/01/2026</td>
+                                </tr>
+                                <tr th:if="${venue != null && !venue.isBlank()}">
+                                    <td style="padding:4px 12px 4px 0;color:#888;width:100px">Địa điểm</td>
+                                    <td style="padding:4px 0;font-weight:500;color:#333" th:text="${venue + (address != null && !address.isBlank() ? ' - ' + address : '')}">Địa chỉ</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:4px 12px 4px 0;color:#888">Mã vé</td>
+                                    <td style="padding:4px 0;font-family:monospace;font-weight:700;color:#4f46e5" th:text="${ticketCode}">CODE</td>
+                                </tr>
+                                <tr th:if="${seatNumber != null && !seatNumber.isBlank()}">
+                                    <td style="padding:4px 12px 4px 0;color:#888">Vị trí ghế</td>
+                                    <td style="padding:4px 0;font-weight:700;color:#333" th:text="${seatNumber}">A12</td>
+                                </tr>
+                            </table>
+                        </div>
+
+                        <p style="margin:0 0 8px;font-size:13px;color:#64748b;line-height:1.5">
+                            Nếu bạn có thắc mắc về sự kiện, vui lòng liên hệ với người gửi (<span th:text="${senderName}">người gửi</span>) hoặc Ban tổ chức sự kiện.
+                        </p>
+                    </td>
+                </tr>
+                <tr>
+                    <td style="background-color:#fafafa;padding:20px 40px;text-align:center;border-top:1px solid #eee">
+                        <p style="margin:0;font-size:12px;color:#aaa">&copy; 2026 Prestige Planner. All rights reserved.</p>
+                    </td>
+                </tr>
+            </table>
+        </td>
+    </tr>
+</table>
+</body>
+</html>

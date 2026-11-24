@@ -25,6 +25,7 @@ public class UpdateEventRequest implements EventPayload {
     private Instant startDate, endDate, registrationDeadline;
     private Integer maxAttendees;
     private List<String> tags;
+    private OnlineConfigRequest onlineConfig;
 
     public String getShortDesc() {
         if (shortDesc != null && !shortDesc.isBlank()) {

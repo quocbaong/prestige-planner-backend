@@ -104,4 +104,40 @@ public class TicketInternalController {
         credentials.validate(token);
         return queries.eventTicketTypes(eventId);
     }
+
+    @GetMapping("/api/v1/internal/events/{eventId}/tickets/access-check")
+    public TicketAccessResponse checkAccess(
+            @PathVariable UUID eventId,
+            @RequestParam String email,
+            @RequestHeader(value = "X-Service-Token", required = false) String token) {
+        credentials.validate(token);
+        if (email == null || email.isBlank()) {
+            return TicketAccessResponse.notFound();
+        }
+        return store.findValidTicketForLiveEvent(eventId, email.trim())
+                .map(t -> new TicketAccessResponse(true, t.getId(), t.getTicketCode(), t.getStatus(), t.getHolderEmail(), t.getHolderName(), t.getCheckedInAt()))
+                .orElseGet(TicketAccessResponse::notFound);
+    }
+
+    @PostMapping("/api/v1/internal/events/{eventId}/tickets/online-check-in")
+    public TicketAccessResponse onlineCheckIn(
+            @PathVariable UUID eventId,
+            @RequestParam String email,
+            @RequestHeader(value = "X-Service-Token", required = false) String token) {
+        credentials.validate(token);
+        if (email == null || email.isBlank()) {
+            return TicketAccessResponse.notFound();
+        }
+        return store.findValidTicketForLiveEvent(eventId, email.trim())
+                .map(t -> {
+                    if (t.getCheckedInAt() == null) {
+                        t.setCheckedInAt(java.time.Instant.now());
+                        t.setStatus("USED");
+                        t.setUpdatedAt(java.time.Instant.now());
+                        t = store.save(t);
+                    }
+                    return new TicketAccessResponse(true, t.getId(), t.getTicketCode(), t.getStatus(), t.getHolderEmail(), t.getHolderName(), t.getCheckedInAt());
+                })
+                .orElseGet(TicketAccessResponse::notFound);
+    }
 }

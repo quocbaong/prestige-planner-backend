@@ -17,6 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
 
@@ -78,6 +80,8 @@ public class NotificationEventService {
                 "booking.deposit-refund-pending", "booking.deposit-refunded").contains(type))
             bookingNotification(request.getEventId(), type, payload);
         else if (type.equals("direct.notification") || type.equals("notification.direct")) directNotification(request.getEventId(), payload);
+        else if (type.equals("ticket.transferred") || type.equals("tickettransferred")) ticketTransferred(request.getEventId(), payload);
+        else if (type.equals("ticket.revoked") || type.equals("ticketrevoked")) ticketRevoked(request.getEventId(), payload);
         else log.info("notification event accepted without side effect eventType={}", request.getEventType());
     }
 
@@ -339,6 +343,80 @@ public class NotificationEventService {
                 .idempotencyKey("invitation-created:" + invitationId).to(email)
                 .subject("Lời mời tham dự sự kiện: " + eventTitle).template("invitation")
                 .variables(asMap(emailPayload)).build());
+    }
+
+    private void ticketTransferred(UUID eventId, Map<String, Object> p) {
+        String recipientEmail = text(p, "recipientEmail", null);
+        if (recipientEmail == null || recipientEmail.isBlank()) {
+            log.warn("ticket.transferred missing recipientEmail eventId={}", eventId);
+            return;
+        }
+        String ticketCode = text(p, "ticketCode", "");
+        String senderName = text(p, "senderName", text(p, "buyerName", "Một người bạn"));
+        String recipientName = text(p, "recipientName", "Bạn");
+        String eventTitle = text(p, "eventTitle", "Sự kiện");
+        String venue = text(p, "venue", "");
+        String address = text(p, "address", "");
+        String eventStartDate = text(p, "startDate", "");
+        String seatNumber = text(p, "seatNumber", "");
+
+        String dynamicQrUrl = text(p, "dynamicQrUrl", null);
+        if (dynamicQrUrl == null || dynamicQrUrl.isBlank()) {
+            dynamicQrUrl = frontendUrl + "/tickets/guest-view"
+                    + "?code=" + urlEncode(ticketCode)
+                    + "&email=" + urlEncode(recipientEmail)
+                    + "&name=" + urlEncode(recipientName)
+                    + "&event=" + urlEncode(eventTitle)
+                    + "&venue=" + urlEncode(venue)
+                    + (seatNumber.isBlank() ? "" : "&seat=" + urlEncode(seatNumber));
+        }
+
+        Map<String, Object> vars = new LinkedHashMap<>();
+        vars.put("senderName", senderName);
+        vars.put("recipientName", recipientName);
+        vars.put("eventTitle", eventTitle);
+        vars.put("venue", venue);
+        vars.put("address", address);
+        vars.put("startDate", eventStartDate);
+        vars.put("ticketCode", ticketCode);
+        vars.put("seatNumber", seatNumber);
+        vars.put("dynamicQrUrl", dynamicQrUrl);
+
+        emails.queue(EmailRequest.builder()
+                .idempotencyKey("ticket-transferred:" + ticketCode + ":" + recipientEmail)
+                .to(recipientEmail)
+                .subject("Bạn nhận được vé tham dự sự kiện '" + eventTitle + "' từ " + senderName)
+                .template("ticket-transfer")
+                .variables(vars)
+                .build());
+    }
+
+    private void ticketRevoked(UUID eventId, Map<String, Object> p) {
+        String recipientEmail = text(p, "recipientEmail", "");
+        if (recipientEmail == null || recipientEmail.isBlank()) {
+            log.warn("ticket.revoked missing recipientEmail eventId={}", eventId);
+            return;
+        }
+        String ticketCode = text(p, "ticketCode", "");
+        String senderName = text(p, "senderName", "Người mua vé");
+        String recipientName = text(p, "recipientName", "Bạn");
+        String eventTitle = text(p, "eventTitle", "Sự kiện");
+        String reason = text(p, "reason", "Chủ sở hữu đã thu hồi vé về tài khoản chính.");
+
+        Map<String, Object> vars = new LinkedHashMap<>();
+        vars.put("senderName", senderName);
+        vars.put("recipientName", recipientName);
+        vars.put("eventTitle", eventTitle);
+        vars.put("ticketCode", ticketCode);
+        vars.put("reason", reason);
+
+        emails.queue(EmailRequest.builder()
+                .idempotencyKey("ticket-revoked:" + ticketCode + ":" + recipientEmail + ":" + System.currentTimeMillis() / 1000)
+                .to(recipientEmail)
+                .subject("Thông báo: Vé tham dự sự kiện '" + eventTitle + "' đã được thu hồi")
+                .template("ticket-revoked")
+                .variables(vars)
+                .build());
     }
 
     private void eventApproved(UUID eventId, Map<String, Object> p) {
@@ -631,12 +709,54 @@ public class NotificationEventService {
 
     private Map<String, Object> ticketVariables(Map<String, Object> p) {
         String attendeeEmail = text(p, "attendeeEmail", "Người dùng"), organizerEmail = text(p, "organizerEmail", null);
+        String attendeeName = text(p, "attendeeName", attendeeEmail);
+        String eventTitle = text(p, "eventTitle", "Sự kiện");
+        String venue = text(p, "venue", "");
+        String address = text(p, "address", "");
+        String eventFormat = text(p, "eventFormat", text(p, "format", ""));
+        Object isOnlineRaw = p.get("isOnline");
+        if (isOnlineRaw == null && map(p.get("event")).containsKey("isOnline")) {
+            isOnlineRaw = map(p.get("event")).get("isOnline");
+        }
+        boolean isOnline = Boolean.parseBoolean(String.valueOf(isOnlineRaw))
+                || "ONLINE".equalsIgnoreCase(eventFormat)
+                || venue.toLowerCase(Locale.ROOT).contains("trực tuyến")
+                || venue.toLowerCase(Locale.ROOT).contains("online")
+                || address.toLowerCase(Locale.ROOT).contains("trực tuyến")
+                || address.toLowerCase(Locale.ROOT).contains("online");
+        boolean isOffline = !isOnline;
+
+        List<TicketEmailItem> tickets = ticketItems(p, attendeeEmail, attendeeName, eventTitle, venue);
+        String primaryDynamicQrUrl = tickets.isEmpty() || tickets.get(0).dynamicQrUrl() == null
+                ? frontendUrl + "/attendee/tickets"
+                : tickets.get(0).dynamicQrUrl();
+        String viewTicketsUrl = frontendUrl + "/attendee/tickets";
+
+        String eventId = text(p, "eventId", text(p, "event_id", ""));
+        if (eventId.isBlank()) {
+            Map<String, Object> eventMap = map(p.get("event"));
+            if (!eventMap.isEmpty()) {
+                eventId = text(eventMap, "id", text(eventMap, "eventId", ""));
+            }
+        }
+        String waitingRoomUrl = eventId.isBlank()
+                ? frontendUrl + "/attendee/tickets"
+                : frontendUrl + "/events/" + eventId + "/room";
+
         TicketConfirmationEmailPayload payload = new TicketConfirmationEmailPayload(
-                new AttendeeEmailSnapshot(text(p, "attendeeName", attendeeEmail), attendeeEmail),
+                new AttendeeEmailSnapshot(attendeeName, attendeeEmail),
                 new OrganizerEmailSnapshot(text(p, "organizerCompanyName", text(p, "organizerName", organizerEmail)), organizerEmail),
-                new EventEmailSnapshot(text(p, "eventTitle", "Sự kiện"), instant(p.get("startDate")), text(p, "venue", ""), text(p, "address", "")),
-                new RegistrationEmailSnapshot(text(p, "registrationId", ""), decimal(p, "finalAmount", BigDecimal.ZERO)), ticketItems(p));
-        return asMap(payload);
+                new EventEmailSnapshot(eventTitle, instant(p.get("startDate")), venue, address),
+                new RegistrationEmailSnapshot(text(p, "registrationId", ""), decimal(p, "finalAmount", BigDecimal.ZERO)), tickets);
+
+        Map<String, Object> model = asMap(payload);
+        model.put("eventId", eventId);
+        model.put("waitingRoomUrl", waitingRoomUrl);
+        model.put("isOffline", isOffline);
+        model.put("isOnline", isOnline);
+        model.put("primaryDynamicQrUrl", primaryDynamicQrUrl);
+        model.put("viewTicketsUrl", viewTicketsUrl);
+        return model;
     }
 
     private Map<String, Object> withdrawalVariables(Map<String, Object> p) {
@@ -649,14 +769,40 @@ public class NotificationEventService {
     }
 
     private List<TicketEmailItem> ticketItems(Map<String, Object> p) {
+        String attendeeEmail = text(p, "attendeeEmail", "Người dùng");
+        String attendeeName = text(p, "attendeeName", attendeeEmail);
+        String eventTitle = text(p, "eventTitle", "Sự kiện");
+        String venue = text(p, "venue", "");
+        return ticketItems(p, attendeeEmail, attendeeName, eventTitle, venue);
+    }
+
+    private List<TicketEmailItem> ticketItems(Map<String, Object> p, String attendeeEmail, String attendeeName, String eventTitle, String venue) {
         List<TicketEmailItem> result = new ArrayList<>();
         for (Object value : rawList(p, "tickets")) {
             Map<String, Object> ticket = map(value), type = map(ticket.get("ticketType"));
             String name = text(type, "name", text(ticket, "ticketTypeName", text(ticket, "typeName", "Vé tham dự")));
             BigDecimal price = decimal(type, "price", decimal(ticket, "ticketPrice", decimal(ticket, "price", BigDecimal.ZERO)));
-            result.add(new TicketEmailItem(text(ticket, "ticketCode", text(ticket, "code", "")), new TicketTypeSnapshot(name, price)));
+            String ticketCode = text(ticket, "ticketCode", text(ticket, "code", ""));
+
+            String dynamicQrUrl = frontendUrl + "/tickets/guest-view"
+                    + "?code=" + urlEncode(ticketCode)
+                    + "&email=" + urlEncode(attendeeEmail)
+                    + "&name=" + urlEncode(attendeeName)
+                    + "&event=" + urlEncode(eventTitle)
+                    + "&venue=" + urlEncode(venue);
+
+            result.add(new TicketEmailItem(ticketCode, new TicketTypeSnapshot(name, price), dynamicQrUrl));
         }
         return result;
+    }
+
+    private static String urlEncode(String val) {
+        if (val == null) return "";
+        try {
+            return URLEncoder.encode(val, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return val;
+        }
     }
 
     private Map<String, Object> asMap(Object value) {
@@ -676,7 +822,15 @@ public class NotificationEventService {
         Map<String, Object> p = new LinkedHashMap<>(source), attendee = map(source.get("attendee")), organizer = map(source.get("organizer")), event = map(source.get("event"));
         if (!attendee.isEmpty()) { p.putIfAbsent("attendeeId", attendee.get("id")); p.putIfAbsent("attendeeEmail", attendee.get("email")); p.putIfAbsent("attendeeName", attendee.get("displayName")); }
         if (!organizer.isEmpty()) { p.putIfAbsent("organizerId", organizer.get("id")); p.putIfAbsent("organizerEmail", organizer.get("email")); p.putIfAbsent("organizerCompanyName", organizer.get("companyName")); }
-        if (!event.isEmpty()) { p.putIfAbsent("eventId", event.get("id")); p.putIfAbsent("eventTitle", event.get("title")); p.putIfAbsent("startDate", event.get("startDate")); p.putIfAbsent("venue", event.get("venue")); p.putIfAbsent("address", event.get("address")); }
+        if (!event.isEmpty()) {
+            p.putIfAbsent("eventId", event.get("id"));
+            p.putIfAbsent("eventTitle", event.get("title"));
+            p.putIfAbsent("startDate", event.get("startDate"));
+            p.putIfAbsent("venue", event.get("venue"));
+            p.putIfAbsent("address", event.get("address"));
+            p.putIfAbsent("format", event.get("format"));
+            p.putIfAbsent("eventFormat", event.get("eventFormat"));
+        }
         return p;
     }
     private static Map<String, Object> normalizeWithdrawal(Map<String, Object> source) {

@@ -978,7 +978,9 @@ public class OrderApplicationService {
                 String.valueOf(m.get("status")),
                 (String) m.get("qrCodeToken"),
                 (String) m.get("qrImageUrl"),
-                instant(m.get("checkedInAt")));
+                instant(m.get("checkedInAt")),
+                (String) m.get("holderName"),
+                (String) m.get("holderEmail"));
     }
 
     private static String requestHash(UUID attendeeId, UUID eventId, RegisterEventRequest request) {
