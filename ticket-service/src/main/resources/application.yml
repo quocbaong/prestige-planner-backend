@@ -33,13 +33,24 @@ prestigeplanner:
   ticket:
     persistence-enabled: ${TICKET_PERSISTENCE_ENABLED:false}
     compatibility-token: ${TICKET_COMPATIBILITY_TOKEN:local-ticket-token}
+    chat-service-url: ${CHAT_SERVICE_URL:http://localhost:8089}
+    auth-internal-url: ${AUTH_INTERNAL_URL:http://localhost:8081}
+    service-client-secret: ${SERVICE_CLIENT_SECRET_TICKET_SERVICE:}
     event-service-url: ${EVENT_SERVICE_URL:http://localhost:8083}
     event-compatibility-token: ${EVENT_COMPATIBILITY_TOKEN:local-event-token}
     notification-service-url: ${NOTIFICATION_SERVICE_URL:http://localhost:8088}
     notification-internal-token: ${NOTIFICATION_INTERNAL_TOKEN:local-notification-token}
     frontend-url: ${FRONTEND_URL:http://localhost:5173}
+    checkin:
+      opens-before: PT3H
+      closes-after-start: PT30M
+    transfer:
+      lock-before: 60m
     qr:
       provider: ${TICKET_QR_PROVIDER:local}
+      secret: ${TICKET_QR_SECRET:}
+      step-seconds: 60
+      grace-seconds: 10
     storage:
       cloud-name: ${TICKET_STORAGE_CLOUD_NAME:}
       api-key: ${TICKET_STORAGE_API_KEY:}

@@ -17,6 +17,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 
+@org.springframework.test.context.TestPropertySource(properties = "prestigeplanner.ticket.qr.secret=test-only-qr-secret-at-least-32-characters")
 @SpringBootTest(properties = {"TICKET_PERSISTENCE_ENABLED=false", "TICKET_FLYWAY_ENABLED=false"})
 @AutoConfigureMockMvc
 class TicketSecurityBoundaryTest {
@@ -35,6 +36,13 @@ class TicketSecurityBoundaryTest {
         mvc.perform(
                         get("/api/v1/organizer/events/00000000-0000-0000-0000-000000000001/ticket-types")
                                 .with(jwt().jwt(j -> j.claim("role", "ATTENDEE"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void policyRequiresOrganizer() throws Exception {
+        mvc.perform(get("/api/v1/tickets/check-in-policy")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/tickets/check-in-policy").with(jwt().jwt(j -> j.claim("role", "ATTENDEE"))))
                 .andExpect(status().isForbidden());
     }
 
