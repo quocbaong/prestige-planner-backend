@@ -2,7 +2,7 @@ package com.prestigeplanner.ticket.controller;
 
 import com.prestigeplanner.ticket.config.Identity;
 import com.prestigeplanner.ticket.dto.request.CheckInRequest;
-import com.prestigeplanner.ticket.dto.response.TicketItemResponse;
+import com.prestigeplanner.ticket.dto.response.CheckInResultResponse;
 import com.prestigeplanner.ticket.service.TicketCheckInService;
 
 import lombok.RequiredArgsConstructor;
@@ -17,8 +17,11 @@ import org.springframework.web.bind.annotation.*;
 public class TicketCheckInController {
     private final TicketCheckInService service;
 
+    @GetMapping("/api/v1/tickets/check-in-policy")
+    public java.util.Map<String, Long> checkInPolicy() { return service.checkInPolicy(); }
+
     @PostMapping("/api/v1/tickets/check-in")
-    public TicketItemResponse checkIn(
+    public CheckInResultResponse checkIn(
             @RequestBody CheckInRequest request, Authentication authentication) {
         return service.checkIn(request, Identity.user(authentication));
     }
