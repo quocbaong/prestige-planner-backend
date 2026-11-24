@@ -23,4 +23,14 @@ public final class Identity {
             throw new AccessDeniedException("Invalid user identity");
         }
     }
+
+    public static String email(Authentication a) {
+        if (a == null || !(a.getPrincipal() instanceof Jwt j))
+            throw new AccessDeniedException("Authentication required");
+        String email = j.getClaimAsString("email");
+        if (email != null && !email.isBlank()) return email.trim();
+        String sub = j.getSubject();
+        if (sub != null && sub.contains("@")) return sub.trim();
+        return "";
+    }
 }

@@ -100,6 +100,7 @@ public class JwtVerificationGlobalFilter implements GlobalFilter, Ordered {
                 || ((path.equals("/api/v1/chat") || path.startsWith("/api/v1/chat/")) && !chatSocket)
                 || path.startsWith("/api/v1/organizer/") || path.startsWith("/api/v1/attendee/")
                 || path.equals("/api/v1/tickets/check-in")
+                || path.startsWith("/api/v1/live-events/")
                 || path.matches("/api/v1/events/[^/]+/registrations(?:/.*)?");
     }
     private ServerWebExchange withAuthenticatedClaims(ServerWebExchange exchange, Object claims) {

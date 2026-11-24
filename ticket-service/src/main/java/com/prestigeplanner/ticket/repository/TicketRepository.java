@@ -118,6 +118,19 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
     long countPendingQr(@Param("registrationId") UUID registrationId);
 
     @Query(value = """
+            select t.*
+              from tickets t
+             where t.event_id = :eventId
+               and lower(t.holder_email) = lower(:email)
+               and t.status in ('ACTIVE', 'USED')
+             order by t.created_at asc
+             limit 1
+            """, nativeQuery = true)
+    Optional<Ticket> findValidTicketForLiveEvent(
+            @Param("eventId") UUID eventId,
+            @Param("email") String email);
+
+    @Query(value = """
             select
               count(*) filter (where t.status = 'ACTIVE' and q.ticket_id is not null) as "active",
               count(*) filter (where t.status = 'USED') as "checked",

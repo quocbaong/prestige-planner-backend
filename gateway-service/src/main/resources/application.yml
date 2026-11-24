@@ -220,6 +220,11 @@ prestigeplanner:
         target: ${TICKET_SERVICE_URL:http://localhost:8084}
         enabled: ${ROUTE_TICKET_CHECKIN_ENABLED:true}
         order: 7
+      - id: event-service-live-events
+        path: /api/v1/live-events/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:true}
+        order: 6
       - id: event-service-public-events
         path: /api/v1/events/**
         target: ${EVENT_SERVICE_URL:http://localhost:8083}
