@@ -104,6 +104,10 @@ public class EventResponseMapper {
     public EventSummaryResponse summary(Event e) {
         EventSummaryResponse x = new EventSummaryResponse();
         copy(x, e);
+        onlineConfigs.findByEventId(e.getId()).ifPresent(cfg -> {
+            x.setIsOnline(true);
+            x.setOnlinePlatform(cfg.getPlatform());
+        });
         applyTicketTotals(x, ticketTypes(x.getId()));
         return x;
     }
