@@ -45,6 +45,15 @@ public interface RegistrationRepository
     @Query("update Registration r set r.status = 'CANCELLED', r.cancelledAt = :cancelledAt, r.updatedAt = :cancelledAt where r.id = :id and r.status = 'PENDING'")
     int cancel(@Param("id") UUID id, @Param("cancelledAt") Instant cancelledAt);
 
+    /**
+     * The event itself was cancelled, so a confirmed booking ends too. A paid one keeps its refund item and
+     * can still move on to REFUNDED, which accepts CANCELLED.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Transactional
+    @Query("update Registration r set r.status = 'CANCELLED', r.cancelledAt = :cancelledAt, r.updatedAt = :cancelledAt where r.id = :id and r.status = 'CONFIRMED'")
+    int cancelConfirmed(@Param("id") UUID id, @Param("cancelledAt") Instant cancelledAt);
+
     @Query(value = """
             select
               count(*) as "registrationCount",

@@ -112,12 +112,17 @@ class OrderRegistrationPaymentCompensationTest {
 
             new OrderApplicationService(store, payment, env).cancelForEvent(eventId, "Suspended by admin");
 
-            assertThat(actions).containsExactly("release");
+            // One release per booking: the waiting one, and both confirmed ones (paid and free), whose
+            // unused tickets used to stay ACTIVE on a cancelled event.
+            assertThat(actions).containsExactly("release", "release", "release");
             verify(payment).cancel(eq(pending), any());
             verify(store).refundRequired(eq(paid), eq(new BigDecimal("25.00")), startsWith("Event cancelled"));
             verify(payment).holdForRefund(eq(paid), startsWith("Event cancelled"));
             verify(store, never()).refundRequired(eq(free), any(), any());
             verify(store, never()).refundRequired(eq(pending), any(), any());
+            verify(store).cancelConfirmed(eq(paid), any());
+            verify(store).cancelConfirmed(eq(free), any());
+            verify(store, never()).cancelConfirmed(eq(pending), any());
         } finally {
             server.stop(0);
         }

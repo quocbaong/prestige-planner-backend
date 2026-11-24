@@ -520,7 +520,8 @@ public class OrderApplicationService {
     /**
      * The event will not happen (rejected or suspended by an admin). Orders still waiting for money are
      * cancelled the normal way -- seats back, payment link closed, a refund item if the money beat us --
-     * and every paid confirmed order becomes a refund item with its escrow frozen. Redelivery is
+     * every paid confirmed order becomes a refund item with its escrow frozen, and every confirmed order,
+     * paid or free, is cancelled together with its unused tickets. Redelivery is
      * harmless: a cancelled order is no longer listed and each refund write is keyed on the registration.
      */
     @Transactional
@@ -534,8 +535,13 @@ public class OrderApplicationService {
                     releaseTickets(r.getId());
                     cancelPaymentLink(r.getId(), amount, why);
                 }
-            } else if (amount.signum() > 0) {
-                requireRefund(r.getId(), amount, why);
+            } else {
+                // Confirmed, paid or free: the money record comes first, then the tickets (unused ones are
+                // cancelled, scanned ones stay as they are), and the booking is closed last, because a
+                // redelivery only revisits bookings that are still CONFIRMED.
+                if (amount.signum() > 0) requireRefund(r.getId(), amount, why);
+                releaseTickets(r.getId());
+                store.cancelConfirmed(r.getId(), Instant.now());
             }
         }
     }
