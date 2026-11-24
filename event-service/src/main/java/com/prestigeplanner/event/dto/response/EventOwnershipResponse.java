@@ -29,5 +29,6 @@ public class EventOwnershipResponse {
     private Instant startDate, endDate, registrationDeadline, publishedAt;
     private Integer maxAttendees, currentAttendees;
     private Boolean isApproved, isPendingApproval, isSalesActive, isFeatured;
+    private Boolean isOnline;
     private List<String> tags;
 }
