@@ -53,6 +53,21 @@ function createRouter({ database, verifyEvent, enabled, emitUpdate }) {
       replay = Boolean(response);
       if (replay) await requireOwner(client, response.id, actor);
       else {
+        // An open conversation of this caller with the same context and no message yet is reused, so
+        // remounts, "new conversation" taps and retries with a fresh key do not pile up empty ones.
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`ai-conversation-create:${actor}`]);
+        const empty = await client.query(`SELECT * FROM conversations c WHERE c.type='AI_CHAT' AND c.ai_owner_id=$1
+          AND c.ai_lifecycle='OPEN' AND c.ai_context IS NOT DISTINCT FROM $2::jsonb AND c.locale=$3
+          AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id=c.id)
+          ORDER BY c.created_at DESC LIMIT 1`, [actor, body.context ? JSON.stringify(body.context) : null, body.locale]);
+        if (empty.rowCount) {
+          await requireOwner(client, empty.rows[0].id, actor);
+          response = projection(empty.rows[0]);
+          replay = true;
+          await idempotency.store(client, actor, 'ai-conversation-create', key, hash, response);
+        }
+      }
+      if (!replay) {
         const id = randomUUID();
         const result = await client.query(`INSERT INTO conversations
           (id,type,context_type,context_id,stage,initiator_id,ai_owner_id,ai_lifecycle,ai_context,locale,version)

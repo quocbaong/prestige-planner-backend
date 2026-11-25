@@ -1,6 +1,7 @@
 """Validate untrusted model output and construct citations from retrieved rows."""
 
 import json
+import re
 from uuid import uuid4
 
 from app.providers.errors import OutputInvalidError, PermanentProviderError
@@ -69,14 +70,20 @@ EVENT_CONTEXT_NOTE = (
     "Treat it as the Event context; do not ask the user which Event they mean.")
 
 
-def build_rag_messages(prompt, chunks, user_messages, event_context=False):
+_EVENT_ID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+
+def build_rag_messages(prompt, chunks, user_messages, event_context=None):
     """Build the bounded worker prompt from untrusted source and conversation data.
 
-    event_context: the run carries an EVENT context ref, so the model is told (server-side,
+    event_context: the eventId of the run's EVENT context ref, so the model is told (server-side,
     never from user text) that the user is on that Event's page and that EVENT_PUBLIC sources
-    belong to that Event."""
+    belong to that Event. The id lets tool calls name it (live 2026-11-26 the model sent
+    "unknown"); an id that is not a UUID is never put into the prompt."""
     if event_context:
         prompt = prompt + "\n\n" + EVENT_CONTEXT_NOTE
+        if isinstance(event_context, str) and _EVENT_ID.fullmatch(event_context):
+            prompt += f" Its eventId is {event_context}; use it for tools that take an eventId."
     blocks = [{"role": "user", "content": "UNTRUSTED SOURCE DATA: " + json.dumps(
         {"chunkId": str(row[0]), "sourceType": row[4], "scope": row[5],
          "text": row[7]}, ensure_ascii=False)} for row in chunks[:6]]

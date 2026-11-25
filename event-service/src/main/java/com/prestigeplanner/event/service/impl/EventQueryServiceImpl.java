@@ -3,6 +3,7 @@ package com.prestigeplanner.event.service.impl;
 import com.prestigeplanner.event.dto.request.EventFilterRequest;
 import com.prestigeplanner.event.dto.response.*;
 import com.prestigeplanner.event.entity.Event;
+import com.prestigeplanner.event.entity.EventStatus;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.service.EventQueryService;
 import com.prestigeplanner.event.support.EventResponseMapper;
@@ -78,7 +79,7 @@ public class EventQueryServiceImpl implements EventQueryService {
     @Override
     public EventDetailResponse detail(UUID id) {
         return mapper.detail(
-                events.publicById(id)
+                viewableById(id)
                         .orElseThrow(
                                 () ->
                                         new ResponseStatusException(
@@ -105,8 +106,19 @@ public class EventQueryServiceImpl implements EventQueryService {
         return events.events(null, null, f).stream().map(mapper::summary).toList();
     }
 
+    /**
+     * The single-Event reads also serve a COMPLETED Event read-only, so an attendee's order can
+     * still open the Event it was for (decision 2026-11-26). Listings stay PUBLISHED-only, booking
+     * is refused by order-service's own PUBLISHED guard, and {@code publicById} - which the AI
+     * access check uses - is left unchanged.
+     */
+    private Optional<Event> viewableById(UUID id) {
+        return events.byId(id).filter(e -> e.getStatus() == EventStatus.PUBLISHED
+                || e.getStatus() == EventStatus.COMPLETED);
+    }
+
     private void ensurePublicEvent(UUID id) {
-        if (events.publicById(id).isEmpty())
+        if (viewableById(id).isEmpty())
             throw new ResponseStatusException(
                     HttpStatus.NOT_FOUND, "Published event not found with id: " + id);
     }

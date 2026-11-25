@@ -22,7 +22,8 @@ class Scopes:
 
 
 async def build_scopes(context_refs, authorization_mode, event_client):
-    if authorization_mode != "PUBLIC_RAG":
+    # Both modes read only PUBLIC knowledge; a personal run must still answer policy questions.
+    if authorization_mode not in ("PUBLIC_RAG", "DELEGATED"):
         return Scopes(False)
     if not context_refs:
         return Scopes(True)

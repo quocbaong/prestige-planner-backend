@@ -612,6 +612,25 @@ class EventCoreCharacterizationTest {
     }
 
     @Test
+    void aCompletedEventStaysReadableByIdButACancelledOneDoesNot() {
+        // Live 2026-11-26: an attendee's order linked to its Event, which had since COMPLETED, and
+        // both web and mobile got a 404. Decision: the single-Event reads (detail, schedules,
+        // timelines) also serve COMPLETED Events read-only; listings and booking stay PUBLISHED-only.
+        UUID owner = UUID.randomUUID();
+        UUID completed = seeded(owner, "Already Held", "COMPLETED", inHours(-26), inHours(-25));
+        UUID cancelled = seeded(owner, "Called Off", "CANCELLED", inHours(24), inHours(25));
+        UUID schedule = childSchedule(completed);
+        childTimeline(completed);
+
+        assertThat(query.detail(completed).getTitle()).isEqualTo("Already Held");
+        assertThat(query.schedules(completed)).extracting(ScheduleResponse::getId).containsExactly(schedule);
+        assertThat(query.timelines(completed)).hasSize(1);
+
+        assertNotFound(() -> query.detail(cancelled), PUBLISHED_MISSING + cancelled);
+        assertNotFound(() -> query.schedules(cancelled), PUBLISHED_MISSING + cancelled);
+    }
+
+    @Test
     void detailStillResolvesAnEventAfterItsTitleChanges() {
         UUID owner = UUID.randomUUID();
         UUID id = seeded(owner, "Before The Rename", "PUBLISHED", inHours(24), inHours(25));

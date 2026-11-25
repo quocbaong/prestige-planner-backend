@@ -32,7 +32,10 @@ async def test_scopes_fail_closed():
     assert result.event_id == event and result.event_scope_checked
     assert result.event_revision == "rev"
     assert (await build_scopes([], "PUBLIC_RAG", Client())).event_id is None
-    assert not (await build_scopes(refs, "DELEGATED", Client())).platform
+    # A personal (DELEGATED) run still reads PUBLIC knowledge, same scopes as PUBLIC_RAG.
+    delegated = await build_scopes(refs, "DELEGATED", Client())
+    assert delegated.platform and delegated.event_id == event and delegated.event_scope_checked
+    assert not (await build_scopes(refs, "UNKNOWN_MODE", Client())).platform
 
     class Denied:
         async def read_public(self, event_id):
