@@ -60,7 +60,9 @@ public class SecurityConfig {
     SecurityFilterChain aiReadSecurity(HttpSecurity http, ObjectMapper mapper,
             @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwks,
             @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer,
-            @Value("${prestigeplanner.event.service-audience:event-service}") String audience) throws Exception {
+            @Value("${prestigeplanner.event.service-audience:event-service}") String audience,
+            @Value("${prestigeplanner.event.auth-internal-url:}") String authUrl,
+            @Value("${prestigeplanner.event.service-client-secret:}") String secret) throws Exception {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwks).build();
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 JwtValidators.createDefaultWithIssuer(issuer), jwt -> {
@@ -77,7 +79,9 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/internal/ai-read/event-access-decisions")
-                        .hasAuthority("SCOPE_event:access-decision").anyRequest().denyAll())
+                        .hasAuthority("SCOPE_event:access-decision")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/internal/ai-read/events/search", "/api/v1/internal/ai-read/events/*").hasAuthority("SCOPE_event:ai-read")
+                        .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth
                         .authenticationEntryPoint((request, response, exception) ->
                                 SecurityErrorResponse.write(mapper, request, response, HttpStatus.UNAUTHORIZED,
@@ -90,6 +94,8 @@ public class SecurityConfig {
                         .accessDeniedHandler((request, response, exception) ->
                                 SecurityErrorResponse.write(mapper, request, response, HttpStatus.FORBIDDEN,
                                         "EVENT_ACCESS_DENIED", "Access denied")))
+                .addFilterAfter(new AiReadGrantFilter(jwks, issuer, authUrl, secret, mapper),
+                        org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class)
                 .build();
     }
 
