@@ -59,7 +59,7 @@ public class BookingCommandService {
                         "Không thể xác minh thời gian bắt đầu sự kiện, vui lòng thử lại sau", ex);
             }
             Instant now = Instant.now();
-            if (!event.startDate().isAfter(now)) {
+            if (!"REQUESTED".equals(booking.getStatus()) && !event.startDate().isAfter(now)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Sự kiện đã bắt đầu, không thể hủy; vui lòng dùng khiếu nại");
             }

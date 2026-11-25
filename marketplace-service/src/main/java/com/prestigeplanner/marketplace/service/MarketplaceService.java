@@ -61,4 +61,6 @@ public interface MarketplaceService {
     List<ServiceProposal> getServiceProposals(String requestId, String vendorId);
 
     ServiceProposal acceptProposal(String proposalId, String organizerId);
+
+    ServiceProposal rejectProposal(String proposalId, String organizerId);
 }

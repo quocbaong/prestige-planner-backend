@@ -423,4 +423,14 @@ public class MarketplaceController {
         String organizerId = jwt.getClaimAsString("userId");
         return ResponseEntity.ok(marketplaceService.acceptProposal(proposalId, organizerId));
     }
+
+    @PostMapping("/proposals/{proposalId}/reject")
+    public ResponseEntity<ServiceProposal> rejectProposal(
+            @PathVariable String proposalId,
+            HttpServletRequest httpRequest
+    ) {
+        Jwt jwt = identity.require(httpRequest);
+        String organizerId = jwt.getClaimAsString("userId");
+        return ResponseEntity.ok(marketplaceService.rejectProposal(proposalId, organizerId));
+    }
 }

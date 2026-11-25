@@ -572,7 +572,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     public ServiceProposal submitProposal(SubmitProposalRequest request, String vendorId, String vendorName, String vendorEmail, String vendorPhone, String vendorAvatar) {
         ServiceRequest serviceRequest = getServiceRequestById(request.getRequestId());
         if (!"OPEN".equalsIgnoreCase(serviceRequest.getStatus())) {
-            throw new IllegalStateException("Bài đăng này hiện không còn nhận báo giá");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bài đăng này đã chốt đối tác và dừng nhận báo giá");
         }
 
         String proposalId = "PROP-" + System.currentTimeMillis();
@@ -631,6 +631,12 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         ServiceRequest serviceRequest = getServiceRequestById(proposal.getRequestId());
         if (!serviceRequest.getOrganizerId().equals(organizerId)) {
             throw new IllegalArgumentException("Chỉ người tạo bài đăng mới có quyền chấp nhận báo giá này");
+        }
+        if (!"OPEN".equalsIgnoreCase(serviceRequest.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bài đăng này đã chốt đối tác và dừng nhận báo giá");
+        }
+        if (!"PENDING".equalsIgnoreCase(proposal.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Báo giá này không còn ở trạng thái chờ duyệt");
         }
 
         EventDetails event = requireOwnEvent(serviceRequest.getEventId(), organizerId);
@@ -695,6 +701,29 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         log.info("Accepted proposal {} and created booking {}", proposalId, bookingId);
 
         return accepted;
+    }
+
+    @Override
+    @Transactional
+    public ServiceProposal rejectProposal(String proposalId, String organizerId) {
+        ServiceProposal proposal = proposalRepository.findById(proposalId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy đề xuất báo giá"));
+
+        ServiceRequest serviceRequest = getServiceRequestById(proposal.getRequestId());
+        if (!serviceRequest.getOrganizerId().equals(organizerId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ người tạo bài đăng mới có quyền từ chối báo giá này");
+        }
+        if (!"OPEN".equalsIgnoreCase(serviceRequest.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bài đăng này đã chốt đối tác và dừng nhận báo giá");
+        }
+        if (!"PENDING".equalsIgnoreCase(proposal.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Báo giá này không còn ở trạng thái chờ duyệt");
+        }
+
+        proposal.setStatus("REJECTED");
+        ServiceProposal saved = proposalRepository.save(proposal);
+        log.info("Rejected proposal {} by organizer {}", proposalId, organizerId);
+        return saved;
     }
 
     private EventDetails requireOwnEvent(String eventId, String organizerId) {
