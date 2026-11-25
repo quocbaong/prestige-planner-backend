@@ -11,10 +11,10 @@ correlation_id_context: ContextVar[str] = ContextVar("correlation_id", default="
 UVICORN_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
 
 _SENSITIVE = re.compile(
-    r"(?i)^(authorization|x[-_]ai[-_]execution[-_]grant|.*api[-_]?key|prompt|output|body)$"
+    r"(?i)^(authorization|x[-_]user[-_]token|grant[-_]?token|x[-_]ai[-_]execution[-_]grant|.*api[-_]?key|prompt|output|body)$"
 )
 _INLINE = re.compile(
-    r"""(?i)(["']?(?:authorization|x[-_]ai[-_]execution[-_]grant|"""
+    r"""(?i)(["']?(?:authorization|x[-_]user[-_]token|grant[-_]?token|x[-_]ai[-_]execution[-_]grant|"""
     r"""[\w-]*api[-_]?key|prompt|output|body)["']?\s*[:=]\s*)"""
     r"""(bearer\s+[^\s,}]+|"[^"]*"|'[^']*'|[^\s,}]+)"""
 )
