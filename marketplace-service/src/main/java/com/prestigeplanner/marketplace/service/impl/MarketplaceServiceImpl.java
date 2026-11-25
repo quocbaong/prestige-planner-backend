@@ -146,7 +146,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .price(request.getPrice())
                 .priceUnit(request.getPriceUnit() != null ? request.getPriceUnit() : "gói trọn gói")
                 .depositRate(request.getDepositRate() != null ? request.getDepositRate() : 30)
-                .status("PENDING") // Mặc định chờ admin sàn duyệt
+                .status(request.getStatus() != null && !request.getStatus().isBlank() ? request.getStatus() : "DRAFT")
                 .leadTime(request.getLeadTime() != null ? request.getLeadTime() : "2 giờ trước sự kiện")
                 .capacity(request.getCapacity() != null ? request.getCapacity() : "100 - 300 khách")
                 .rating(5.0)
@@ -162,17 +162,19 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .createdAt(LocalDateTime.now())
                 .build();
 
-        log.info("Vendor created new service package: id={}, name={}", newId, entity.getName());
+        log.info("Vendor created new service package: id={}, name={}, status={}", newId, entity.getName(), entity.getStatus());
         ServicePackage saved = serviceRepository.save(entity);
         populateMetrics(List.of(saved));
 
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("serviceId", saved.getId());
-        payload.put("serviceName", saved.getName());
-        payload.put("vendorId", saved.getVendorId());
-        payload.put("vendorName", saved.getVendorName());
-        payload.put("categoryName", saved.getCategoryName());
-        notificationClient.sendEvent("service.submitted", payload);
+        if ("PENDING".equalsIgnoreCase(saved.getStatus())) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("serviceId", saved.getId());
+            payload.put("serviceName", saved.getName());
+            payload.put("vendorId", saved.getVendorId());
+            payload.put("vendorName", saved.getVendorName());
+            payload.put("categoryName", saved.getCategoryName());
+            notificationClient.sendEvent("service.submitted", payload);
+        }
         return saved;
     }
 
@@ -193,7 +195,19 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         if (request.getImageUrl() != null) existing.setImageUrl(request.getImageUrl());
         if (request.getIncludedItems() != null) existing.setIncludedItems(new ArrayList<>(request.getIncludedItems()));
         if (request.getCancellationPolicy() != null) existing.setCancellationPolicy(request.getCancellationPolicy());
-        if (request.getStatus() != null) existing.setStatus(request.getStatus());
+        if (request.getStatus() != null) {
+            String oldStatus = existing.getStatus();
+            existing.setStatus(request.getStatus());
+            if ("PENDING".equalsIgnoreCase(request.getStatus()) && !"PENDING".equalsIgnoreCase(oldStatus)) {
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("serviceId", existing.getId());
+                payload.put("serviceName", existing.getName());
+                payload.put("vendorId", existing.getVendorId());
+                payload.put("vendorName", existing.getVendorName());
+                payload.put("categoryName", existing.getCategoryName());
+                notificationClient.sendEvent("service.submitted", payload);
+            }
+        }
 
         return serviceRepository.save(existing);
     }
