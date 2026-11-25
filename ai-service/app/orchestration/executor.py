@@ -13,7 +13,9 @@ at every checkpoint and again under the row lock at persist time. Logs carry ids
 
 import asyncio
 import inspect
+import json
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -21,12 +23,15 @@ from typing import Any, Protocol
 from uuid import UUID
 
 from app.config import Settings
+from app.integrations.auth_grants import GrantClient
 from app.integrations.event_access import EventAccessClient
+from app.integrations.owner_reads import OwnerReadClient
 from app.knowledge.answer import INSUFFICIENT, OUTPUT_SCHEMA, build_rag_messages, parse_answer
 from app.knowledge.retrieval import budgeted_embedding, retrieve
 from app.orchestration.chat_context import ChatContext
 from app.orchestration.crypto import ResultCipher
 from app.orchestration.outbox import write_answer
+from app.orchestration.tool_answer import TOOL_SCHEMA, parse_tool_answer
 from app.persistence.db import serializable, transaction
 from app.providers.base import GenerationBudget, GenerationResult, ModelConfig, Usage
 from app.providers.errors import (
@@ -37,6 +42,9 @@ from app.providers.errors import (
 )
 from app.providers.factory import get_inference_provider
 from app.security.service_token_client import ServiceTokenClient
+from app.tools.audit import ToolAudit, digest
+from app.tools.execute import ToolExecutor
+from app.tools.registry import DECLARATIONS, ToolRejected, validate
 from app.usage import budget, quota
 from app.usage.pricing import BudgetUnavailable, Pricing
 
@@ -66,6 +74,8 @@ class Run:
     source_message_id: UUID | None = None
     authorization_mode: str = "PUBLIC_RAG"
     context_refs: list | None = None
+    authorization_ref: str | None = None
+    execution_attempt: int = 0
 
 
 class ContextSource(Protocol):
@@ -144,6 +154,8 @@ class Executor:
         user_messages = context.messages if isinstance(context, ChatContext) else context
         await asyncio.to_thread(self._admit, run)
         run = await asyncio.to_thread(self._pin, run)
+        if run.authorization_mode == "DELEGATED":
+            run = replace(run, execution_attempt=job.execution_attempt)
         prompt = self.registry.lookup(run.prompt_version_id)
         rag = self.settings.ai_rag_enabled and run.feature != "LOCAL_SMOKE"
         chunks, revision = [], None
@@ -165,17 +177,22 @@ class Executor:
             if result.embedding_failure_reason:
                 raise PermanentProviderError(result.embedding_failure_reason)
             chunks, revision = result.chunks[:6], result.event_revision
-            if not chunks:
+            if not chunks and run.authorization_mode != "DELEGATED":
                 await ctx.complete(self._writer(run, INSUFFICIENT, "INSUFFICIENT_EVIDENCE",
                                                 [], [], []))
                 return
-            event_context = any(ref.get("type") == "EVENT" for ref in context.context_refs)
+            event_context = next((str(ref.get("eventId")) for ref in context.context_refs
+                                  if ref.get("type") == "EVENT"), None)
             messages = build_rag_messages(prompt, chunks, user_messages, event_context)
         else:
             messages = [{"role": "system", "content": prompt}, *user_messages]
         if estimate_input_tokens(messages) > MAX_INPUT_TOKENS * 4:
             raise PermanentProviderError("AI_INPUT_INVALID")
         provider = self.provider_for(run.provider)
+        if run.authorization_mode == "DELEGATED":
+            await self._delegated(ctx, job, run, provider, messages, chunks, revision, prompt,
+                                  events if rag else None)
+            return
         for call_no in (1, 2):  # the original call and at most one repair (Business §16)
             await ctx.checkpoint()
             try:
@@ -209,13 +226,100 @@ class Executor:
             await ctx.complete(self._writer(run, answer, outcome, citations, refs, selected))
             return
 
+    async def _delegated(self, ctx, job, run, provider, messages, chunks, revision, prompt, events):
+        tokens = ServiceTokenClient(self.settings)
+        audit = ToolAudit(self.pool)
+        executor = ToolExecutor(GrantClient(self.settings, tokens),
+                                OwnerReadClient(self.settings, tokens), audit,
+                                self.settings)
+        calls_count = await asyncio.to_thread(audit.count_for_run, run.id)
+        limit = min(self.settings.ai_tool_max_calls, 6)
+        remaining = max(0, limit - calls_count)
+        results, names, seen, call_no = {}, {}, set(), 0
+        declarations = [{"type": "function", "function": item} for item in DECLARATIONS]
+        for _ in range(min(self.settings.ai_tool_max_rounds, 3, remaining)):
+            await ctx.checkpoint()
+            call_no += 1
+            result = await self._call(job, run, provider, messages, call_no, tools=declarations)
+            if not result.tool_calls:
+                break
+            safe_calls, outputs = [], []
+            for call in result.tool_calls:
+                started = time.monotonic()
+                try:
+                    call_id = call["id"]
+                    if (not isinstance(call_id, str) or not call_id.isascii()
+                            or not call_id.replace("-", "").replace("_", "").isalnum()
+                            or len(call_id) > 128 or call_id in seen):
+                        raise ValueError
+                    seen.add(call_id)
+                    name = call["function"]["name"]
+                    args = validate(name, json.loads(call["function"]["arguments"]))
+                except ToolRejected:
+                    audit.record(run.id, run.execution_attempt, "REJECTED", digest({}),
+                                 digest({}), "REJECTED", "TOOL_REJECTED",
+                                 max(0, int((time.monotonic() - started) * 1000)))
+                    raise OutputInvalidError() from None
+                except (KeyError, TypeError, ValueError):
+                    raise OutputInvalidError() from None
+                safe_calls.append({"id": call_id, "type": "function", "function": {
+                    "name": name, "arguments": json.dumps(args, ensure_ascii=False)}})
+                if calls_count >= limit:
+                    data = {"message": "tool limit reached"}
+                else:
+                    await ctx.checkpoint()
+                    calls_count += 1
+                    item = await executor.execute({"name": name, "arguments": args},
+                                                  run, run.deadline_at)
+                    data = item.model
+                    # Every executed call may be cited, including "not found"/"unavailable": an
+                    # answer saying so is grounded in it. Such a call carries no cards or refs.
+                    results[call_id] = item
+                    names[call_id] = name
+                # The id is repeated inside the content: models do not reliably see tool_call_id.
+                outputs.append({"role": "tool", "tool_call_id": call_id,
+                                "content": json.dumps({"toolCallId": call_id,
+                                                       "untrusted_data": data},
+                                                      ensure_ascii=False)})
+            assistant = {"role": "assistant", "content": None, "tool_calls": safe_calls}
+            if result.reasoning_content:
+                assistant["reasoning_content"] = result.reasoning_content
+            messages = [*messages, assistant, *outputs]
+            if estimate_input_tokens(messages) > MAX_INPUT_TOKENS * 4:  # bytes, as at run start
+                raise PermanentProviderError("AI_INPUT_INVALID")
+            if calls_count >= limit:
+                break
+        for repair in range(2):
+            await ctx.checkpoint()
+            call_no += 1
+            try:
+                result = await self._call(job, run, provider, messages, call_no, TOOL_SCHEMA)
+                outcome, answer, citations, refs, selected, cards = parse_tool_answer(
+                    result.text, chunks, revision, prompt, results, names)
+            except OutputInvalidError:
+                if repair:
+                    raise
+                messages = [*messages, {"role": "user", "content": REPAIR_INSTRUCTION}]
+                continue
+            if any(row[5] == "EVENT_PUBLIC" for row in selected):
+                try:
+                    decision = await events.read_public(next(row[6] for row in selected
+                                                              if row[5] == "EVENT_PUBLIC"))
+                    if not decision.allowed or decision.revision != revision:
+                        raise ValueError
+                except Exception:
+                    raise PermanentProviderError("AI_CONTEXT_REVOKED") from None
+            await ctx.complete(self._writer(run, answer, outcome, citations, refs, selected, cards))
+            return
+
     def _writer(self, run: Run, answer: str, outcome: str, citations: list, refs: list,
-                chunks: list):
+                chunks: list, cards: list | None = None):
         return lambda conn: write_answer(conn, self.cipher, run.id, answer,
                                          self.settings.ai_result_retention_days,
                                          outcome, citations, refs, chunks,
                                          self.settings.ai_embedding_index_version,
-                                         self.settings.gemini_embedding_model)
+                                         self.settings.gemini_embedding_model,
+                                         **({"cards": cards} if cards is not None else {}))
 
     # --- steps (each a short transaction; none is open during the provider call) -------------
 
@@ -224,7 +328,7 @@ class Executor:
             row = conn.execute(
                 "SELECT id, requester_ref, organization_ref, feature, deadline_at, "
                 "prompt_version_id, provider, model, pricing_version, source_message_id, "
-                "authorization_mode, context_refs "
+                "authorization_mode, context_refs, authorization_ref "
                 "FROM ai_runs WHERE id = %s",
                 (run_id,),
             ).fetchone()
@@ -252,7 +356,8 @@ class Executor:
         provider = choose_provider(self.settings)
         model = model_for(self.settings, provider)
         price = self._price(provider, model)
-        prompt_name = SYSTEM_PROMPT if run.feature == "LOCAL_SMOKE" else "chat"
+        prompt_name = (SYSTEM_PROMPT if run.feature == "LOCAL_SMOKE" else
+                       "chat_tools" if run.authorization_mode == "DELEGATED" else "chat")
         prompt_version_id, _ = self.registry.pin_for_run(prompt_name)
         with transaction(self.pool) as conn:
             if prompt_name == "chat" and not self.settings.ai_rag_enabled:
@@ -279,7 +384,7 @@ class Executor:
             raise PermanentProviderError("AI_BUDGET_UNAVAILABLE") from None
 
     async def _call(self, job, run: Run, provider, messages, call_no: int,
-                    output_schema=None) -> GenerationResult:
+                    output_schema=None, tools=None) -> GenerationResult:
         price = self._price(run.provider, run.model)
         if run.pricing_version and price.version != run.pricing_version:
             # Pricing config was replaced mid-run; the pinned version no longer resolves.
@@ -292,7 +397,7 @@ class Executor:
                                                                       "high"}
         try:
             result = await asyncio.to_thread(
-                provider.generate, messages, None, output_schema, run.deadline_at,
+                provider.generate, messages, tools, output_schema, run.deadline_at,
                 GenerationBudget(max_output), ModelConfig(run.model, thinking),
             )
         except OutputInvalidError as exc:  # answered and billed, but unusable

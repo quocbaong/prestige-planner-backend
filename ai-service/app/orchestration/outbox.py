@@ -51,9 +51,27 @@ def _insert(conn: Connection, cipher: ResultCipher, run_id: UUID, event_id: UUID
     conn.execute("UPDATE ai_quota_runs SET active = false WHERE run_id = %s", (run_id,))
 
 
+def validate_cards(cards):
+    routes = {"EVENT_DETAILS": {"eventId"}, "ORDER_DETAILS": {"registrationId"},
+              "MY_TICKETS": {"registrationId", "ticketId"}}
+    if not isinstance(cards, list) or len(cards) > 10:
+        raise ValueError("Invalid cards")
+    for card in cards:
+        if not isinstance(card, dict) or card.get("routeKey") not in routes:
+            raise ValueError("Invalid cards")
+        params = card.get("routeParams")
+        if (not isinstance(params, dict) or set(params) != routes[card["routeKey"]]
+                or any(not isinstance(value, str) or not value or len(value) > 64
+                       or not value.replace("-", "").isalnum() or not value.isascii()
+                       for value in params.values())):
+            raise ValueError("Invalid cards")
+
+
 def write_answer(conn: Connection, cipher: ResultCipher, run_id: UUID, answer: str,
                  retention_days: int, outcome: str, citations: list, content_access_refs: list,
-                 chunks: list, embedding_version: str, embedding_model: str) -> None:
+                 chunks: list, embedding_version: str, embedding_model: str,
+                 cards: list | None = None) -> None:
+    validate_cards([] if cards is None else cards)
     for citation, chunk in zip(citations, chunks, strict=True):
         chunk_id, document_id, version, _, _, scope, event_id, _ = chunk
         row = conn.execute(
@@ -81,7 +99,7 @@ def write_answer(conn: Connection, cipher: ResultCipher, run_id: UUID, answer: s
         )
     event_id = uuid4()
     payload = _base(conn, run_id, "SUCCEEDED", event_id)
-    payload.update(outcome=outcome, answer=answer, citations=citations, cards=[],
+    payload.update(outcome=outcome, answer=answer, citations=citations, cards=cards or [],
                    contentAccessRefs=content_access_refs)
     _insert(conn, cipher, run_id, event_id, payload, retention_days)
 
