@@ -58,12 +58,18 @@ prestigeplanner:
       ai-secret: ${SERVICE_CLIENT_SECRET_AI_SERVICE:}
       chat-secret: ${SERVICE_CLIENT_SECRET_CHAT_SERVICE:}
       ticket-secret: ${SERVICE_CLIENT_SECRET_TICKET_SERVICE:}
-      ai-audiences: ${SERVICE_CLIENT_AUDIENCES_AI_SERVICE:chat-service,event-service}
+      order-secret: ${SERVICE_CLIENT_SECRET_ORDER_SERVICE:}
+      event-secret: ${SERVICE_CLIENT_SECRET_EVENT_SERVICE:}
+      order-audiences: ${SERVICE_CLIENT_AUDIENCES_ORDER_SERVICE:auth-service}
+      event-audiences: ${SERVICE_CLIENT_AUDIENCES_EVENT_SERVICE:auth-service}
+      order-scopes: ${SERVICE_CLIENT_SCOPES_ORDER_SERVICE:auth:ai-authorization:introspect}
+      event-scopes: ${SERVICE_CLIENT_SCOPES_EVENT_SERVICE:auth:ai-authorization:introspect}
+      ai-audiences: ${SERVICE_CLIENT_AUDIENCES_AI_SERVICE:chat-service,event-service,order-service,ticket-service,auth-service}
       chat-audiences: ${SERVICE_CLIENT_AUDIENCES_CHAT_SERVICE:ai-service,auth-service}
-      ticket-audiences: ${SERVICE_CLIENT_AUDIENCES_TICKET_SERVICE:chat-service}
-      ai-scopes: ${SERVICE_CLIENT_SCOPES_AI_SERVICE:ai:context:read,event:access-decision,chat:content-invalidate}
-      chat-scopes: ${SERVICE_CLIENT_SCOPES_CHAT_SERVICE:auth:account-check,ai:content-access:check}
-      ticket-scopes: ${SERVICE_CLIENT_SCOPES_TICKET_SERVICE:chat:realtime:publish}
+      ticket-audiences: ${SERVICE_CLIENT_AUDIENCES_TICKET_SERVICE:chat-service,auth-service}
+      ai-scopes: ${SERVICE_CLIENT_SCOPES_AI_SERVICE:ai:context:read,event:access-decision,chat:content-invalidate,order:ai-read,ticket:ai-read,event:ai-read,auth:ai-grant:issue,order:ai-ownership,ticket:ai-ownership}
+      chat-scopes: ${SERVICE_CLIENT_SCOPES_CHAT_SERVICE:auth:account-check,ai:content-access:check,auth:ai-authorization:register,auth:ai-authorization:revoke,auth:ai-authorization:introspect}
+      ticket-scopes: ${SERVICE_CLIENT_SCOPES_TICKET_SERVICE:chat:realtime:publish,auth:ai-authorization:introspect}
     refresh-token-seconds: ${JWT_REFRESH_EXPIRY:604800}
     # The refresh token now travels in an HttpOnly cookie, and these are its attributes. Secure has to
     # stay false over plain http, where a Secure cookie is simply never stored, so it is a deploy-time

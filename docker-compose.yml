@@ -199,11 +199,19 @@ services:
       SERVICE_CLIENT_SECRET_AI_SERVICE: ${SERVICE_CLIENT_SECRET_AI_SERVICE:-}
       SERVICE_CLIENT_SECRET_CHAT_SERVICE: ${SERVICE_CLIENT_SECRET_CHAT_SERVICE:-}
       SERVICE_CLIENT_SECRET_TICKET_SERVICE: ${SERVICE_CLIENT_SECRET_TICKET_SERVICE:-}
+      SERVICE_CLIENT_SECRET_ORDER_SERVICE: ${SERVICE_CLIENT_SECRET_ORDER_SERVICE:-}
+      SERVICE_CLIENT_SECRET_EVENT_SERVICE: ${SERVICE_CLIENT_SECRET_EVENT_SERVICE:-}
+      SERVICE_CLIENT_AUDIENCES_ORDER_SERVICE: ${SERVICE_CLIENT_AUDIENCES_ORDER_SERVICE:-auth-service}
+      SERVICE_CLIENT_AUDIENCES_EVENT_SERVICE: ${SERVICE_CLIENT_AUDIENCES_EVENT_SERVICE:-auth-service}
+      SERVICE_CLIENT_SCOPES_ORDER_SERVICE: ${SERVICE_CLIENT_SCOPES_ORDER_SERVICE:-auth:ai-authorization:introspect}
+      SERVICE_CLIENT_SCOPES_EVENT_SERVICE: ${SERVICE_CLIENT_SCOPES_EVENT_SERVICE:-auth:ai-authorization:introspect}
+      SERVICE_CLIENT_AUDIENCES_TICKET_SERVICE: ${SERVICE_CLIENT_AUDIENCES_TICKET_SERVICE:-chat-service,auth-service}
+      SERVICE_CLIENT_SCOPES_TICKET_SERVICE: ${SERVICE_CLIENT_SCOPES_TICKET_SERVICE:-chat:realtime:publish,auth:ai-authorization:introspect}
       SERVICE_TOKEN_TTL_SECONDS: ${SERVICE_TOKEN_TTL_SECONDS:-300}
-      SERVICE_CLIENT_AUDIENCES_AI_SERVICE: ${SERVICE_CLIENT_AUDIENCES_AI_SERVICE:-chat-service,event-service}
+      SERVICE_CLIENT_AUDIENCES_AI_SERVICE: ${SERVICE_CLIENT_AUDIENCES_AI_SERVICE:-chat-service,event-service,order-service,ticket-service,auth-service}
       SERVICE_CLIENT_AUDIENCES_CHAT_SERVICE: ${SERVICE_CLIENT_AUDIENCES_CHAT_SERVICE:-ai-service,auth-service}
-      SERVICE_CLIENT_SCOPES_AI_SERVICE: ${SERVICE_CLIENT_SCOPES_AI_SERVICE:-ai:context:read,event:access-decision,chat:content-invalidate}
-      SERVICE_CLIENT_SCOPES_CHAT_SERVICE: ${SERVICE_CLIENT_SCOPES_CHAT_SERVICE:-auth:account-check,ai:content-access:check}
+      SERVICE_CLIENT_SCOPES_AI_SERVICE: ${SERVICE_CLIENT_SCOPES_AI_SERVICE:-ai:context:read,event:access-decision,chat:content-invalidate,order:ai-read,ticket:ai-read,event:ai-read,auth:ai-grant:issue,order:ai-ownership,ticket:ai-ownership}
+      SERVICE_CLIENT_SCOPES_CHAT_SERVICE: ${SERVICE_CLIENT_SCOPES_CHAT_SERVICE:-auth:account-check,ai:content-access:check,auth:ai-authorization:register,auth:ai-authorization:revoke,auth:ai-authorization:introspect}
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
@@ -249,6 +257,8 @@ services:
     profiles: [core, all]
     build: {context: ., dockerfile: event-service/Dockerfile}
     environment:
+      AUTH_INTERNAL_URL: ${AUTH_INTERNAL_URL:-http://auth-service:8081}
+      SERVICE_CLIENT_SECRET_EVENT_SERVICE: ${SERVICE_CLIENT_SECRET_EVENT_SERVICE:-}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       SPRING_PROFILES_ACTIVE: docker
       EVENT_DATABASE_URL: jdbc:postgresql://core-postgres:5432/event_db
@@ -307,6 +317,8 @@ services:
     profiles: [commerce, all]
     build: {context: ., dockerfile: order-service/Dockerfile}
     environment:
+      AUTH_INTERNAL_URL: ${AUTH_INTERNAL_URL:-http://auth-service:8081}
+      SERVICE_CLIENT_SECRET_ORDER_SERVICE: ${SERVICE_CLIENT_SECRET_ORDER_SERVICE:-}
       SPRING_PROFILES_ACTIVE: docker
       ORDER_DATABASE_URL: jdbc:postgresql://core-postgres:5432/order_db
       ORDER_DB_USERNAME: order_owner
@@ -499,6 +511,7 @@ services:
       AUTH_ISSUER: http://auth-service:8081
       MARKETPLACE_INTERNAL_URL: http://marketplace-service:8080
       AI_INTERNAL_URL: ${AI_INTERNAL_URL:-http://ai-service:8080}
+      AI_DELEGATED_ENABLED: ${AI_DELEGATED_ENABLED:-false}
       AI_CHAT_ENABLED: ${AI_CHAT_ENABLED:-false}
       AUTH_INTERNAL_URL: ${AUTH_INTERNAL_URL:-http://auth-service:8081}
       SERVICE_CLIENT_SECRET_CHAT_SERVICE: ${SERVICE_CLIENT_SECRET_CHAT_SERVICE:-}
@@ -608,7 +621,7 @@ services:
       GEMINI_EMBEDDING_DIM: ${GEMINI_EMBEDDING_DIM:-}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      AI_PROMPT_ACTIVE: ${AI_PROMPT_ACTIVE:-system:v1,chat:v6}
+      AI_PROMPT_ACTIVE: ${AI_PROMPT_ACTIVE:-system:v1,chat:v8,chat_tools:v4}
       # Execution, budget and quota (empty = code default; production cost limits are set by the operator).
       AI_WORKER_CONCURRENCY: ${AI_WORKER_CONCURRENCY:-}
       AI_MAX_QUEUE_DEPTH: ${AI_MAX_QUEUE_DEPTH:-}

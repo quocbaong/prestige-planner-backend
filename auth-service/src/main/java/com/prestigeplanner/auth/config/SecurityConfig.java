@@ -49,7 +49,7 @@ public class SecurityConfig {
                                                 // memory, which no other site can read or set.
                                                 "/api/v1/auth/logout")
                                         .permitAll()
-                                .requestMatchers("/api/v1/internal/account-access-checks")
+                                .requestMatchers("/api/v1/internal/account-access-checks", "/api/v1/internal/ai-authorizations", "/api/v1/internal/ai-authorizations/**")
                                         .authenticated()
                                 .requestMatchers("/api/v1/auth/change-password")
                                         .authenticated()

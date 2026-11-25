@@ -126,6 +126,22 @@ public class JwtKeyService {
         }
     }
 
+    public String delegatedGrant(UUID userId, String audience, java.util.List<String> scopes, String runId, UUID authorizationRef, long ttl, Instant deadline) {
+        try {
+            Instant now = Instant.now();
+            var claims = new JWTClaimsSet.Builder().issuer(issuer).subject(userId.toString())
+                    .audience(audience).claim("typ", "delegated_access").claim("act", "ai-service")
+                    .claim("run_id", runId).claim("authorization_ref", authorizationRef.toString())
+                    .claim("scopes", scopes).jwtID(UUID.randomUUID().toString())
+                    .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(ttl).isBefore(deadline) ? now.plusSeconds(ttl) : deadline)).build();
+            var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(activeKey.getKeyID()).build(), claims);
+            jwt.sign(new RSASSASigner(activeKey));
+            return jwt.serialize();
+        } catch (JOSEException e) {
+            throw new IllegalStateException("Cannot sign token", e);
+        }
+    }
+
     public UUID verifiedUserId(String token) {
         try {
             SignedJWT jwt = SignedJWT.parse(token);

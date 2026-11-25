@@ -51,6 +51,8 @@ prestigeplanner:
   phase: 6
   service: event-service
   event:
+    auth-internal-url: ${AUTH_INTERNAL_URL:}
+    service-client-secret: ${SERVICE_CLIENT_SECRET_EVENT_SERVICE:}
     service-audience: ${EVENT_SERVICE_AUDIENCE:event-service}
     frontend-url: ${FRONTEND_URL:http://localhost:5173}
     events-topic: ${EVENT_EVENTS_TOPIC:prestige-planner.event.events.v1}
