@@ -1,4 +1,4 @@
-﻿const fs = require('node:fs');
+const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const test = require('node:test');
@@ -8,7 +8,8 @@ const specs = ['ai-chat.openapi.json', 'ai-knowledge.openapi.json'].map(f => rea
 const folders = collection.item.filter(item => item.name === 'AI (contract, not implemented)');
 const expected = [
   ['GET', '/api/v1/ai/capabilities'], ['POST', '/api/v1/chat/ai/conversations'],
-  ['GET', '/api/v1/chat/conversations'], ['POST', '/api/v1/chat/conversations/{id}/messages'],
+  ['GET', '/api/v1/chat/conversations'], ['GET', '/api/v1/chat/conversations/{id}/messages'], ['POST', '/api/v1/chat/conversations/{id}/handover'],
+  ['GET', '/api/v1/chat/conversations/{id}/handovers/{operationId}'], ['POST', '/api/v1/chat/conversations/{id}/messages'],
   ['GET', '/api/v1/chat/conversations/{id}/ai-runs/{runId}'],
   ['POST', '/api/v1/chat/conversations/{id}/ai-runs/{runId}/retry'],
   ['POST', '/api/v1/chat/conversations/{id}/ai-runs/{runId}/cancel'],

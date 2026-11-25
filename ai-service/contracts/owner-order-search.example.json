@@ -1,0 +1,33 @@
+{
+  "items": [
+    {
+      "id": "order-fake-1",
+      "orderNumber": "FAKE-001",
+      "eventId": "event-fake-1",
+      "eventTitle": "Example Event",
+      "status": "CONFIRMED",
+      "createdAt": "2026-11-15T10:00:00Z",
+      "confirmedAt": "2026-11-15T10:01:00Z",
+      "cancelledAt": null,
+      "finalAmount": "125.50",
+      "currency": "USD",
+      "quantity": 1,
+      "tickets": [
+        {
+          "id": "ticket-fake-1",
+          "eventId": "event-fake-1",
+          "registrationId": "registration-fake-1",
+          "ticketTypeName": "General",
+          "status": "ACTIVE",
+          "checkedInAt": null,
+          "transferredAt": "2026-11-20T10:00:00Z",
+          "recipientName": "Bao",
+          "recipientEmailMasked": "b***@gmail.com"
+        }
+      ]
+    }
+  ],
+  "hasMore": false,
+  "nextCursor": null,
+  "asOf": "2026-11-25T10:00:00Z"
+}

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Auth AI delegation and service identity",
-    "version": "0.1.0",
-    "description": "NEW / PROPOSED design for Auth owner review; no Gateway route for /internal/** or /api/v1/internal/**. Grant in memory only; introspect on every tool call. X-Service-Token is not delegation. Owner checks both service JWT and execution grant, current ownership, signature, audience, type, scope, subject, run, resources and expiry. Fail closed. Intent stores references, never access or refresh tokens. Operations are not implemented or routed."
+    "version": "1.0.0",
+    "description": "IMPLEMENTING. Not routed by Gateway. Grants are held only in memory; intents store references, never raw tokens. Introspect on every tool call; fail closed."
   },
   "servers": [
     {
@@ -18,8 +18,8 @@
   "paths": {
     "/ai-authorizations": {
       "post": {
-        "summary": "NEW / PROPOSED: Register intent",
-        "description": "Chat supplies the user access token in request memory only via X-User-Token alongside its service JWT. Auth validates user/session, binds run, feature, resource constraints and deadline, stores only references and prevents scope expansion. Not routed by Gateway.",
+        "summary": "Register intent",
+        "description": "Chat supplies the user access token in request memory only via X-User-Token alongside its service JWT. Auth validates user/session, binds run, feature, resource constraints and deadline, stores only references and prevents scope expansion. Not routed by Gateway. Caller: chat-service; service JWT aud=auth-service, scope=auth:ai-authorization:register. X-User-Token must be typ=access and held in request memory only.",
         "requestBody": {
           "required": true,
           "content": {
@@ -110,8 +110,8 @@
         }
       ],
       "post": {
-        "summary": "NEW / PROPOSED: Issue execution grant",
-        "description": "Revalidate intent, user/session, run, scope, resource constraints and deadline. Grant TTL is at most 60 seconds and cannot exceed the run deadline; grant is held in worker memory only, never in DB, outbox, Kafka or logs. Not routed by Gateway.",
+        "summary": "Issue execution grant",
+        "description": "Revalidate intent, user/session, run, scope, resource constraints and deadline. Grant TTL is at most 60 seconds and cannot exceed the run deadline; grant is held in worker memory only, never in DB, outbox, Kafka or logs. Not routed by Gateway. Caller: ai-service; service JWT aud=auth-service, scope=auth:ai-grant:issue.",
         "requestBody": {
           "required": true,
           "content": {
@@ -199,8 +199,8 @@
         }
       ],
       "post": {
-        "summary": "NEW / PROPOSED: Revoke authorization",
-        "description": "Idempotent revocation invalidates the reference. Same actor, operation and key with same body replays at least 7 days; a different body returns 409. Not routed by Gateway.",
+        "summary": "Revoke authorization",
+        "description": "Idempotent revocation invalidates the reference. Same actor, operation and key with same body replays at least 7 days; a different body returns 409. Not routed by Gateway. Caller: chat-service; service JWT aud=auth-service, scope=auth:ai-authorization:revoke.",
         "requestBody": {
           "required": true,
           "content": {
@@ -273,8 +273,8 @@
     },
     "/ai-authorizations/introspect": {
       "post": {
-        "summary": "NEW / PROPOSED: Introspect authorization",
-        "description": "Owner introspects on every tool call for immediate revocation; return no raw token and fail closed on outage. Not routed by Gateway.",
+        "summary": "Introspect authorization",
+        "description": "Owner introspects on every tool call for immediate revocation; return no raw token and fail closed on outage. Not routed by Gateway. Caller: order-service, ticket-service, event-service and chat-service; service JWT aud=auth-service, scope=auth:ai-authorization:introspect. Inactive references return 200 with active=false and no details.",
         "requestBody": {
           "required": true,
           "content": {
@@ -341,8 +341,8 @@
     },
     "/service-tokens": {
       "post": {
-        "summary": "NEW / PROPOSED: Issue service identity token",
-        "description": "PROPOSED path for Auth owner review. Authenticate client credentials and issue typ=service, aud=target service, short TTL; identity is not delegation. Not routed by Gateway.",
+        "summary": "Issue service identity token",
+        "description": "Authenticate client credentials and issue typ=service, aud=target service, short TTL. Not routed by Gateway.",
         "requestBody": {
           "required": true,
           "content": {
@@ -437,8 +437,7 @@
             "minLength": 1
           },
           "feature": {
-            "type": "string",
-            "minLength": 1
+            "const": "AI_CHAT"
           },
           "resourceConstraints": {
             "type": "array",
@@ -517,10 +516,10 @@
           "audience": {
             "type": "string",
             "enum": [
-              "order",
-              "ticket",
-              "event",
-              "chat"
+              "order-service",
+              "ticket-service",
+              "event-service",
+              "chat-service"
             ]
           },
           "scopes": {
@@ -537,6 +536,92 @@
           "runId",
           "audience",
           "scopes"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "audience": {
+                  "const": "order-service"
+                }
+              },
+              "required": [
+                "audience"
+              ]
+            },
+            "then": {
+              "properties": {
+                "scopes": {
+                  "items": {
+                    "const": "order:read"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "audience": {
+                  "const": "ticket-service"
+                }
+              },
+              "required": [
+                "audience"
+              ]
+            },
+            "then": {
+              "properties": {
+                "scopes": {
+                  "items": {
+                    "const": "ticket:read"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "audience": {
+                  "const": "event-service"
+                }
+              },
+              "required": [
+                "audience"
+              ]
+            },
+            "then": {
+              "properties": {
+                "scopes": {
+                  "items": {
+                    "const": "event:read"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "audience": {
+                  "const": "chat-service"
+                }
+              },
+              "required": [
+                "audience"
+              ]
+            },
+            "then": {
+              "properties": {
+                "scopes": {
+                  "items": {
+                    "const": "chat:context:read"
+                  }
+                }
+              }
+            }
+          }
         ]
       },
       "GrantResponse": {
@@ -604,10 +689,47 @@
           }
         },
         "required": [
-          "active",
-          "subjectRef",
-          "accessVersion",
-          "expiresAt"
+          "active"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "active": {
+                "const": false
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "subjectRef"
+                  ]
+                },
+                {
+                  "required": [
+                    "accessVersion"
+                  ]
+                },
+                {
+                  "required": [
+                    "expiresAt"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "properties": {
+              "active": {
+                "const": true
+              }
+            },
+            "required": [
+              "subjectRef",
+              "accessVersion",
+              "expiresAt"
+            ]
+          }
         ]
       },
       "ServiceTokenRequest": {

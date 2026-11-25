@@ -2,14 +2,14 @@
   "openapi": "3.1.0",
   "info": {
     "title": "PROPOSED owner AI minimal reads",
-    "version": "0.1.0",
-    "description": "Design for owner review, not implemented. Reviews/export and sales-snapshots are later work, out of this contract's scope. Event public search/detail DTOs are whitelist projections; visibility and access policy must be audited before use."
+    "version": "1.0.0",
+    "description": "IMPLEMENTING. Read-only. Not routed by Gateway. Validate both service identity and execution grant, introspect every call, check current ownership and fail closed."
   },
   "paths": {
     "/api/v1/internal/ai-read/orders/search": {
       "post": {
         "operationId": "searchOrders",
-        "description": "PROPOSED for owner review; read-only. Not routed by Gateway. Validate service JWT and execution grant signature, audience, type, scope, subject and run; introspect authorizationRef on every call and enforce current owner access before returning data. Denials must not reveal resource existence or private metadata.",
+        "description": "Read-only; Not routed by Gateway. ai-service service JWT aud=order-service, scope=order:ai-read and execution grant scope=order:read required. Validate signature, audience, type, scope, subject and run; introspect authorizationRef on every call and enforce current owner access. Generic denial; fail closed.",
         "security": [
           {
             "serviceJwt": [],
@@ -63,7 +63,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SearchRequest"
+                "$ref": "#/components/schemas/OrderSearchRequest"
               }
             }
           }
@@ -73,7 +73,7 @@
     "/api/v1/internal/ai-read/orders/{id}": {
       "post": {
         "operationId": "getOrder",
-        "description": "PROPOSED for owner review; read-only. Not routed by Gateway. Validate service JWT and execution grant signature, audience, type, scope, subject and run; introspect authorizationRef on every call and enforce current owner access before returning data. Denials must not reveal resource existence or private metadata.",
+        "description": "Read-only; Not routed by Gateway. ai-service service JWT aud=order-service, scope=order:ai-read and execution grant scope=order:read required. Validate signature, audience, type, scope, subject and run; introspect authorizationRef on every call and enforce current owner access. Generic denial; fail closed.",
         "security": [
           {
             "serviceJwt": [],
@@ -138,7 +138,7 @@
     "/api/v1/internal/ai-read/tickets/search": {
       "post": {
         "operationId": "searchTickets",
-        "description": "PROPOSED for owner review; read-only. Not routed by Gateway. Validate service JWT and execution grant signature, audience, type, scope, subject and run; introspect authorizationRef on every call and enforce current owner access before returning data. Denials must not reveal resource existence or private metadata.",
+        "description": "Read-only; Not routed by Gateway. ai-service service JWT aud=ticket-service, scope=ticket:ai-read and execution grant scope=ticket:read required. Validate signature, audience, type, scope, subject and run; introspect authorizationRef on every call and enforce current owner access. Generic denial; fail closed.",
         "security": [
           {
             "serviceJwt": [],
@@ -192,7 +192,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SearchRequest"
+                "$ref": "#/components/schemas/TicketSearchRequest"
               }
             }
           }
@@ -202,7 +202,7 @@
     "/api/v1/internal/ai-read/tickets/{id}": {
       "post": {
         "operationId": "getTicket",
-        "description": "PROPOSED for owner review; read-only. Not routed by Gateway. Validate service JWT and execution grant signature, audience, type, scope, subject and run; introspect authorizationRef on every call and enforce current owner access before returning data. Denials must not reveal resource existence or private metadata.",
+        "description": "Read-only; Not routed by Gateway. ai-service service JWT aud=ticket-service, scope=ticket:ai-read and execution grant scope=ticket:read required. Validate signature, audience, type, scope, subject and run; introspect authorizationRef on every call and enforce current owner access. Generic denial; fail closed.",
         "security": [
           {
             "serviceJwt": [],
@@ -264,10 +264,10 @@
         ]
       }
     },
-    "/api/v1/internal/ai-read/events/access-decision": {
+    "/api/v1/internal/ai-read/events/search": {
       "post": {
-        "operationId": "eventAccessDecision",
-        "description": "PROPOSED for owner review; read-only. Not routed by Gateway. Validate service JWT and execution grant signature, audience, type, scope, subject and run; introspect authorizationRef on every call and enforce current owner access before returning data. Denials must not reveal resource existence or private metadata.",
+        "operationId": "searchEvents",
+        "description": "Read-only; Not routed by Gateway. ai-service service JWT aud=event-service, scope=event:ai-read and execution grant scope=event:read required. Validate signature, audience, type, scope, subject and run; introspect authorizationRef on every call and enforce current owner access. Generic denial; fail closed. Events must be PUBLISHED and approved.",
         "security": [
           {
             "serviceJwt": [],
@@ -280,7 +280,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EventAccessDecision"
+                  "$ref": "#/components/schemas/EventPublicSearchResponse"
                 }
               }
             }
@@ -321,7 +321,198 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/EventAccessRequest"
+                "$ref": "#/components/schemas/EventSearchRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/internal/ai-read/events/{id}": {
+      "post": {
+        "operationId": "getEvent",
+        "description": "Read-only; Not routed by Gateway. ai-service service JWT aud=event-service, scope=event:ai-read and execution grant scope=event:read required. Validate signature, audience, type, scope, subject and run; introspect authorizationRef on every call and enforce current owner access. Generic denial; fail closed. Events must be PUBLISHED and approved.",
+        "security": [
+          {
+            "serviceJwt": [],
+            "executionGrant": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventPublicDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic error; no existence leak",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Generic error; no existence leak",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Generic error; no existence leak",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/internal/ai-read/orders/ownership-checks": {
+      "post": {
+        "operationId": "orderOwnershipChecks",
+        "description": "Service-only current ownership check for ai-service; JWT aud=order-service, scope=order:ai-ownership. Unknown IDs return owned=false. Not routed by Gateway.",
+        "security": [
+          {
+            "serviceJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ownership results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnershipCheckResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic error; no existence leak",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Generic error; no existence leak",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Generic error; no existence leak",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnershipCheckRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/internal/ai-read/tickets/ownership-checks": {
+      "post": {
+        "operationId": "ticketOwnershipChecks",
+        "description": "Service-only current ownership check for ai-service; JWT aud=ticket-service, scope=ticket:ai-ownership. Unknown IDs return owned=false. Not routed by Gateway.",
+        "security": [
+          {
+            "serviceJwt": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ownership results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnershipCheckResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Generic error; no existence leak",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Generic error; no existence leak",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Generic error; no existence leak",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnershipCheckRequest"
               }
             }
           }
@@ -469,6 +660,18 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "transferredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recipientName": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "recipientEmailMasked": {
+            "type": "string",
+            "pattern": "^.\\*\\*\\*@[^@\\s]+$"
           }
         },
         "required": [
@@ -478,7 +681,24 @@
           "ticketTypeName",
           "status",
           "checkedInAt"
-        ]
+        ],
+        "dependencies": {
+          "transferredAt": [
+            "transferredAt",
+            "recipientName",
+            "recipientEmailMasked"
+          ],
+          "recipientName": [
+            "transferredAt",
+            "recipientName",
+            "recipientEmailMasked"
+          ],
+          "recipientEmailMasked": [
+            "transferredAt",
+            "recipientName",
+            "recipientEmailMasked"
+          ]
+        }
       },
       "EventPublic": {
         "type": "object",
@@ -760,6 +980,141 @@
           "correlationId",
           "details"
         ]
+      },
+      "OrderSearchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "timeframe": {
+            "type": "string",
+            "enum": [
+              "UPCOMING",
+              "PAST",
+              "ALL"
+            ],
+            "default": "UPCOMING",
+            "description": "Based on event start."
+          }
+        }
+      },
+      "TicketSearchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "registrationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "EventSearchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "city": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "fromDate": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "OwnershipCheckRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "subjectId",
+          "ids"
+        ],
+        "properties": {
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "OwnershipCheckResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "owned"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "owned": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

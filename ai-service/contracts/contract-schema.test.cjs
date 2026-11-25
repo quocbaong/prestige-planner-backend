@@ -25,8 +25,8 @@ test('P3 fixtures and access restrictions', () => {
   ]) valid(validate(spec,schema),read(file+'.example.json'));
   const access=read('content-access-check-request.example.json');
   invalid(validate(internal,'ContentAccessCheckRequest'),{refs:[]});
-  invalid(validate(internal,'ContentAccessCheckRequest'),{refs:Array(101).fill(access.refs[0])});
-  invalid(validate(internal,'ContentAccessCheckRequest'),{refs:[{...access.refs[0],extra:true}]});
+  invalid(validate(internal,'ContentAccessCheckRequest'),{...access,refs:Array(101).fill(access.refs[0])});
+  invalid(validate(internal,'ContentAccessCheckRequest'),{...access,refs:[{...access.refs[0],extra:true}]});
   const invalidation=read('content-invalidation-request.example.json');
   const invalidationCheck=validate(internal,'ContentInvalidationRequest');
   invalid(invalidationCheck,{...invalidation,refs:[]});
@@ -445,4 +445,34 @@ test('chat-service ai:status builder matches the socket schema in every run stat
   }
   // The pre-fix shape (explicit nulls) is what the schema rejects.
   invalid(check, {...aiStatusEvent(id, runProjection({...row, execution_status:'QUEUED', delivery_status:'PENDING'})), errorCode:null, retryable:null});
+});
+
+test('P4 handover consent, cards and delegated access', () => {
+  const request=validate(chat,'HandoverRequest');
+  const handover={eventId:id,topic:'TICKET_INFO',summary:'Help with ticket',shareSummary:true};
+  valid(request,handover); invalid(request,{...handover,shareSummary:false});
+  const {shareSummary,...missing}=handover; invalid(request,missing);
+  const op=chat.paths['/conversations/{id}/handover'].post;
+  assert.ok(op.parameters.some(p=>p.name==='Idempotency-Key' && p.required));
+  for (const status of ['200','201','409','422','429']) assert.ok(op.responses[status]);
+  assert.ok(chat.paths['/conversations/{id}/handovers/{operationId}'].get);
+  assert.match(chat.paths['/conversations/{id}/messages'].post.responses['503'].description,/AI_AUTHORIZATION_UNAVAILABLE/);
+  const payload=read('ai-answer-cards.example.json'); valid(validate(chat,'AIAnswerPayload'),payload);
+  for (const spec of [chat,internal]) {
+    const check=validate(spec,'ResourceCard'); for (const card of payload.cards) valid(check,card);
+    invalid(check,{...payload.cards[0],routeKey:'EXTERNAL'});
+    invalid(check,{...payload.cards[0],routeParams:{registrationId:'https://example.com',ticketId:'ticket-1'}});
+    valid(check,{...payload.cards[0],type:'ORDER',routeKey:'ORDER_DETAILS',routeParams:{registrationId:'registration-1'}});
+  }
+  const context=internal.paths['/internal/v1/ai-context'].post;
+  assert.deepEqual(context.security,[{serviceJwt:[]},{serviceJwt:[],executionGrant:[]}]);
+  assert.match(context.description,/aud=chat-service, scope=chat:context:read/);
+  assert.match(internal.components.schemas.ContextResult.properties.accessVersion.description,/delegated:<integer>/);
+  const access=read('content-access-check-request.example.json');
+  const {subjectId,...withoutSubject}=access; invalid(validate(internal,'ContentAccessCheckRequest'),withoutSubject);
+  const resultRef=internal.components.schemas.Result.properties.contentAccessRefs.items;
+  const refCheck=new Ajv({allErrors:true}).compile(resultRef);
+  for (const owner of ['ai-service','event-service','order-service','ticket-service']) for (const accessScope of ['PUBLIC','OWNER']) valid(refCheck,{...access.refs[0],owner,accessScope});
+  invalid(refCheck,{...access.refs[0],owner:'unknown',accessScope:'PUBLIC'});
+  invalid(refCheck,{...access.refs[0],accessScope:'unknown'});
 });

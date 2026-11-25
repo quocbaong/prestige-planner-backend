@@ -1,7 +1,7 @@
 {
   "iss": "fake-auth",
   "typ": "delegated_access",
-  "aud": "order",
+  "aud": "order-service",
   "sub": "fake-user",
   "act": "ai-service",
   "run_id": "fake-run",

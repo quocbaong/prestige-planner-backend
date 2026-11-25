@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "turnId": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "runId": "7c2c59d7-77b6-47f8-b537-8930bbd4ba27",
+  "outcome": "ANSWERED",
+  "citations": [],
+  "cards": [
+    {
+      "type": "TICKET",
+      "resourceId": "ticket-1",
+      "title": "General",
+      "status": "ACTIVE",
+      "asOf": "2026-11-25T10:00:00Z",
+      "routeKey": "MY_TICKETS",
+      "routeParams": {
+        "registrationId": "registration-1",
+        "ticketId": "ticket-1"
+      }
+    },
+    {
+      "type": "EVENT",
+      "resourceId": "event-1",
+      "title": "Example Event",
+      "status": "PUBLISHED",
+      "asOf": "2026-11-25T10:00:00Z",
+      "routeKey": "EVENT_DETAILS",
+      "routeParams": {
+        "eventId": "event-1"
+      }
+    }
+  ]
+}
