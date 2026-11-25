@@ -12,10 +12,10 @@
     "aud": {
       "type": "string",
       "enum": [
-        "order",
-        "ticket",
-        "event",
-        "chat"
+        "order-service",
+        "ticket-service",
+        "event-service",
+        "chat-service"
       ]
     },
     "sub": {

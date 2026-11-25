@@ -55,6 +55,45 @@ public class SecurityConfig {
     }
 
     @Bean
+    @org.springframework.core.annotation.Order(1)
+    SecurityFilterChain aiReadSecurity(HttpSecurity http, ObjectMapper mapper,
+            @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwks,
+            @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer,
+            @Value("${prestigeplanner.ticket.auth-internal-url:}") String authUrl,
+            @Value("${prestigeplanner.ticket.service-client-secret:}") String secret) throws Exception {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwks).build();
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(issuer), jwt -> {
+                    boolean valid = "service".equals(jwt.getClaimAsString("typ"))
+                            && "ai-service".equals(jwt.getSubject())
+                            && jwt.getExpiresAt() != null && jwt.getExpiresAt().isAfter(java.time.Instant.now())
+                            && java.util.List.of("ticket-service").equals(jwt.getAudience());
+                    return valid ? org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.success()
+                            : org.springframework.security.oauth2.core.OAuth2TokenValidatorResult.failure(
+                                    new org.springframework.security.oauth2.core.OAuth2Error("invalid_token"));
+                }));
+        return http.securityMatcher("/api/v1/internal/ai-read/**")
+                .csrf(csrf -> csrf.disable())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/internal/ai-read/tickets/ownership-checks").hasAuthority("SCOPE_ticket:ai-ownership")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST,
+                                "/api/v1/internal/ai-read/tickets/search", "/api/v1/internal/ai-read/tickets/*").hasAuthority("SCOPE_ticket:ai-read")
+                        .anyRequest().denyAll())
+                .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.decoder(decoder))
+                        .authenticationEntryPoint((request, response, exception) ->
+                                SecurityErrorResponse.write(mapper, request, response, HttpStatus.UNAUTHORIZED,
+                                        "AUTHENTICATION_REQUIRED", "Authentication required")))
+                .exceptionHandling(errors -> errors.accessDeniedHandler((request, response, exception) ->
+                        SecurityErrorResponse.write(mapper, request, response, HttpStatus.FORBIDDEN,
+                                "TICKET_ACCESS_DENIED", "Access denied")))
+                .addFilterAfter(new AiReadGrantFilter(jwks, issuer, authUrl, secret, mapper),
+                        org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class)
+                .build();
+    }
+
+    @Bean
     SecurityFilterChain security(
             HttpSecurity http,
             JwtAuthenticationConverter converter,
@@ -104,3 +143,4 @@ public class SecurityConfig {
                 .build();
     }
 }
+

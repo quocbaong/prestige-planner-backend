@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.errors import AiError
 from app.integrations.event_access import EventAccessClient
+from app.integrations.owner_reads import OwnerReadClient
 from app.persistence.db import create_pool
 from app.security.service_auth import require_service
 from app.security.service_token_client import ServiceTokenClient
@@ -29,6 +30,7 @@ class Ref(BaseModel):
 class Check(BaseModel):
     model_config = ConfigDict(extra="forbid")
     refs: list[Ref] = Field(min_length=1, max_length=100)
+    subjectId: str | None = None
 
 
 def document_states(settings, ids):
@@ -63,6 +65,22 @@ async def check(body: Check, request: Request, service: Service):
            and ref.resourceType == "DOCUMENT" and (value := uuid_or_none(ref.resourceId))]
     states = document_states(settings, ids)
     events = EventAccessClient(settings, ServiceTokenClient(settings))
+    ownership = {}
+    if body.subjectId:
+        owners = OwnerReadClient(settings)
+        for owner, resource_type in (("order", "ORDER"), ("ticket", "TICKET")):
+            owner_ids = list(dict.fromkeys(
+                str(value) for ref in body.refs
+                if ref.owner == f"{owner}-service" and ref.resourceType == resource_type
+                and ref.accessScope == "OWNER" and (value := uuid_or_none(ref.resourceId))
+            ))
+            for start in range(0, len(owner_ids), 50):
+                try:
+                    checked = await owners.check_ownership(owner, body.subjectId,
+                                                           owner_ids[start:start + 50])
+                    ownership.update({(owner, key): value for key, value in checked.items()})
+                except Exception:
+                    pass
     decisions = {}
     results = []
     for ref in body.refs:
@@ -91,5 +109,10 @@ async def check(body: Check, request: Request, service: Service):
                     except AiError:
                         decisions[resource_id] = "UNKNOWN"
                 reason = decisions[resource_id]
+        elif (ref.owner, ref.resourceType, ref.accessScope) in (
+            ("order-service", "ORDER", "OWNER"), ("ticket-service", "TICKET", "OWNER")
+        ) and resource_id:
+            owned = ownership.get((ref.owner.removesuffix("-service"), str(resource_id)))
+            reason = None if owned is True else "FORBIDDEN" if owned is False else "UNKNOWN"
         results.append({"ref": ref.model_dump(), "available": reason is None, "reasonCode": reason})
     return {"checkedAt": datetime.now(UTC).isoformat(), "results": results}

@@ -14,7 +14,9 @@ async function activeRun(db, conversationId) {
 
 async function messagesWithTurns(db, conversationId, rows, checkContentAccess, emit = require('../realtime/realtime').emitToAiOwner) {
   const assistants = rows.filter(row => row.sender_role === 'AI_ASSISTANT' && row.content_status !== 'REDACTED' && row.moderation_status !== 'REDACTED');
-  const access = await checkMessages(assistants, checkContentAccess);
+  const hasRefs = assistants.some(row => Array.isArray(row.content_access_refs) && row.content_access_refs.length);
+  const owner = hasRefs ? await db.query("SELECT ai_owner_id FROM conversations WHERE id=$1 AND type='AI_CHAT'", [conversationId]) : { rows: [] };
+  const access = await checkMessages(assistants, checkContentAccess, owner.rows[0]?.ai_owner_id);
   const checkedIds = assistants.filter(row => row.content_access_refs != null).map(row => row.id);
   if (checkedIds.length) {
     const current = await db.query('SELECT id, content_status FROM messages WHERE conversation_id=$1 AND id=ANY($2::uuid[])', [conversationId, checkedIds]);

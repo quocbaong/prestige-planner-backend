@@ -32,6 +32,7 @@ module.exports = {
   authInternalUrl: process.env.AUTH_INTERNAL_URL || '',
   authAccessAudience: process.env.AUTH_ACCESS_AUDIENCE || 'auth-service',
   authAccessScope: process.env.AUTH_ACCESS_SCOPE || 'auth:account-check',
+  aiDelegatedEnabled: String(process.env.AI_DELEGATED_ENABLED || 'false').toLowerCase() === 'true',
   aiChatEnabled: String(process.env.AI_CHAT_ENABLED || 'false').toLowerCase() === 'true',
   aiInternalUrl: process.env.AI_INTERNAL_URL || '',
   serviceClientSecretChatService: process.env.SERVICE_CLIENT_SECRET_CHAT_SERVICE || '',

@@ -125,7 +125,7 @@
     "/internal/v1/ai-context": {
       "post": {
         "operationId": "getAiContext",
-        "description": "PUBLIC_RAG: service JWT plus registered run and current access checks. DELEGATED: both service JWT and execution grant; choose based solely on server-bound authorizationMode, never as an optional fallback. Tokens require TLS and header redaction. Gateway must not forward client-supplied grant.",
+        "description": "PUBLIC_RAG: service JWT plus registered run and current access checks. DELEGATED: both service JWT and execution grant; choose based solely on server-bound authorizationMode, never as an optional fallback. Tokens require TLS and header redaction. Gateway must not forward client-supplied grant. DELEGATED grant aud=chat-service, scope=chat:context:read; only server-bound ATTENDEE AI_CHAT runs; no fallback.",
         "parameters": [],
         "responses": {
           "200": {
@@ -1290,7 +1290,7 @@
           "accessVersion": {
             "type": "string",
             "minLength": 1,
-            "description": "Opaque value produced by Chat for PUBLIC_RAG as 'public_rag:' + checkedAt from the Auth access-check in this request. DELEGATED runs (not implemented yet) will carry Auth's introspected accessVersion instead."
+            "description": "PUBLIC_RAG: public_rag: + checkedAt from Auth account check. DELEGATED: delegated:<integer> from Auth introspection, bound to the run and rechecked before commit."
           }
         },
         "required": [
@@ -1445,8 +1445,12 @@
               "additionalProperties": false,
               "properties": {
                 "owner": {
-                  "type": "string",
-                  "minLength": 1
+                  "enum": [
+                    "ai-service",
+                    "event-service",
+                    "order-service",
+                    "ticket-service"
+                  ]
                 },
                 "resourceType": {
                   "type": "string",
@@ -1461,8 +1465,10 @@
                   "minLength": 1
                 },
                 "accessScope": {
-                  "type": "string",
-                  "minLength": 1
+                  "enum": [
+                    "PUBLIC",
+                    "OWNER"
+                  ]
                 }
               },
               "required": [
@@ -1835,15 +1841,131 @@
             "format": "date-time"
           },
           "routeKey": {
-            "type": "string"
+            "enum": [
+              "EVENT_DETAILS",
+              "MY_TICKETS",
+              "ORDER_DETAILS"
+            ]
           },
           "routeParams": {
             "type": "object",
-            "additionalProperties": {
-              "type": "string"
+            "additionalProperties": false,
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{1,64}$"
+              },
+              "registrationId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{1,64}$"
+              },
+              "ticketId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{1,64}$"
+              }
             }
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "routeKey": {
+                  "const": "EVENT_DETAILS"
+                }
+              },
+              "required": [
+                "routeKey"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "const": "EVENT"
+                },
+                "routeParams": {
+                  "required": [
+                    "eventId"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "eventId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9-]{1,64}$"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "routeKey": {
+                  "const": "MY_TICKETS"
+                }
+              },
+              "required": [
+                "routeKey"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "const": "TICKET"
+                },
+                "routeParams": {
+                  "required": [
+                    "registrationId",
+                    "ticketId"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "registrationId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9-]{1,64}$"
+                    },
+                    "ticketId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9-]{1,64}$"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "routeKey": {
+                  "const": "ORDER_DETAILS"
+                }
+              },
+              "required": [
+                "routeKey"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "const": "ORDER"
+                },
+                "routeParams": {
+                  "required": [
+                    "registrationId"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "registrationId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9-]{1,64}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
       },
       "ContextRef": {
         "type": "object",
@@ -2060,10 +2182,15 @@
             "items": {
               "$ref": "#/components/schemas/ContentAccessRef"
             }
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
-          "refs"
+          "refs",
+          "subjectId"
         ]
       },
       "ContentAccessCheckResult": {

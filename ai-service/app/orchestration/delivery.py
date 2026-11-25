@@ -10,6 +10,7 @@ import httpx
 from fastapi import HTTPException
 from psycopg.rows import dict_row
 
+from app.orchestration.outbox import validate_cards
 from app.persistence.db import transaction
 
 log = logging.getLogger(__name__)
@@ -74,6 +75,8 @@ class Delivery:
             payload = row["payload"] if progress else self.cipher.decrypt(
                 row["run_id"], row["encrypted_payload"]
             )
+            if not progress and payload.get("status") == "SUCCEEDED":
+                validate_cards(payload.get("cards"))
             token = await self.tokens.get_token(audience="chat-service")
             async with httpx.AsyncClient(transport=self.transport, timeout=5) as client:
                 response = await client.post(

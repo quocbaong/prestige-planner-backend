@@ -30,7 +30,8 @@ public class ServiceTokenFilter extends OncePerRequestFilter {
     protected void doFilterInternal(
             HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (!request.getRequestURI().startsWith("/api/v1/internal/")) {
+        if (!request.getRequestURI().startsWith("/api/v1/internal/")
+                || request.getRequestURI().startsWith("/api/v1/internal/ai-read/")) {
             chain.doFilter(request, response);
             return;
         }
@@ -43,3 +44,4 @@ public class ServiceTokenFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 }
+

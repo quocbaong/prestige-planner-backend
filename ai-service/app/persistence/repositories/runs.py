@@ -10,6 +10,14 @@ from psycopg.types.json import Jsonb
 TERMINAL = {"SUCCEEDED", "FAILED", "CANCELLED", "EXPIRED"}
 
 
+def authorization_ref(pool, run_id):
+    with transaction(pool) as conn:
+        row = conn.execute(
+            "SELECT authorization_ref FROM ai_runs WHERE id = %s", (run_id,)
+        ).fetchone()
+    return row[0] if row else None
+
+
 def dispatch(pool, actor: str, key: str, body: dict, settings=None):
     if settings is None:
         from app.config import Settings

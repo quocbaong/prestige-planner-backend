@@ -29,7 +29,7 @@ function fixture(overrides = {}) {
       assert.match(sql, /VALUES\s*\(\$1,\$2,\$3,'AI_ASSISTANT','AI_ASSISTANT',\$8,/);
       assert.equal(args[7], args[0]);
       if (state.existing) return { rowCount: 0, rows: [] };
-      const message = { id: args[0], seq: '1', body: args[3] }; state.messages.push(message); return { rowCount: 1, rows: [message] };
+      const message = { id: args[0], seq: '1', body: args[3], payload: JSON.parse(args[4]), refs: JSON.parse(args[5]) }; state.messages.push(message); return { rowCount: 1, rows: [message] };
     }
     if (sql.startsWith('SELECT id FROM messages')) return { rows: [{ id: state.existing }] };
     if (sql.includes("SET execution_status='RUNNING'")) {
@@ -152,4 +152,34 @@ test('result suppresses withdrawn and unverified sources before commit', async (
     const result = await handleEvent(deps, 'results', { ...success, contentAccessRefs: [ref] }, eventId);
     assert.equal(result.deliveryStatus, 'SUPPRESSED'); assert.equal(result.reasonCode, 'AI_CONTEXT_REVOKED'); assert.equal(state.messages.length, 0);
   }
+});
+
+test('delegated result is suppressed when authorization is revoked or changed', async () => {
+  for (const decision of [{ active: false }, { active: true, subjectRef: 'owner', accessVersion: 2 }, new Error('offline')]) {
+    const { state, deps } = fixture({ authorization_mode: 'DELEGATED', authorization_ref: 'ref', access_version: 'delegated:1',
+      dispatch_body: { authorizationMode: 'DELEGATED', authorizationRef: 'ref' } });
+    deps.authorizationClient = { introspect: async () => { if (decision instanceof Error) throw decision; return decision; }, revoke: async () => {} };
+    const result = await handleEvent(deps, 'results', success, eventId);
+    assert.equal(result.deliveryStatus, 'SUPPRESSED'); assert.equal(result.reasonCode, 'AI_CONTEXT_REVOKED');
+    assert.equal(state.row.error_code, 'AI_CONTEXT_REVOKED'); assert.equal(state.messages.length, 0);
+  }
+});
+
+test('invalid card routes are rejected before storage', async () => {
+  const { state, deps } = fixture();
+  const card = { type: 'EVENT', resourceId: 'event-1', title: 'Event', status: 'PUBLISHED', asOf: '2026-11-25T10:00:00Z', routeKey: 'EVIL', routeParams: { eventId: 'event-1' } };
+  await assert.rejects(handleEvent(deps, 'results', { ...success, cards: [card] }, eventId), { status: 422, code: 'AI_INPUT_INVALID' });
+  assert.equal(state.messages.length, 0);
+});
+
+test('valid delegated cards and owner references are stored', async () => {
+  const { state, deps } = fixture({ authorization_mode: 'DELEGATED', authorization_ref: 'ref', access_version: 'delegated:1',
+    dispatch_body: { authorizationMode: 'DELEGATED', authorizationRef: 'ref' } });
+  deps.authorizationClient = { introspect: async () => ({ active: true, subjectRef: 'owner', accessVersion: 1 }), revoke: async () => {} };
+  deps.checkContentAccess = async refs => refs.map(ref => ({ ref, available: true }));
+  const card = { type: 'ORDER', resourceId: 'order-1', title: 'Order', status: 'CONFIRMED', asOf: '2026-11-25T10:00:00Z', routeKey: 'ORDER_DETAILS', routeParams: { registrationId: 'order-1' } };
+  const ref = { owner: 'order-service', resourceType: 'ORDER', resourceId: 'order-1', revision: '1', accessScope: 'OWNER' };
+  const result = await handleEvent(deps, 'results', { ...success, cards: [card], contentAccessRefs: [ref] }, eventId);
+  assert.equal(result.deliveryStatus, 'COMMITTED');
+  assert.deepEqual(state.messages[0].payload.cards, [card]); assert.deepEqual(state.messages[0].refs, [ref]);
 });

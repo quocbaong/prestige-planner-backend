@@ -84,6 +84,9 @@ services:
       SERVICE_CLIENT_SECRET_CHAT_SERVICE: ${SERVICE_CLIENT_SECRET_CHAT_SERVICE:?Set SERVICE_CLIENT_SECRET_CHAT_SERVICE in .env}
       SERVICE_CLIENT_SECRET_TICKET_SERVICE: ${SERVICE_CLIENT_SECRET_TICKET_SERVICE:?Set SERVICE_CLIENT_SECRET_TICKET_SERVICE in .env}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      # P4: order/event ask auth to introspect a user's AI authorization.
+      SERVICE_CLIENT_SECRET_ORDER_SERVICE: ${SERVICE_CLIENT_SECRET_ORDER_SERVICE:?Set SERVICE_CLIENT_SECRET_ORDER_SERVICE in .env}
+      SERVICE_CLIENT_SECRET_EVENT_SERVICE: ${SERVICE_CLIENT_SECRET_EVENT_SERVICE:?Set SERVICE_CLIENT_SECRET_EVENT_SERVICE in .env}
       # Auth now calls notification-service to send and check OTPs. Same token notification
       # already requires; this only adds a second reader. Port is 8088 here, not the 8080 the
       # base compose sets, because the prod profile skips application-docker.yml's port override.
@@ -117,6 +120,7 @@ services:
       EVENT_DB_PASSWORD: ${EVENT_DB_PASSWORD:?Set EVENT_DB_PASSWORD in .env}
       EVENT_COMPATIBILITY_TOKEN: ${EVENT_COMPATIBILITY_TOKEN:?Set EVENT_COMPATIBILITY_TOKEN in .env}
       TICKET_COMPATIBILITY_TOKEN: ${TICKET_COMPATIBILITY_TOKEN:?Set TICKET_COMPATIBILITY_TOKEN in .env}
+      SERVICE_CLIENT_SECRET_EVENT_SERVICE: ${SERVICE_CLIENT_SECRET_EVENT_SERVICE:?Set SERVICE_CLIENT_SECRET_EVENT_SERVICE in .env}
 
   ticket-service:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-ticket-service:${IMAGE_TAG:-deployed}
@@ -153,6 +157,7 @@ services:
       SERVER_PORT: "8080"
       ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in .env}
       PAYMENT_SERVICE_TOKEN: ${PAYMENT_SERVICE_TOKEN:?Set PAYMENT_SERVICE_TOKEN in .env}
+      SERVICE_CLIENT_SECRET_ORDER_SERVICE: ${SERVICE_CLIENT_SECRET_ORDER_SERVICE:?Set SERVICE_CLIENT_SECRET_ORDER_SERVICE in .env}
       AUTH_JWKS_URI: http://auth-service:8081/.well-known/jwks.json
       AUTH_ISSUER: http://auth-service:8081
       NOTIFICATION_SERVICE_URL: http://notification-service:8080
@@ -233,6 +238,8 @@ services:
       STORAGE_S3_ACCESS_KEY: ${STORAGE_S3_ACCESS_KEY:?Set STORAGE_S3_ACCESS_KEY in .env}
       STORAGE_S3_SECRET_KEY: ${STORAGE_S3_SECRET_KEY:?Set STORAGE_S3_SECRET_KEY in .env}
       SERVICE_CLIENT_SECRET_CHAT_SERVICE: ${SERVICE_CLIENT_SECRET_CHAT_SERVICE:?Set SERVICE_CLIENT_SECRET_CHAT_SERVICE in .env}
+      # P4 personal AI answers (orders/tickets) are on in production.
+      AI_DELEGATED_ENABLED: "true"
 
   ai-postgres:
     restart: unless-stopped
@@ -249,6 +256,7 @@ services:
     restart: unless-stopped
     environment:
       <<: *ai-prod-secrets
+      AI_PERSONAL_TOOLS_ENABLED: "true"
       APP_ENV: production
 
   ai-worker:
@@ -256,3 +264,4 @@ services:
     restart: unless-stopped
     environment:
       <<: *ai-prod-secrets
+      AI_PERSONAL_TOOLS_ENABLED: "true"

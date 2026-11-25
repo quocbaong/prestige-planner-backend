@@ -154,6 +154,8 @@ CHAT_MARKETPLACE_INTERNAL_TOKEN=$(hex 32)
 SERVICE_CLIENT_SECRET_AI_SERVICE=$(hex 32)
 SERVICE_CLIENT_SECRET_CHAT_SERVICE=$(hex 32)
 SERVICE_CLIENT_SECRET_TICKET_SERVICE=$(hex 32)
+SERVICE_CLIENT_SECRET_ORDER_SERVICE=$(hex 32)
+SERVICE_CLIENT_SECRET_EVENT_SERVICE=$(hex 32)
 # Signs check-in QR codes and guest ticket links; changing it invalidates every link already emailed.
 TICKET_QR_SECRET=$(hex 32)
 # Also the MinIO root user and password.

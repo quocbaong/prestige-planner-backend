@@ -26,6 +26,8 @@ prestigeplanner:
   phase: 7
   service: order-service
   order:
+    auth-internal-url: ${AUTH_INTERNAL_URL:}
+    service-client-secret: ${SERVICE_CLIENT_SECRET_ORDER_SERVICE:}
     persistence-enabled: ${ORDER_PERSISTENCE_ENABLED:false}
     ticket-service-url: ${TICKET_SERVICE_URL:http://localhost:8084}
     ticket-compatibility-token: ${TICKET_COMPATIBILITY_TOKEN:local-ticket-token}

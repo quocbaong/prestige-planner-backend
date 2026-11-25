@@ -70,6 +70,14 @@ class Settings:
     auth_jwks_uri: str = ""
     auth_issuer: str = ""
     ai_service_audience: str = "ai-service"
+    auth_service_audience: str = "auth-service"
+    order_service_audience: str = "order-service"
+    ticket_service_audience: str = "ticket-service"
+    event_service_audience: str = "event-service"
+    ai_tool_timeout_seconds: int = 3
+    ai_tool_max_rounds: int = 3
+    ai_tool_max_calls: int = 6
+    ai_tool_output_max_bytes: int = 16384
     auth_internal_url: str = ""
     chat_internal_url: str = ""
     event_internal_url: str = ""
@@ -139,7 +147,9 @@ class Settings:
         values["log_level"] = values.get("log_level", defaults.log_level).upper()
         if values["log_level"] not in {"CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", "NOTSET"}:
             raise ValueError("Invalid LOG_LEVEL")
-        for name, maximum in (("ai_max_transient_retries", 2), ("ai_max_schema_repairs", 1)):
+        for name, maximum in (("ai_max_transient_retries", 2), ("ai_max_schema_repairs", 1),
+                              ("ai_tool_timeout_seconds", 3), ("ai_tool_max_rounds", 3),
+                              ("ai_tool_max_calls", 6), ("ai_tool_output_max_bytes", 16384)):
             if values.get(name, getattr(defaults, name)) > maximum:
                 raise ValueError(f"Invalid {name.upper()}")
         for name, allowed in (

@@ -19,10 +19,12 @@ function validCitation(x) {
     (x.availability === undefined || ['AVAILABLE', 'WITHDRAWN', 'FORBIDDEN'].includes(x.availability));
 }
 function validCard(x) {
+  const routes = { EVENT_DETAILS: ['EVENT', 'eventId'], ORDER_DETAILS: ['ORDER', 'registrationId'], MY_TICKETS: ['TICKET', 'registrationId', 'ticketId'] };
+  const route = routes[x?.routeKey];
   return fields(x, ['type', 'resourceId', 'title', 'status', 'asOf', 'routeKey', 'routeParams']) &&
-    ['EVENT', 'ORDER', 'TICKET'].includes(x.type) && ['resourceId', 'status', 'routeKey'].every(k => typeof x[k] === 'string' && x[k].length <= 512) &&
+    route && x.type === route[0] && ['resourceId', 'status', 'routeKey'].every(k => typeof x[k] === 'string' && x[k].length <= 512) &&
     typeof x.title === 'string' && Array.from(x.title).length <= 255 && date(x.asOf) && object(x.routeParams) &&
-    Object.keys(x.routeParams).length <= 20 && Object.entries(x.routeParams).every(([k, v]) => k.length <= 128 && typeof v === 'string' && v.length <= 512);
+    fields(x.routeParams, route.slice(1)) && Object.values(x.routeParams).every(v => typeof v === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(v));
 }
 function validRef(x) {
   const keys = ['owner', 'resourceType', 'resourceId', 'revision', 'accessScope'];
@@ -55,17 +57,21 @@ function validate(kind, body, key) {
 function event(row) {
   return aiStatusEvent(row.conversation_id, runProjection(row));
 }
-async function handleEvent({ database, checkAccess, checkContentAccess, emit = require('../realtime/realtime').emitToAiOwner }, kind, body, key) {
+async function handleEvent({ database, checkAccess, checkContentAccess, authorizationClient, emit = require('../realtime/realtime').emitToAiOwner }, kind, body, key) {
   validate(kind, body, key);
   const client = await database.connect(), hash = hashBody(body);
   let response, changed, message, row;
   try {
-    let access, accessOwner, sourceAccess;
+    let access, accessOwner, sourceAccess, delegatedAccess, binding;
     if (kind === 'results' && body.status === 'SUCCEEDED') {
-      const owner = await client.query(`SELECT c.ai_owner_id FROM ai_run_projections p
-        JOIN ai_turns t ON t.id=p.turn_id JOIN conversations c ON c.id=t.conversation_id WHERE p.id=$1`, [body.runId]);
+      const owner = await client.query(`SELECT c.ai_owner_id, o.body AS dispatch_body FROM ai_run_projections p
+        JOIN ai_turns t ON t.id=p.turn_id JOIN conversations c ON c.id=t.conversation_id LEFT JOIN ai_dispatch_outbox o ON o.run_id=p.id AND o.kind='DISPATCH' WHERE p.id=$1`, [body.runId]);
       accessOwner = owner.rows[0]?.ai_owner_id;
-      if (body.contentAccessRefs.length) sourceAccess = (await checkMessages([{ id: 'result', content_access_refs: body.contentAccessRefs }], checkContentAccess)).get('result');
+      binding = owner.rows[0]?.dispatch_body;
+      if (binding?.authorizationMode === 'DELEGATED') {
+        try { delegatedAccess = await (authorizationClient || require('../integration/authAuthorizationClient')).introspect(binding.authorizationRef); } catch { /* fail closed */ }
+      }
+      if (body.contentAccessRefs.length) sourceAccess = (await checkMessages([{ id: 'result', content_access_refs: body.contentAccessRefs }], checkContentAccess, accessOwner)).get('result');
       if (accessOwner) {
         try { access = await checkAccess(accessOwner); } catch { /* fail closed */ }
       }
@@ -78,7 +84,7 @@ async function handleEvent({ database, checkAccess, checkContentAccess, emit = r
       response = prior.rows[0].response;
     } else {
       const found = await client.query(`SELECT p.*, t.conversation_id, t.source_message_id, t.current_run_id, t.accepted_message_id,
-        c.ai_owner_id FROM ai_run_projections p JOIN ai_turns t ON t.id=p.turn_id
+        c.ai_owner_id, (SELECT body->>'authorizationRef' FROM ai_dispatch_outbox WHERE run_id=p.id AND kind='DISPATCH' LIMIT 1) AS authorization_ref, (SELECT body->>'authorizationMode' FROM ai_dispatch_outbox WHERE run_id=p.id AND kind='DISPATCH' LIMIT 1) AS authorization_mode FROM ai_run_projections p JOIN ai_turns t ON t.id=p.turn_id
         JOIN conversations c ON c.id=t.conversation_id WHERE p.id=$1 FOR UPDATE OF t,p`, [body.runId]);
       if (!found.rowCount) throw fail(404, 'AI_RUN_NOT_FOUND', 'Run not found');
       row = found.rows[0];
@@ -102,6 +108,7 @@ async function handleEvent({ database, checkAccess, checkContentAccess, emit = r
         if (!reason && body.status === 'SUCCEEDED') {
           const participant = await client.query('SELECT 1 FROM conversation_participants WHERE conversation_id=$1 AND user_id=$2 AND left_at IS NULL FOR SHARE', [row.conversation_id, row.ai_owner_id]);
           if (sourceAccess && sourceAccess !== 'AVAILABLE' || row.ai_owner_id !== accessOwner || !participant.rowCount || !access || access.allowed !== true || !str(access.checkedAt)) reason = 'AI_CONTEXT_REVOKED';
+          if ((row.authorization_mode === 'DELEGATED' || binding?.authorizationMode === 'DELEGATED') && (row.authorization_mode !== 'DELEGATED' || binding?.authorizationMode !== 'DELEGATED' || binding.authorizationRef !== row.authorization_ref || delegatedAccess?.active !== true || delegatedAccess.subjectRef !== row.ai_owner_id || !Number.isSafeInteger(delegatedAccess.accessVersion) || row.access_version !== `delegated:${delegatedAccess.accessVersion}`)) reason = 'AI_CONTEXT_REVOKED';
         }
         if (!reason && Date.now() > new Date(row.deadline_at).getTime()) { expired = true; reason = 'AI_TIMEOUT'; }
         if (!reason && body.status === 'SUCCEEDED') {
@@ -135,6 +142,7 @@ async function handleEvent({ database, checkAccess, checkContentAccess, emit = r
     }
     await client.query('COMMIT');
   } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+  if (kind === 'results' && row?.authorization_ref) await require('../integration/authAuthorizationClient').revokeRun(row.authorization_ref, row.id, authorizationClient);
   if (message?.seq) Promise.resolve().then(() => emit(row.conversation_id, 'message:new', { message })).catch(() => {});
   if (changed) Promise.resolve().then(() => emit(row.conversation_id, 'ai:status', event(row))).catch(() => {});
   return response;

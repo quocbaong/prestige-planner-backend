@@ -118,8 +118,8 @@ class ServiceTokenIssuerTest {
         String chatScopes = environment.getProperty("prestigeplanner.auth.service-clients.chat-scopes");
         String ticketAudiences = environment.getProperty("prestigeplanner.auth.service-clients.ticket-audiences");
         String ticketScopes = environment.getProperty("prestigeplanner.auth.service-clients.ticket-scopes");
-        assertEquals("chat-service", ticketAudiences);
-        assertEquals("chat:realtime:publish", ticketScopes);
+        assertEquals("chat-service,auth-service", ticketAudiences);
+        assertEquals("chat:realtime:publish,auth:ai-authorization:introspect", ticketScopes);
         var config = new ServiceClientProperties(300, SECRET, SECRET, "chat-service", "ai-service", aiScopes, chatScopes, SECRET, ticketAudiences, ticketScopes);
         mvc = MockMvcBuilders.standaloneSetup(new ServiceTokenController(new ServiceTokenService(config, keys), mapper))
                 .setControllerAdvice(new AuthExceptionHandler()).build();
@@ -172,4 +172,22 @@ class ServiceTokenIssuerTest {
         assertEquals(403, chat.getStatusCode().value());
         assertDoesNotThrow(() -> service.issue("chat-service", SECRET, "ai-service", null));
     }
+    @Test
+    void ownerClientsCanObtainIntrospectionTokens() throws Exception {
+        var config = new ServiceClientProperties(300, SECRET, SECRET, "auth-service", "auth-service",
+                "auth:ai-grant:issue,order:ai-ownership,ticket:ai-ownership", "auth:ai-authorization:introspect",
+                SECRET, "auth-service", "auth:ai-authorization:introspect",
+                SECRET, "auth-service", "auth:ai-authorization:introspect",
+                SECRET, "auth-service", "auth:ai-authorization:introspect");
+        var service = new ServiceTokenService(config, keys);
+        for (String client : java.util.List.of("order-service", "event-service", "ticket-service")) {
+            var claims = SignedJWT.parse(service.issue(client, SECRET, "auth-service", "auth:ai-authorization:introspect")).getJWTClaimsSet();
+            assertEquals(client, claims.getSubject());
+            assertEquals(java.util.List.of("auth-service"), claims.getAudience());
+            assertEquals("auth:ai-authorization:introspect", claims.getStringClaim("scope"));
+            assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> service.issue(client, SECRET, "auth-service", "auth:ai-grant:issue"));
+        }
+    }
+
 }

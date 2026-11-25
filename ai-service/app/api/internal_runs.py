@@ -56,6 +56,8 @@ def create_run(body: Dispatch, request: Request, service: Service, key: Key):
         raise AiError("AI_DISABLED", 503, "AI is disabled")
     if body.authorizationMode == "DELEGATED" and not settings.ai_personal_tools_enabled:
         raise AiError("AI_FEATURE_FORBIDDEN", 403, "Forbidden")
+    if body.authorizationMode == "DELEGATED" and body.feature != "AI_CHAT":
+        raise AiError("AI_FEATURE_FORBIDDEN", 403, "Forbidden")
     deadline_limit = datetime.now(UTC) + timedelta(seconds=settings.ai_run_deadline_seconds + 5)
     if body.deadlineAt > deadline_limit:
         raise AiError("AI_INPUT_INVALID", 422, "Invalid input",

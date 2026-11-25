@@ -7407,6 +7407,164 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "Create AI handover",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected status', () => pm.expect(pm.response.code).to.be.oneOf(expected ? [Number(expected)] : [200, 201]));",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code < 400) pm.test('Handover projection', () => { pm.expect(data).to.have.all.keys('operationId','sourceConversationId','targetConversationId','targetMessageId','messageSent','status','version','errorCode'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/chat/conversations/{{ai_conversation_id}}/handover",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "conversations",
+                "{{ai_conversation_id}}",
+                "handover"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"eventId\": \"{{ai_event_id}}\",\n  \"topic\": \"TICKET_INFO\",\n  \"summary\": \"Please help with my ticket.\",\n  \"shareSummary\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get AI handover",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected status', () => pm.expect(pm.response.code).to.be.oneOf(expected ? [Number(expected)] : [200]));",
+                  "const data = pm.response.json();",
+                  "if (pm.response.code < 400) pm.test('Handover projection', () => { pm.expect(data).to.have.all.keys('operationId','sourceConversationId','targetConversationId','targetMessageId','messageSent','status','version','errorCode'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/chat/conversations/{{ai_conversation_id}}/handovers/{{ai_handover_operation_id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "conversations",
+                "{{ai_conversation_id}}",
+                "handovers",
+                "{{ai_handover_operation_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get AI message cards",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = pm.collectionVariables.get('ai_expected_status');",
+                  "pm.test('Expected status', () => pm.expect(pm.response.code).to.eql(expected ? Number(expected) : 200));",
+                  "if (pm.response.code === 200) pm.test('Cards use internal routes and IDs', () => { const messages = pm.response.json().messages; pm.expect(messages).to.be.an('array'); for (const message of messages) for (const card of message.payload?.cards || []) { pm.expect(['EVENT_DETAILS','MY_TICKETS','ORDER_DETAILS']).to.include(card.routeKey); Object.values(card.routeParams).forEach(id => pm.expect(id).to.match(/^[A-Za-z0-9-]{1,64}$/)); } });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/chat/conversations/{{ai_conversation_id}}/messages",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "chat",
+                "conversations",
+                "{{ai_conversation_id}}",
+                "messages"
+              ]
+            }
+          },
+          "response": []
         }
       ]
     }

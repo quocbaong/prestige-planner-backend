@@ -211,7 +211,14 @@
           "429": {
             "description": "Quota exceeded before persistence.",
             "headers": {
-              "Retry-After": { "description": "Seconds until retry", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
             },
             "content": {
               "application/json": {
@@ -222,7 +229,7 @@
             }
           },
           "503": {
-            "description": "Error; see AI_SERVICE_API_CONTRACT.md section 9.",
+            "description": "AI_AUTHORIZATION_UNAVAILABLE when Auth intent registration fails; send rejected before commit and draft retained.",
             "content": {
               "application/json": {
                 "schema": {
@@ -569,7 +576,14 @@
           "429": {
             "description": "Quota exceeded before retry is created.",
             "headers": {
-              "Retry-After": { "description": "Seconds until retry", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+              "Retry-After": {
+                "description": "Seconds until retry",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
             },
             "content": {
               "application/json": {
@@ -895,6 +909,181 @@
           }
         }
       }
+    },
+    "/conversations/{id}/handover": {
+      "post": {
+        "operationId": "createHandover",
+        "description": "Explicit consent required. One operation per caller and key; replay does not duplicate the human message. Existing Event chat eligibility and quota apply; never copy AI history.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ConversationId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandoverRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "HANDOVER_UNAVAILABLE: event not eligible; safe reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "AI_INPUT_INVALID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "PRE_SALE_DAILY_LIMIT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "New operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Handover"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Idempotent replay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Handover"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/conversations/{id}/handovers/{operationId}": {
+      "get": {
+        "operationId": "getHandover",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ConversationId"
+          },
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Handover"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1036,14 +1225,23 @@
             "pattern": "Z$"
           },
           "errorCode": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "minLength": 1
           },
           "retryable": {
-            "type": ["boolean", "null"]
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "messageId": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "deadlineAt": {
@@ -1080,7 +1278,15 @@
                 "errorCode",
                 "retryable"
               ],
-              "properties": { "errorCode": { "type": "string", "minLength": 1 }, "retryable": { "type": "boolean" } }
+              "properties": {
+                "errorCode": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "retryable": {
+                  "type": "boolean"
+                }
+              }
             }
           },
           {
@@ -1751,15 +1957,131 @@
             "format": "date-time"
           },
           "routeKey": {
-            "type": "string"
+            "enum": [
+              "EVENT_DETAILS",
+              "MY_TICKETS",
+              "ORDER_DETAILS"
+            ]
           },
           "routeParams": {
             "type": "object",
-            "additionalProperties": {
-              "type": "string"
+            "additionalProperties": false,
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{1,64}$"
+              },
+              "registrationId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{1,64}$"
+              },
+              "ticketId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{1,64}$"
+              }
             }
           }
-        }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "routeKey": {
+                  "const": "EVENT_DETAILS"
+                }
+              },
+              "required": [
+                "routeKey"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "const": "EVENT"
+                },
+                "routeParams": {
+                  "required": [
+                    "eventId"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "eventId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9-]{1,64}$"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "routeKey": {
+                  "const": "MY_TICKETS"
+                }
+              },
+              "required": [
+                "routeKey"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "const": "TICKET"
+                },
+                "routeParams": {
+                  "required": [
+                    "registrationId",
+                    "ticketId"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "registrationId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9-]{1,64}$"
+                    },
+                    "ticketId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9-]{1,64}$"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "routeKey": {
+                  "const": "ORDER_DETAILS"
+                }
+              },
+              "required": [
+                "routeKey"
+              ]
+            },
+            "then": {
+              "properties": {
+                "type": {
+                  "const": "ORDER"
+                },
+                "routeParams": {
+                  "required": [
+                    "registrationId"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "registrationId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9-]{1,64}$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
       },
       "AIAnswerPayload": {
         "type": "object",
@@ -1832,7 +2154,7 @@
         "description": "AI variant of message:redacted; notify current participant only, no answer/preview/source content; client clears visible content and caches. Human Chat event stays compatible."
       },
       "Handover": {
-        "description": "NEW (not implemented yet). Handover operation projection per AI_SERVICE_API_CONTRACT.md section 3 and section 18. A partial response carries the target ID once the conversation exists; GET reads the operation and never re-sends the message.",
+        "description": "Handover operation projection. A partial response retains the target ID; GET never re-sends the message.",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -2000,6 +2322,38 @@
             }
           }
         ]
+      },
+      "HandoverRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "eventId",
+          "topic",
+          "summary",
+          "shareSummary"
+        ],
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "topic": {
+            "enum": [
+              "TICKET_INFO",
+              "EVENT_PROGRAM",
+              "REFUND_SUPPORT",
+              "OTHER"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "shareSummary": {
+            "const": true
+          }
+        }
       }
     }
   }

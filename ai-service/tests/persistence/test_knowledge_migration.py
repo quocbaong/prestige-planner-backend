@@ -9,8 +9,9 @@ from psycopg import sql
 
 def test_knowledge_migration_order():
     names = [m.filename for m in load_migrations(MIGRATIONS_DIR)]
-    assert names[-2].startswith("006_")
-    assert names[-1] == "007_knowledge.sql"
+    previous = next(name for name in names if name.startswith("006_"))
+    assert names.index("007_knowledge.sql") == names.index(previous) + 1
+    assert all(name > "007_knowledge.sql" for name in names[names.index("007_knowledge.sql") + 1:])
 
 
 def test_unaccent_migration_contains_vietnamese_characters():

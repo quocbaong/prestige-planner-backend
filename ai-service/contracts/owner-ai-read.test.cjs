@@ -23,27 +23,42 @@ test('forbidden fields are rejected including nested DTOs', () => {
     validate('EventPublic',{...event,schedule:[{...event.schedule[0],[field]:'forbidden'}]},false);
   }
 });
-test('limits and input whitelist', () => {
-  validate('SearchRequest',{cursor:null,limit:10},true); validate('SearchRequest',{limit:11},false);
-  for (const field of ['userId','role','organizationId','requester','model','promptVersion']) validate('SearchRequest',{limit:10,[field]:'untrusted'},false);
-  validate('EventAccessRequest',{eventId:'event-fake-1',action:'READ'},true);
-  validate('EventAccessRequest',{eventId:'event-fake-1',action:'READ',userId:'untrusted'},false);
-  const decision={allowed:false,reasonCode:'DENIED',visibility:null,revision:null,checkedAt:'2026-11-15T10:00:00Z'};
-  validate('EventAccessDecision',decision,true); validate('EventAccessDecision',{...decision,title:'private'},false);
+test('filters and input whitelist', () => {
+  for (const [name, filters] of [['OrderSearchRequest',{timeframe:'PAST'}],['TicketSearchRequest',{registrationId:'registration-1',eventId:'event-1'}],['EventSearchRequest',{query:'music',city:'Hanoi',category:'music',fromDate:'2026-11-25'}]]) {
+    validate(name,{...filters,limit:10},true); validate(name,{...filters,limit:11},false);
+    for (const field of ['userId','role','organizationId','requester','model','promptVersion']) validate(name,{...filters,[field]:'untrusted'},false);
+  }
+  validate('EventSearchRequest',{query:'x'.repeat(101)},false);
+  validate('OrderSearchRequest',{timeframe:'INVALID'},false);
 });
 test('operations require both credentials and generic errors', () => {
-  assert.equal(spec.openapi, '3.1.0');
-  assert.equal(spec.components.securitySchemes.serviceJwt.scheme,'bearer');
+  assert.equal(spec.openapi, '3.1.0'); assert.equal(spec.info.version, '1.0.0');
   assert.equal(spec.components.securitySchemes.executionGrant.name,'X-AI-Execution-Grant');
-  assert.equal(Object.keys(spec.paths).length,5);
-  for (const [pathName,methods] of Object.entries(spec.paths)) {
-    assert.match(pathName,/^\/api\/v1\/internal\/ai-read\//);
+  const checks=Object.entries(spec.paths).filter(([p]) => p.endsWith('/ownership-checks'));
+  const tools=Object.entries(spec.paths).filter(([p]) => !p.endsWith('/ownership-checks'));
+  assert.equal(tools.length,6); assert.equal(checks.length,2);
+  assert.deepEqual(tools.map(([p])=>p).sort(), ['orders/search','orders/{id}','tickets/search','tickets/{id}','events/search','events/{id}'].map(p=>'/api/v1/internal/ai-read/'+p).sort());
+  for (const [pathName,methods] of tools) {
     const op=methods.post;
     assert.deepEqual(op.security,[{serviceJwt:[],executionGrant:[]}]);
-    assert.match(op.description,/PROPOSED/); assert.match(op.description,/Not routed by Gateway/);
-    assert.match(op.description,/introspect authorizationRef on every call/);
+    assert.match(op.description,/Not routed by Gateway/); assert.match(op.description,/introspect authorizationRef on every call/);
+    const owner=pathName.split('/')[5].replace(/s$/, '');
+    assert.ok(op.description.includes(`service JWT aud=${owner}-service, scope=${owner}:ai-read`));
+    assert.ok(op.description.includes(`grant scope=${owner}:read`));
     for (const status of ['401','403','404']) assert.equal(op.responses[status].content['application/json'].schema.$ref,'#/components/schemas/Error');
   }
+  for (const [pathName,methods] of checks) { const owner=pathName.split('/')[5].replace(/s$/, ''); assert.deepEqual(methods.post.security,[{serviceJwt:[]}]); assert.match(methods.post.description,/owned=false/); assert.ok(methods.post.description.includes(`JWT aud=${owner}-service, scope=${owner}:ai-ownership`)); }
+  const id='00000000-0000-4000-8000-000000000001';
+  validate('OwnershipCheckRequest',{subjectId:id,ids:[id]},true); validate('OwnershipCheckRequest',{subjectId:id,ids:[]},false); validate('OwnershipCheckRequest',{subjectId:id,ids:Array(51).fill(id)},false);
+  validate('OwnershipCheckResponse',{results:[{id,owned:false}]},true);
   const error={code:'RESOURCE_NOT_FOUND',message:'Unavailable',correlationId:'fake-correlation',details:[]};
   validate('Error',error,true); validate('Error',{...error,ownerData:'private'},false);
+});
+test('search fixtures and transferred ticket privacy', () => {
+  validate('OrderSearchResponse',read('owner-order-search.example.json'),true);
+  validate('TicketSearchResponse',read('owner-ticket-search.example.json'),true);
+  assert.equal(ticket.recipientEmailMasked,'b***@gmail.com');
+  validate('Ticket',{...ticket,recipientEmailMasked:'bao@gmail.com'},false);
+  for (const field of ['holderEmail','holderPhone','attendeeEmail']) { validate('Ticket',{...ticket,[field]:'bao@gmail.com'},false); validate('Order',{...order,tickets:[{...ticket,[field]:'bao@gmail.com'}]},false); }
+  for (const field of ['transferredAt','recipientName','recipientEmailMasked']) { const copy={...ticket}; delete copy[field]; validate('Ticket',copy,false); }
 });

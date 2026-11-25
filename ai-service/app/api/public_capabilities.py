@@ -29,6 +29,24 @@ def capabilities(request: Request, principal: Annotated[Principal, Depends(requi
         "sentiment", "forecasting", "pricing", "handover", "aiAssistedReply",
     )}
     features["aiChat"] = {"enabled": reason is None, "reasonCode": reason}
+    personal_reason = None
+    if not (settings.ai_enabled and settings.ai_chat_enabled
+            and settings.ai_personal_tools_enabled):
+        personal_reason = "FEATURE_DISABLED"
+    elif principal.role != "ATTENDEE":
+        personal_reason = "ROLE_NOT_SUPPORTED"
+    elif not all(value.strip() for value in (
+        settings.order_internal_url, settings.ticket_internal_url, settings.event_internal_url,
+        settings.auth_internal_url, settings.service_client_secret_ai_service.reveal(),
+    )):
+        personal_reason = "DEPENDENCY_UNAVAILABLE"
+    features["personalTools"] = {
+        "enabled": personal_reason is None, "reasonCode": personal_reason,
+    }
+    handover_reason = reason if reason is not None else (
+        None if principal.role == "ATTENDEE" else "ROLE_NOT_SUPPORTED"
+    )
+    features["handover"] = {"enabled": handover_reason is None, "reasonCode": handover_reason}
     knowledge_reason = "FEATURE_DISABLED"
     if settings.ai_enabled and settings.ai_knowledge_enabled and principal.role in {
         "ADMIN", "ORGANIZER"
