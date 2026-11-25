@@ -126,3 +126,16 @@ def test_dispatch_deadline_limit(api):
     assert response.json()["details"][0]["field"] == "deadlineAt"
     assert not saved
     assert client.post("/internal/v1/runs", json=data, headers=headers).status_code == 202
+
+
+def test_delegated_dispatch_feature_and_reference(api):
+    client, token, saved = api
+    client.app.state.settings = replace(client.app.state.settings, ai_personal_tools_enabled=True)
+    data = body() | {"authorizationMode": "DELEGATED", "authorizationRef": "ref"}
+    headers = {"Authorization": "Bearer " + token(), "Idempotency-Key": "chat-run:" + data["runId"]}
+    assert client.post("/internal/v1/runs", json=data, headers=headers).status_code == 403
+    assert client.post("/internal/v1/runs", json=data | {"feature": "AI_CHAT",
+                       "authorizationRef": None}, headers=headers).status_code == 422
+    assert not saved
+    assert client.post("/internal/v1/runs", json=data | {"feature": "AI_CHAT"},
+                       headers=headers).status_code == 202
