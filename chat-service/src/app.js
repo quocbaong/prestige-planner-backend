@@ -32,6 +32,7 @@ app.get('/api/v1/chat/ready', async (_req, res) => {
 });
 app.use('/api/v1/chat', createAiConversations({ database, verifyEvent, enabled: () => environment.aiChatEnabled,
   emitUpdate: (id, conversation) => emitConversation(id, 'conversation:updated', { conversation }) }));
+app.use('/api/v1/chat', require('./ai/handover').createRouter({ database }));
 app.use('/api/v1/chat', conversationRoutes);
 app.get('/actuator/prometheus', (_req, res) => {
   res.type('text/plain').send('# HELP chat_service_up Chat Service process health\n# TYPE chat_service_up gauge\nchat_service_up 1\n');
