@@ -31,14 +31,14 @@ async function invalidate({ database, emit = require('../realtime/realtime').emi
   for (const row of changed) Promise.resolve().then(() => emit(row.conversation_id, 'message:redacted', { conversationId: row.conversation_id, messageId: row.id, contentStatus: 'REDACTED' })).catch(() => {});
   return response;
 }
-function createInternalRouter({ database, checkAccess, checkContentAccess, emit }) {
+function createInternalRouter({ database, checkAccess, checkContentAccess, emit, authorizationClient }) {
   const router = express.Router();
   router.post('/ai-context', requireServiceJwt({ audience: 'chat-service', allowedSubjects: ['ai-service'] }),
     (req, res, next) => {
       if (typeof req.auth.scope !== 'string' || !req.auth.scope.split(' ').includes('ai:context:read')) {
         return res.status(403).json({ code: 'FORBIDDEN', message: 'Service access denied', correlationId: req.correlationId, details: [] });
       }
-      return Promise.resolve(getContext(database, checkAccess, req.body, checkContentAccess)).then(result => res.json(result)).catch(next);
+      return Promise.resolve(getContext(database, checkAccess, req.body, checkContentAccess, req.get('X-AI-Execution-Grant'), authorizationClient)).then(result => res.json(result)).catch(next);
     });
   router.post('/content-invalidations', requireServiceJwt({ audience: 'chat-service', allowedSubjects: ['ai-service'] }),
     (req, res, next) => {
@@ -47,7 +47,7 @@ function createInternalRouter({ database, checkAccess, checkContentAccess, emit 
     });
   for (const kind of ['progress', 'results']) router.post(`/ai-${kind}`,
     requireServiceJwt({ audience: 'chat-service', allowedSubjects: ['ai-service'] }),
-    (req, res, next) => Promise.resolve(handleEvent({ database, checkAccess, checkContentAccess, emit }, kind, req.body, req.get('Idempotency-Key')))
+    (req, res, next) => Promise.resolve(handleEvent({ database, checkAccess, checkContentAccess, emit, authorizationClient }, kind, req.body, req.get('Idempotency-Key')))
       .then(result => res.json(result)).catch(next));
   return router;
 }
