@@ -95,4 +95,47 @@ class AuthRegistrationTest {
                                         payload.contains("new@example.test")
                                                 && otpRequestWithoutCode(payload)));
     }
+
+    /** Re-registering an address that never confirmed its OTP mails a fresh code (prod 2026-11-26). */
+    @Test
+    void reRegisteringAnUnverifiedAddressResendsTheCodeWithoutANewAccount() {
+        CredentialRepository credentials = mock(CredentialRepository.class);
+        AuthOutboxRepository outbox = mock(AuthOutboxRepository.class);
+        UUID userId = UUID.randomUUID();
+        when(credentials.existsEmail("pending@example.test")).thenReturn(true);
+        when(credentials.byEmail("pending@example.test")).thenReturn(java.util.Optional.of(
+                new com.prestigeplanner.auth.entity.Credential(
+                        userId, "pending@example.test", "hash", "ATTENDEE", false, true, "An")));
+
+        service(credentials, outbox).register(
+                new RegisterRequest("An", "pending@example.test", "password123", "ATTENDEE", null));
+
+        verify(credentials, never()).insert(any());
+        verify(outbox, never()).append(any(UUID.class), eq("UserRegistered"), any(UUID.class), anyString());
+        verify(outbox).append(any(UUID.class), eq("auth.otp.requested"), eq(userId),
+                argThat(p -> p.contains("pending@example.test") && otpRequestWithoutCode(p)));
+    }
+
+    @Test
+    void reRegisteringAVerifiedAddressSendsNothing() {
+        CredentialRepository credentials = mock(CredentialRepository.class);
+        AuthOutboxRepository outbox = mock(AuthOutboxRepository.class);
+        when(credentials.existsEmail("done@example.test")).thenReturn(true);
+        when(credentials.byEmail("done@example.test")).thenReturn(java.util.Optional.of(
+                new com.prestigeplanner.auth.entity.Credential(
+                        UUID.randomUUID(), "done@example.test", "hash", "ATTENDEE", true, true, "An")));
+
+        service(credentials, outbox).register(
+                new RegisterRequest("An", "done@example.test", "password123", "ATTENDEE", null));
+
+        verify(credentials, never()).insert(any());
+        verifyNoInteractions(outbox);
+    }
+
+    private static AuthApplicationService service(CredentialRepository credentials, AuthOutboxRepository outbox) {
+        return new AuthApplicationService(credentials, mock(RefreshSessionRepository.class),
+                mock(LoginAuditRepository.class), outbox, mock(PasswordEncoder.class),
+                mock(JwtKeyService.class), new ObjectMapper(), mock(TransactionOperations.class),
+                mock(RestClient.class), mock(RestClient.class), "test-token", 604800);
+    }
 }

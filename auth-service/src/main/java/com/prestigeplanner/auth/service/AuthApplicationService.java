@@ -258,9 +258,12 @@ public class AuthApplicationService {
     public void register(RegisterRequest request) {
         // A taken address answers exactly like a fresh one, for the same reason as resendOtp: a 409
         // here would hand an enumerating caller the address list one guess at a time. The owner keeps
-        // their credential and nothing is mailed, since a registration code would only reach the
-        // person who already holds the account.
+        // their credential and password. A verified account is mailed nothing; an account that never
+        // confirmed its OTP gets a fresh code, exactly as resendOtp would - otherwise someone who
+        // closed the OTP screen could never finish signing up (found on prod 2026-11-26). The mail
+        // only reaches the address owner, and notification-service's resend cooldown still applies.
         if (credentials.existsEmail(request.getEmail())) {
+            resendOtp(request.getEmail());
             return;
         }
         String role = PUBLIC_REGISTRATION_ROLE;
