@@ -51,4 +51,6 @@ public class CreateServiceRequest {
     private String vendorEmail;
 
     private String vendorAvatar;
+
+    private String status;
 }

@@ -62,7 +62,13 @@ public class EventQueryServiceImpl implements EventQueryService {
         EventFilterRequest f = new EventFilterRequest();
         f.setStatus("PUBLISHED");
         f.setIsFeatured(true);
-        return publicEvents(f).stream().limit(2).toList();
+        List<EventSummaryResponse> list = publicEvents(f).stream().limit(2).toList();
+        if (list.isEmpty()) {
+            EventFilterRequest fallback = new EventFilterRequest();
+            fallback.setStatus("PUBLISHED");
+            list = publicEvents(fallback).stream().limit(6).toList();
+        }
+        return list;
     }
 
     @Override

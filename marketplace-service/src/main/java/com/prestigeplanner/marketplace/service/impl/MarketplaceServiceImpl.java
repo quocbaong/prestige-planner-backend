@@ -17,14 +17,21 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.stream.Collectors;
 
@@ -146,7 +153,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .price(request.getPrice())
                 .priceUnit(request.getPriceUnit() != null ? request.getPriceUnit() : "gói trọn gói")
                 .depositRate(request.getDepositRate() != null ? request.getDepositRate() : 30)
-                .status("PENDING") // Mặc định chờ admin sàn duyệt
+                .status(request.getStatus() != null && !request.getStatus().isBlank() ? request.getStatus() : "DRAFT")
                 .leadTime(request.getLeadTime() != null ? request.getLeadTime() : "2 giờ trước sự kiện")
                 .capacity(request.getCapacity() != null ? request.getCapacity() : "100 - 300 khách")
                 .rating(5.0)
@@ -162,17 +169,19 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .createdAt(LocalDateTime.now())
                 .build();
 
-        log.info("Vendor created new service package: id={}, name={}", newId, entity.getName());
+        log.info("Vendor created new service package: id={}, name={}, status={}", newId, entity.getName(), entity.getStatus());
         ServicePackage saved = serviceRepository.save(entity);
         populateMetrics(List.of(saved));
 
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("serviceId", saved.getId());
-        payload.put("serviceName", saved.getName());
-        payload.put("vendorId", saved.getVendorId());
-        payload.put("vendorName", saved.getVendorName());
-        payload.put("categoryName", saved.getCategoryName());
-        notificationClient.sendEvent("service.submitted", payload);
+        if ("PENDING".equalsIgnoreCase(saved.getStatus())) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("serviceId", saved.getId());
+            payload.put("serviceName", saved.getName());
+            payload.put("vendorId", saved.getVendorId());
+            payload.put("vendorName", saved.getVendorName());
+            payload.put("categoryName", saved.getCategoryName());
+            notificationClient.sendEvent("service.submitted", payload);
+        }
         return saved;
     }
 
@@ -193,7 +202,19 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         if (request.getImageUrl() != null) existing.setImageUrl(request.getImageUrl());
         if (request.getIncludedItems() != null) existing.setIncludedItems(new ArrayList<>(request.getIncludedItems()));
         if (request.getCancellationPolicy() != null) existing.setCancellationPolicy(request.getCancellationPolicy());
-        if (request.getStatus() != null) existing.setStatus(request.getStatus());
+        if (request.getStatus() != null) {
+            String oldStatus = existing.getStatus();
+            existing.setStatus(request.getStatus());
+            if ("PENDING".equalsIgnoreCase(request.getStatus()) && !"PENDING".equalsIgnoreCase(oldStatus)) {
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("serviceId", existing.getId());
+                payload.put("serviceName", existing.getName());
+                payload.put("vendorId", existing.getVendorId());
+                payload.put("vendorName", existing.getVendorName());
+                payload.put("categoryName", existing.getCategoryName());
+                notificationClient.sendEvent("service.submitted", payload);
+            }
+        }
 
         return serviceRepository.save(existing);
     }
@@ -346,6 +367,16 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         long price = service.getPrice();
         long deposit = Math.round(price * (service.getDepositRate() / 100.0));
 
+        Instant effectiveStart = request.getServiceStartAt() != null ? request.getServiceStartAt() : event.startDate();
+        Instant effectiveEnd = request.getServiceEndAt() != null ? request.getServiceEndAt() : event.endDate();
+        if (effectiveStart == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu thời gian bắt đầu thực hiện dịch vụ");
+        }
+        if (effectiveEnd != null && !effectiveEnd.isAfter(effectiveStart)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thời gian kết thúc dịch vụ phải sau thời gian bắt đầu");
+        }
+        validateLeadTime(effectiveStart, service.getLeadTime());
+
         ServiceBooking booking = ServiceBooking.builder()
                 .id(bookingId)
                 .serviceId(request.getServiceId())
@@ -360,10 +391,10 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .organizerEmail(request.getOrganizerEmail() != null ? request.getOrganizerEmail() : organizerEmail)
                 .eventId(event.eventId())
                 .eventName(event.title())
-                .eventDate(event.startDate().toString())
+                .eventDate(effectiveStart.toString())
                 .eventLocation(eventLocation(event))
-                .eventStartAt(event.startDate())
-                .eventEndAt(event.endDate())
+                .eventStartAt(effectiveStart)
+                .eventEndAt(effectiveEnd)
                 .quotedPrice(price)
                 .depositAmount(deposit)
                 .status("REQUESTED")
@@ -558,7 +589,7 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     public ServiceProposal submitProposal(SubmitProposalRequest request, String vendorId, String vendorName, String vendorEmail, String vendorPhone, String vendorAvatar) {
         ServiceRequest serviceRequest = getServiceRequestById(request.getRequestId());
         if (!"OPEN".equalsIgnoreCase(serviceRequest.getStatus())) {
-            throw new IllegalStateException("Bài đăng này hiện không còn nhận báo giá");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bài đăng này đã chốt đối tác và dừng nhận báo giá");
         }
 
         String proposalId = "PROP-" + System.currentTimeMillis();
@@ -617,6 +648,12 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         ServiceRequest serviceRequest = getServiceRequestById(proposal.getRequestId());
         if (!serviceRequest.getOrganizerId().equals(organizerId)) {
             throw new IllegalArgumentException("Chỉ người tạo bài đăng mới có quyền chấp nhận báo giá này");
+        }
+        if (!"OPEN".equalsIgnoreCase(serviceRequest.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bài đăng này đã chốt đối tác và dừng nhận báo giá");
+        }
+        if (!"PENDING".equalsIgnoreCase(proposal.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Báo giá này không còn ở trạng thái chờ duyệt");
         }
 
         EventDetails event = requireOwnEvent(serviceRequest.getEventId(), organizerId);
@@ -681,6 +718,74 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         log.info("Accepted proposal {} and created booking {}", proposalId, bookingId);
 
         return accepted;
+    }
+
+    @Override
+    @Transactional
+    public ServiceProposal rejectProposal(String proposalId, String organizerId) {
+        ServiceProposal proposal = proposalRepository.findById(proposalId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy đề xuất báo giá"));
+
+        ServiceRequest serviceRequest = getServiceRequestById(proposal.getRequestId());
+        if (!serviceRequest.getOrganizerId().equals(organizerId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ người tạo bài đăng mới có quyền từ chối báo giá này");
+        }
+        if (!"OPEN".equalsIgnoreCase(serviceRequest.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bài đăng này đã chốt đối tác và dừng nhận báo giá");
+        }
+        if (!"PENDING".equalsIgnoreCase(proposal.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Báo giá này không còn ở trạng thái chờ duyệt");
+        }
+
+        proposal.setStatus("REJECTED");
+        ServiceProposal saved = proposalRepository.save(proposal);
+        log.info("Rejected proposal {} by organizer {}", proposalId, organizerId);
+        return saved;
+    }
+
+    private void validateLeadTime(Instant serviceStartAt, String leadTimeStr) {
+        long leadMinutes = parseLeadTimeMinutes(leadTimeStr);
+        Instant requiredSetupAt = serviceStartAt.minus(leadMinutes, ChronoUnit.MINUTES);
+        Instant now = Instant.now();
+        if (!requiredSetupAt.isAfter(now)) {
+            Instant earliestValidStart = now.plus(leadMinutes, ChronoUnit.MINUTES);
+            DateTimeFormatter fmt = DateTimeFormatter.ofPattern("HH:mm, 'ngày' dd/MM/yyyy")
+                    .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
+            String label = formatLeadTimeLabel(leadMinutes);
+            String msg = !serviceStartAt.isAfter(now)
+                    ? String.format("Thời gian bắt đầu dịch vụ đã qua! Cần đặt trước tối thiểu %s — thời gian bắt đầu sớm nhất có thể đặt là %s.", label, fmt.format(earliestValidStart))
+                    : String.format("Không đủ thời gian chuẩn bị (%s trước giờ G)! Thời gian bắt đầu sớm nhất có thể đặt là %s.", label, fmt.format(earliestValidStart));
+            throw new ResponseStatusException(HttpStatus.CONFLICT, msg);
+        }
+    }
+
+    private long parseLeadTimeMinutes(String leadTimeStr) {
+        if (leadTimeStr == null || leadTimeStr.isBlank()) return 120L;
+        String trimmed = leadTimeStr.trim().toLowerCase(Locale.ROOT);
+        Matcher minuteMatcher = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:phút|mins?|minutes?)").matcher(trimmed);
+        if (minuteMatcher.find()) {
+            return Math.max(1L, Math.round(Double.parseDouble(minuteMatcher.group(1))));
+        }
+        Matcher dayMatcher = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:ngày|days?)").matcher(trimmed);
+        if (dayMatcher.find()) {
+            return Math.max(1L, Math.round(Double.parseDouble(dayMatcher.group(1)) * 24 * 60));
+        }
+        Matcher hourMatcher = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*(?:giờ|tiếng|h|hours?)").matcher(trimmed);
+        if (hourMatcher.find()) {
+            return Math.max(1L, Math.round(Double.parseDouble(hourMatcher.group(1)) * 60));
+        }
+        Matcher numOnly = Pattern.compile("^(\\d+(?:\\.\\d+)?)$").matcher(trimmed);
+        if (numOnly.find()) {
+            return Math.max(1L, Math.round(Double.parseDouble(numOnly.group(1)) * 60));
+        }
+        return 120L;
+    }
+
+    private String formatLeadTimeLabel(long leadMinutes) {
+        if (leadMinutes < 60) return leadMinutes + " phút";
+        if (leadMinutes % (24 * 60) == 0) return (leadMinutes / (24 * 60)) + " ngày";
+        if (leadMinutes % 60 == 0) return (leadMinutes / 60) + " giờ";
+        return String.format(Locale.ROOT, "%.1f giờ", leadMinutes / 60.0);
     }
 
     private EventDetails requireOwnEvent(String eventId, String organizerId) {
