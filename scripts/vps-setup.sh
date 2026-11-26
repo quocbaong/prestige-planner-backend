@@ -178,6 +178,8 @@ PAYOS_CHECKSUM_KEY=__FILL_ME__
 PAYOS_WEBHOOK_URL=https://$APP_DOMAIN/api/v1/payments/webhooks/PAYOS
 PAYOS_RETURN_URL=https://$APP_DOMAIN/payment-result?status=success
 PAYOS_CANCEL_URL=https://$APP_DOMAIN/payment-result?status=cancel
+PAYOS_BOOKING_RETURN_URL=https://$APP_DOMAIN/organizer/services/booking-payment-result?status=success
+PAYOS_BOOKING_CANCEL_URL=https://$APP_DOMAIN/organizer/services/booking-payment-result?status=cancel
 
 # --- Mail (STARTTLS, usually port 587) ---
 SMTP_HOST=__FILL_ME__

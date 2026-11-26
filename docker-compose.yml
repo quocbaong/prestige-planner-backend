@@ -393,7 +393,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 15
-      start_period: 30s
+      start_period: 120s  # cold start measured ~166s on the VPS (26/11); 30s left too little room
     depends_on:
       payment-postgres: {condition: service_healthy}
       kafka: {condition: service_healthy}

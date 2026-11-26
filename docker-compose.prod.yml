@@ -187,6 +187,9 @@ services:
       PAYOS_WEBHOOK_URL: ${PAYOS_WEBHOOK_URL:?Set PAYOS_WEBHOOK_URL in .env}
       PAYOS_RETURN_URL: ${PAYOS_RETURN_URL:?Set PAYOS_RETURN_URL in .env}
       PAYOS_CANCEL_URL: ${PAYOS_CANCEL_URL:?Set PAYOS_CANCEL_URL in .env}
+      # Vendor booking payments redirect here; the base default is localhost, so prod must set them.
+      PAYOS_BOOKING_RETURN_URL: ${PAYOS_BOOKING_RETURN_URL:?Set PAYOS_BOOKING_RETURN_URL in .env}
+      PAYOS_BOOKING_CANCEL_URL: ${PAYOS_BOOKING_CANCEL_URL:?Set PAYOS_BOOKING_CANCEL_URL in .env}
 
   marketplace-service:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-marketplace-service:${IMAGE_TAG:-deployed}
