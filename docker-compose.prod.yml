@@ -87,10 +87,10 @@ services:
       # P4: order/event ask auth to introspect a user's AI authorization.
       SERVICE_CLIENT_SECRET_ORDER_SERVICE: ${SERVICE_CLIENT_SECRET_ORDER_SERVICE:?Set SERVICE_CLIENT_SECRET_ORDER_SERVICE in .env}
       SERVICE_CLIENT_SECRET_EVENT_SERVICE: ${SERVICE_CLIENT_SECRET_EVENT_SERVICE:?Set SERVICE_CLIENT_SECRET_EVENT_SERVICE in .env}
-      # Auth now calls notification-service to send and check OTPs. Same token notification
-      # already requires; this only adds a second reader. Port is 8088 here, not the 8080 the
-      # base compose sets, because the prod profile skips application-docker.yml's port override.
-      NOTIFICATION_SERVICE_URL: http://notification-service:8088
+      # Auth calls notification-service to send and check OTPs. Same token notification already
+      # requires; this only adds a second reader. Must match notification's SERVER_PORT below
+      # (8080): the old 8088 made every verify-otp a 503 on production (found 2026-11-26).
+      NOTIFICATION_SERVICE_URL: http://notification-service:8080
       NOTIFICATION_INTERNAL_TOKEN: ${NOTIFICATION_INTERNAL_TOKEN:?Set NOTIFICATION_INTERNAL_TOKEN in .env}
       # Set once on a fresh deploy to create the first ADMIN, then unset and restart.
       ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:-}
