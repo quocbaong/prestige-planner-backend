@@ -50,6 +50,12 @@ class GatewayCommerceContractTest {
                 .isEqualTo("/api/v1/events/*/registrations/**");
         assertThat(routes.get("order-service-attendee-registrations").getPath())
                 .isEqualTo("/api/v1/attendee/registrations/**");
+        assertThat(routes.get("order-service-reviewable-events").getPath())
+                .isEqualTo("/api/v1/attendee/reviews/reviewable");
+        assertThat(routes.get("order-service-reviewable-events").getTarget())
+                .isEqualTo("http://localhost:8085");
+        assertThat(routes.get("order-service-reviewable-events").getOrder())
+                .isLessThan(routes.get("event-service-reviews").getOrder());
         assertThat(routes.get("order-service-organizer-registrations").getPath())
                 .isEqualTo("/api/v1/organizer/events/*/registrations/**");
         assertThat(routes.get("order-service-organizer-order-metrics").getPath())

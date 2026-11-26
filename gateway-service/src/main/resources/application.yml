@@ -190,6 +190,13 @@ prestigeplanner:
         target: ${ORDER_SERVICE_URL:http://localhost:8085}
         enabled: ${ROUTE_ORDER_ATTENDEE_REGISTRATIONS_ENABLED:true}
         order: 7
+      # Registrations live in order-service, so the reviewable-events list does too; order 7 wins
+      # over event-service-reviews (/api/v1/attendee/reviews/**, order 10).
+      - id: order-service-reviewable-events
+        path: /api/v1/attendee/reviews/reviewable
+        target: ${ORDER_SERVICE_URL:http://localhost:8085}
+        enabled: ${ROUTE_ORDER_ATTENDEE_REGISTRATIONS_ENABLED:true}
+        order: 7
       - id: order-service-organizer-registrations
         path: /api/v1/organizer/events/*/registrations/**
         target: ${ORDER_SERVICE_URL:http://localhost:8085}
