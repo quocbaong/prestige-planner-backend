@@ -3,6 +3,8 @@ package com.prestigeplanner.marketplace.dto.request;
 import jakarta.validation.constraints.NotBlank;
 import lombok.*;
 
+import java.time.Instant;
+
 @Getter
 @Setter
 @NoArgsConstructor
@@ -28,6 +30,8 @@ public class CreateBookingRequest {
     private String eventName;
     private String eventDate;
     private String eventLocation;
+    private Instant serviceStartAt;
+    private Instant serviceEndAt;
 
     private Long quotedPrice;
     private Long depositAmount;
