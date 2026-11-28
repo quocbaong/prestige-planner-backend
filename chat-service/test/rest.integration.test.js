@@ -56,6 +56,7 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
       if (!['organizer-1', 'vendor-1'].includes(actor)) { res.statusCode = 403; return res.end('{}'); }
       const type = url.searchParams.get('contextType');
       if (type === 'SERVICE' && actor !== 'organizer-1') { res.statusCode = 403; return res.end('{}'); }
+      if (type === 'RFP' && actor === 'organizer-1' && url.searchParams.get('counterpartId') !== 'vendor-1') { res.statusCode = 403; return res.end('{}'); }
       res.end(JSON.stringify({ organizerId: 'organizer-1', vendorId: 'vendor-1', title: 'Example',
         organizerName: 'Organizer', vendorName: 'Vendor', bookingStatus, cancelledAt: bookingCancelledAt,
         contactUnlocked: type === 'BOOKING' && bookingUnlocked }));
@@ -511,6 +512,19 @@ test('REST core, moderation, idempotency, participant access and Marketplace fai
         await adminKafka.disconnect();
       }
     }
+
+    // RFP (2026-11-28): the vendor opens it from the service request, the organizer from a proposal
+    // naming that vendor -> both land in the same conversation. Last, so no list/count above moves.
+    const rfpByVendor = await api('/conversations', vendor, 'POST', { contextType: 'RFP', contextId: 'request-1',
+      initialMessage: { clientMessageId: 'rfp-1', kind: 'TEXT', body: 'Chào anh, tôi muốn tư vấn' } });
+    assert.equal(rfpByVendor.status, 201);
+    const rfpByOrganizer = await api('/conversations', organizer, 'POST', { contextType: 'RFP', contextId: 'request-1', counterpartId: 'vendor-1' });
+    assert.equal(rfpByOrganizer.status, 200);
+    assert.equal(rfpByOrganizer.body.id, rfpByVendor.body.id);
+    assert.equal((await api('/conversations', organizer, 'POST', { contextType: 'RFP', contextId: 'request-1' })).status, 403);
+    assert.equal((await api('/conversations', organizer, 'POST', { contextType: 'SERVICE', contextId: 'service-1', counterpartId: 'vendor-1' })).status, 400);
+    const rfpRow = await admin.query(`SELECT context_type, stage FROM "${schema}".conversations WHERE id=$1`, [rfpByVendor.body.id]);
+    assert.deepEqual(rfpRow.rows[0], { context_type: 'RFP', stage: 'INQUIRY' });
   } finally {
     if (appServer) await new Promise(resolve => appServer.close(resolve));
     if (dependencyServer) await new Promise(resolve => dependencyServer.close(resolve));

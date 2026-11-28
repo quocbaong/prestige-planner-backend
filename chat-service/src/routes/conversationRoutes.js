@@ -156,13 +156,18 @@ router.post('/conversations', asyncRoute(async (req, res) => {
     const result = await require('../domain/eventConversation').createEventConversation(req, actor, contextId, topic, initialMessage);
     return res.status(result.created ? 201 : 200).json(result.body);
   }
-  if (!['SERVICE', 'BOOKING'].includes(contextType) || typeof contextId !== 'string' ||
-      !contextId.trim() || contextId.length > 64 || contextId !== contextId.trim()) {
+  // RFP = a service request: the vendor opens it from the request, the organizer from a proposal,
+  // naming that vendor in counterpartId. Both land in one conversation per request and pair.
+  const { counterpartId } = req.body || {};
+  if (!['SERVICE', 'BOOKING', 'RFP'].includes(contextType) || typeof contextId !== 'string' ||
+      !contextId.trim() || contextId.length > 64 || contextId !== contextId.trim() ||
+      (counterpartId !== undefined && (contextType !== 'RFP' || typeof counterpartId !== 'string' ||
+        !counterpartId.trim() || counterpartId.length > 64))) {
     throw fail(400, 'INVALID_REQUEST', 'Invalid conversation context');
   }
   if (initialMessage !== undefined) validateMessage(initialMessage);
   const { verifyContext } = require('../integration/marketplaceClient');
-  const context = await verifyContext({ contextType, contextId, requesterId: actor, requesterRole: req.auth.role || '' });
+  const context = await verifyContext({ contextType, contextId, requesterId: actor, requesterRole: req.auth.role || '', counterpartId });
   const pairKey = JSON.stringify([contextType, contextId, ...[context.organizerId, context.vendorId].sort()]);
   const id = randomUUID();
   const client = await database.connect();

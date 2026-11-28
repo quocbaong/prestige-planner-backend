@@ -1,6 +1,6 @@
 const { fail } = require('../routes/conversationRoutes');
 
-async function verifyContext({ contextType, contextId, requesterId, requesterRole }) {
+async function verifyContext({ contextType, contextId, requesterId, requesterRole, counterpartId }) {
   const baseUrl = process.env.MARKETPLACE_INTERNAL_URL || 'http://localhost:8087';
   const serviceToken = process.env.CHAT_MARKETPLACE_INTERNAL_TOKEN;
   if (!serviceToken) throw fail(503, 'MARKETPLACE_UNAVAILABLE', 'Marketplace verification is unavailable');
@@ -8,6 +8,7 @@ async function verifyContext({ contextType, contextId, requesterId, requesterRol
   for (const [key, value] of Object.entries({ contextType, contextId, requesterId, requesterRole })) {
     url.searchParams.set(key, value);
   }
+  if (counterpartId !== undefined) url.searchParams.set('counterpartId', counterpartId);
   let response;
   try {
     response = await fetch(url, { headers: { 'X-Service-Token': serviceToken }, signal: AbortSignal.timeout(3000) });
