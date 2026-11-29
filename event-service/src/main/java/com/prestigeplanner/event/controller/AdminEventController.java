@@ -2,6 +2,7 @@ package com.prestigeplanner.event.controller;
 
 import com.prestigeplanner.event.dto.response.EventResponse;
 import com.prestigeplanner.event.service.AdminEventService;
+import com.prestigeplanner.event.service.ReviewService;
 
 import lombok.RequiredArgsConstructor;
 
@@ -14,6 +15,12 @@ import java.util.*;
 @RequiredArgsConstructor
 public class AdminEventController {
     private final AdminEventService events;
+    private final ReviewService reviews;
+
+    @GetMapping("/api/v1/admin/events/organizer-ratings")
+    List<Map<String, Object>> organizerRatings() {
+        return reviews.summarizeOrganizerRatings();
+    }
 
     @GetMapping("/api/v1/admin/events")
     List<EventResponse> list(@RequestParam(required = false) String status) {

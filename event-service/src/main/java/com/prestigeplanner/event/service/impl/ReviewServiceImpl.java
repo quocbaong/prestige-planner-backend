@@ -16,7 +16,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -87,6 +89,19 @@ public class ReviewServiceImpl implements ReviewService {
         // findByUser, but not here.
         return reviews.findByEventIdAndPublicReviewTrueOrderByCreatedAtDesc(eventId).stream()
                 .map(review -> response(review, event))
+                .toList();
+    }
+
+    @Override
+    public List<Map<String, Object>> summarizeOrganizerRatings() {
+        return reviews.summarizeOrganizerRatings().stream()
+                .map(row -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("organizerId", row[0] == null ? null : row[0].toString());
+                    item.put("averageRating", row[1] instanceof Number n ? n.doubleValue() : null);
+                    item.put("reviewCount", row[2] instanceof Number n ? n.longValue() : 0L);
+                    return item;
+                })
                 .toList();
     }
 

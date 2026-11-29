@@ -20,6 +20,15 @@ public interface ReviewRepository extends JpaRepository<Review, UUID> {
     List<Review> findByUserIdOrderByCreatedAtDesc(UUID userId);
     List<Review> findByEventIdAndPublicReviewTrueOrderByCreatedAtDesc(UUID eventId);
 
+    @Query(value = """
+            select e.organizer_id, round(avg(r.rating), 1) as avg_rating, count(r.id) as review_count
+            from reviews r
+            join events e on e.id = r.event_id
+            where r.is_public = true and e.organizer_id is not null
+            group by e.organizer_id
+            """, nativeQuery = true)
+    List<Object[]> summarizeOrganizerRatings();
+
     @Modifying
     @Transactional
     @Query(value = """
