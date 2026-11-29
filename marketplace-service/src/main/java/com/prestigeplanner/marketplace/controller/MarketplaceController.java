@@ -162,6 +162,15 @@ public class MarketplaceController {
         return ResponseEntity.ok(marketplaceService.bulkApprove(request.getIds(), request.getAdminNote()));
     }
 
+    @PatchMapping("/admin/services/{id}/toggle-status")
+    public ResponseEntity<ServicePackage> adminToggleStatus(
+            @PathVariable String id,
+            HttpServletRequest httpRequest
+    ) {
+        requireAdmin(httpRequest);
+        return ResponseEntity.ok(marketplaceService.toggleStatus(id));
+    }
+
     private String decodeHeader(String value) {
         if (value == null) return null;
         try {
