@@ -94,10 +94,19 @@ public class ReviewServiceImpl implements ReviewService {
 
     @Override
     public List<Map<String, Object>> summarizeOrganizerRatings() {
-        return reviews.summarizeOrganizerRatings().stream()
+        return mapRatingRows("organizerId", reviews.summarizeOrganizerRatings());
+    }
+
+    @Override
+    public List<Map<String, Object>> summarizeEventRatings() {
+        return mapRatingRows("eventId", reviews.summarizeEventRatings());
+    }
+
+    private static List<Map<String, Object>> mapRatingRows(String idKey, List<Object[]> rows) {
+        return rows.stream()
                 .map(row -> {
                     Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("organizerId", row[0] == null ? null : row[0].toString());
+                    item.put(idKey, row[0] == null ? null : row[0].toString());
                     item.put("averageRating", row[1] instanceof Number n ? n.doubleValue() : null);
                     item.put("reviewCount", row[2] instanceof Number n ? n.longValue() : 0L);
                     return item;

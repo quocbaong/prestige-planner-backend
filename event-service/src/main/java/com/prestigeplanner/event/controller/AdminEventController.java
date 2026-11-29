@@ -22,6 +22,11 @@ public class AdminEventController {
         return reviews.summarizeOrganizerRatings();
     }
 
+    @GetMapping("/api/v1/admin/events/event-ratings")
+    List<Map<String, Object>> eventRatings() {
+        return reviews.summarizeEventRatings();
+    }
+
     @GetMapping("/api/v1/admin/events")
     List<EventResponse> list(@RequestParam(required = false) String status) {
         return events.findAll(status);

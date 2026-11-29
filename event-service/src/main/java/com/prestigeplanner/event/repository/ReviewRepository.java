@@ -29,6 +29,14 @@ public interface ReviewRepository extends JpaRepository<Review, UUID> {
             """, nativeQuery = true)
     List<Object[]> summarizeOrganizerRatings();
 
+    @Query(value = """
+            select r.event_id, round(avg(r.rating), 1) as avg_rating, count(r.id) as review_count
+            from reviews r
+            where r.is_public = true and r.event_id is not null
+            group by r.event_id
+            """, nativeQuery = true)
+    List<Object[]> summarizeEventRatings();
+
     @Modifying
     @Transactional
     @Query(value = """

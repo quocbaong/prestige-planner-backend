@@ -13,4 +13,6 @@ public interface ReviewService {
     List<ReviewResponse> findByEvent(UUID eventId);
 
     List<Map<String, Object>> summarizeOrganizerRatings();
+
+    List<Map<String, Object>> summarizeEventRatings();
 }
