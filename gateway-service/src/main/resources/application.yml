@@ -70,6 +70,11 @@ prestigeplanner:
         target: ${AI_SERVICE_URL:http://localhost:8090}
         enabled: ${ROUTE_AI_SERVICE_ENABLED:false}
         order: 20
+      - id: ai-service-admin-settings
+        path: /api/v1/admin/settings/ai
+        target: ${AI_SERVICE_URL:http://localhost:8090}
+        enabled: ${ROUTE_AI_SERVICE_ENABLED:false}
+        order: 5
       - id: auth-service-auth
         path: /api/v1/auth/**
         target: ${AUTH_SERVICE_URL:http://localhost:8081}
@@ -279,6 +284,11 @@ prestigeplanner:
         order: 10
       - id: event-service-organizer-timelines
         path: /api/v1/organizer/events/*/timelines/**
+        target: ${EVENT_SERVICE_URL:http://localhost:8083}
+        enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
+        order: 10
+      - id: event-service-checklist-items
+        path: /api/v1/organizer/events/*/checklist-items/**
         target: ${EVENT_SERVICE_URL:http://localhost:8083}
         enabled: ${ROUTE_EVENT_SERVICE_ENABLED:false}
         order: 10
