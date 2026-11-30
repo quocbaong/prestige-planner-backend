@@ -98,3 +98,22 @@ def test_rag_capability(monkeypatch, rag, key, worker, enabled, reason):
     feature = TestClient(app).get("/api/v1/ai/capabilities").json()["features"]["rag"]
     assert feature == {"enabled": enabled, "reasonCode": reason}
 
+
+@pytest.mark.parametrize("ai,copilot,role,provider,ready,reason", [
+    (True, True, "ORGANIZER", True, True, None),
+    (True, True, "ATTENDEE", True, True, "ROLE_NOT_SUPPORTED"),
+    (False, True, "ORGANIZER", True, True, "FEATURE_DISABLED"),
+    (True, False, "ORGANIZER", True, True, "FEATURE_DISABLED"),
+    (True, True, "ORGANIZER", False, True, "AI_PROVIDER_UNAVAILABLE"),
+    (True, True, "ORGANIZER", True, False, "AI_PROVIDER_UNAVAILABLE"),
+])
+def test_copilot_capability(monkeypatch, ai, copilot, role, provider, ready, reason):
+    settings = Settings(ai_enabled=ai, ai_copilot_enabled=copilot,
+                        deepseek_api_key=Secret("test" if provider else ""))
+    app = create_app(settings)
+    app.dependency_overrides[require_user] = lambda: Principal("alice", role)
+    monkeypatch.setattr("app.api.public_capabilities.dependency_status", lambda _: (ready, False))
+    features = TestClient(app).get("/api/v1/ai/capabilities").json()["features"]
+    assert features["copilot"] == {"enabled": reason is None, "reasonCode": reason}
+    assert features["aiChat"] == {"enabled": False, "reasonCode": "FEATURE_DISABLED"}
+
