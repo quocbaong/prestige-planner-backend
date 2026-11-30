@@ -6,6 +6,7 @@ import com.prestigeplanner.event.entity.EventTimeline;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.repository.TimelineRepository;
 import com.prestigeplanner.event.service.TimelineService;
+import com.prestigeplanner.event.support.IdempotencyGuard;
 
 import static com.prestigeplanner.event.support.EventExceptions.bad;
 import static com.prestigeplanner.event.support.EventExceptions.notFound;
@@ -56,6 +57,19 @@ public class TimelineServiceImpl implements TimelineService {
 
     private final TimelineRepository timelines;
     private final EventRepository events;
+    private final IdempotencyGuard idempotency;
+
+    @Override
+    public IdempotencyGuard.Result<TimelineResponse> create(UUID eventId, UUID owner, TimelineRequest r, String key) {
+        ensureOwner(eventId, owner);
+        // Timeline keys are actor-scoped. Include the parent so a replay must target the same URL.
+        return idempotency.create(owner, "timeline.create", key, List.of(eventId, r),
+                () -> create(eventId, owner, r), TimelineResponse::getId, id -> {
+                    ensureOwner(eventId, owner);
+                    return response(timelines.findByIdAndEventId(id, eventId)
+                            .orElseThrow(() -> notFound("Timeline", id)));
+                });
+    }
 
     @Override
     public List<TimelineResponse> findOwned(UUID eventId, UUID owner) {

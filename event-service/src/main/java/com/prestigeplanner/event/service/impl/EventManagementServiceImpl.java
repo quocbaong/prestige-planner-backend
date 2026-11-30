@@ -18,6 +18,8 @@ import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.service.EventManagementService;
 import com.prestigeplanner.event.support.EventOutboxWriter;
 import com.prestigeplanner.event.support.EventResponseMapper;
+import com.prestigeplanner.event.support.EventVersionConflictAdvice;
+import com.prestigeplanner.event.support.IdempotencyGuard;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -93,7 +95,13 @@ public class EventManagementServiceImpl implements EventManagementService {
     private final EventResponseMapper mapper;
     private final EventOutboxWriter outbox;
     private final EventOnlineConfigRepository onlineConfigs;
+    private final IdempotencyGuard idempotency;
 
+    @Override
+    public IdempotencyGuard.Result<EventResponse> create(UUID owner, CreateEventRequest r, String key) {
+        return idempotency.create(owner, "event.create", key, r,
+                () -> create(owner, r), EventResponse::getId, id -> findOwned(id, owner));
+    }
     @Override
     @Transactional
     public EventResponse create(UUID owner, CreateEventRequest r) {
@@ -113,7 +121,7 @@ public class EventManagementServiceImpl implements EventManagementService {
             saveOnlineConfig(id, r.getOnlineConfig());
         }
         outbox.write("EventCreated", id, new EventCreatedEvent(id, owner));
-        return mapper.response(events.byId(id).orElseThrow());
+        return organizerResponse(events.byId(id).orElseThrow());
     }
 
     @Override
@@ -131,6 +139,10 @@ public class EventManagementServiceImpl implements EventManagementService {
         // The stored pair is the other half of the merge, so the check runs on what the row will
         // actually hold - not only on what the request carried.
         Event current = owned(id, owner);
+        Long expectedVersion = r.getExpectedVersion();
+        if (expectedVersion != null && current.getVersion() != expectedVersion) {
+            throw new EventVersionConflictAdvice.Conflict();
+        }
         Instant start = r.getStartDate() == null ? current.getStartDate() : r.getStartDate();
         Instant end = r.getEndDate() == null ? current.getEndDate() : r.getEndDate();
         validateDates(start, end);
@@ -138,11 +150,14 @@ public class EventManagementServiceImpl implements EventManagementService {
         // re-saving the title the event already has lands on the slug it already has. Null is the
         // only value that leaves the slug alone.
         String slug = r.getTitle() == null ? null : slug(r.getTitle());
-        events.updateEvent(id, r, slug);
+        int updated = events.updateEvent(id, r, slug);
+        if (updated == 0 && expectedVersion != null) {
+            throw new EventVersionConflictAdvice.Conflict();
+        }
         if (r.getOnlineConfig() != null) {
             saveOnlineConfig(id, r.getOnlineConfig());
         }
-        return mapper.response(owned(id, owner));
+        return organizerResponse(owned(id, owner));
     }
 
     @Override
@@ -168,7 +183,7 @@ public class EventManagementServiceImpl implements EventManagementService {
         // Asks for approval; it does not grant it, so the status stays DRAFT.
         events.state(id, null, null, true, null);
         outbox.write("EventApprovalRequested", id, new EventApprovalRequestedEvent(id, owner));
-        return mapper.response(events.byId(id).orElseThrow());
+        return organizerResponse(events.byId(id).orElseThrow());
     }
 
     @Override
@@ -189,7 +204,7 @@ public class EventManagementServiceImpl implements EventManagementService {
         events.replaceTicketProjections(id, catalogue);
         events.state(id, "PUBLISHED", null, false, null);
         outbox.write("EventPublished", id, new EventPublishedEvent(id, owner));
-        return mapper.response(events.byId(id).orElseThrow());
+        return organizerResponse(events.byId(id).orElseThrow());
     }
 
     @Override
@@ -199,7 +214,7 @@ public class EventManagementServiceImpl implements EventManagementService {
         if (!"PUBLISHED".equals(status(e)))
             throw bad("Only published events can pause/resume sales.");
         events.state(id, null, null, null, !e.isSalesActive());
-        return mapper.response(events.byId(id).orElseThrow());
+        return organizerResponse(events.byId(id).orElseThrow());
     }
 
     @Override
@@ -210,7 +225,13 @@ public class EventManagementServiceImpl implements EventManagementService {
 
     @Override
     public EventResponse findOwned(UUID id, UUID owner) {
-        return mapper.response(owned(id, owner));
+        return organizerResponse(owned(id, owner));
+    }
+
+    private EventResponse organizerResponse(Event event) {
+        EventResponse response = mapper.response(event);
+        response.setVersion(event.getVersion());
+        return response;
     }
 
     /** The owner scope: an event that exists but belongs to someone else reads as missing. */

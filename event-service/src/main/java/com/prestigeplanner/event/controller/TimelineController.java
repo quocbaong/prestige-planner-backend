@@ -4,6 +4,7 @@ import com.prestigeplanner.event.config.Identity;
 import com.prestigeplanner.event.dto.request.TimelineRequest;
 import com.prestigeplanner.event.dto.response.TimelineResponse;
 import com.prestigeplanner.event.service.TimelineService;
+import com.prestigeplanner.event.support.IdempotencyGuard;
 
 import jakarta.validation.Valid;
 
@@ -27,9 +28,17 @@ public class TimelineController {
 
     @PostMapping("/api/v1/organizer/events/{eventId}/timelines")
     ResponseEntity<TimelineResponse> create(
-            Authentication a, @PathVariable UUID eventId, @Valid @RequestBody TimelineRequest r) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(timelines.create(eventId, Identity.user(a), r));
+            Authentication a,
+            @PathVariable UUID eventId,
+            @Valid @RequestBody TimelineRequest r,
+            @RequestHeader(name = IdempotencyGuard.HEADER, required = false) String key) {
+        UUID owner = Identity.user(a);
+        if (key == null) {
+            return ResponseEntity.status(HttpStatus.CREATED).body(timelines.create(eventId, owner, r));
+        }
+        var result = timelines.create(eventId, owner, r, key);
+        return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED)
+                .body(result.resource());
     }
 
     @PutMapping("/api/v1/organizer/events/{eventId}/timelines/{id}")
