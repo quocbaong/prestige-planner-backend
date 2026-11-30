@@ -151,7 +151,7 @@ def _to_utc(value: str, zone: ZoneInfo) -> str:
     parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=zone)
-    return parsed.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return parsed.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _local_time_schema(schema):
@@ -169,10 +169,10 @@ def _local_time_schema(schema):
 
 def _local_clock(zone: ZoneInfo, now: datetime | None = None) -> str:
     local = (now or datetime.now(UTC)).astimezone(zone)
-    return f"{local.isoformat(timespec='minutes')} ({_WEEKDAYS[local.weekday()]})"
+    return f"{local.isoformat()} ({_WEEKDAYS[local.weekday()]})"
 
 
-def _user_payload(request: GenerationRequest, facts: dict | None) -> dict:
+def _user_payload(request: GenerationRequest, facts: dict | None, *, now: datetime | None = None) -> dict:
     if isinstance(request, MarketingRequest):
         return {
             "brief": request.brief,
@@ -186,12 +186,14 @@ def _user_payload(request: GenerationRequest, facts: dict | None) -> dict:
         }
     zone = ZoneInfo(request.timezone)
     constraints = request.constraints.model_dump(mode="json", exclude_none=True)
+    form_facts = constraints.pop("existingContent", None)
     return {
         "brief": request.brief,
         "locale": request.locale,
         "timezone": request.timezone,
         # Local "now" lets the model avoid proposing dates that are already past.
-        "now": _local_clock(zone),
+        "now": _local_clock(zone, now),
+        "formFacts": form_facts,
         "constraints": _map_strings(constraints, partial(_to_local, zone=zone)),
     }
 
@@ -209,7 +211,8 @@ def _unique_object(pairs):
     return result
 
 
-def _parse(result: GenerationResult, model, request: GenerationRequest, limit: int):
+def _parse(result: GenerationResult, model, request: GenerationRequest, limit: int,
+           *, now: datetime | None = None, final_attempt: bool = False):
     if (result.finish_reason != "stop" or not result.text or not result.text.strip()
             or result.tool_calls or (result.usage.output_tokens or 0) > limit):
         return None, ["Output is incomplete or exceeded the output limit"]
@@ -218,11 +221,13 @@ def _parse(result: GenerationResult, model, request: GenerationRequest, limit: i
         # Reject non-UTF-8 text, including lone surrogates escaped in otherwise valid JSON.
         _schema_text(data).encode("utf-8")
         data = _map_strings(data, partial(_to_utc, zone=ZoneInfo(request.timezone)))
+        if request.type == "EVENT_DRAFT" and isinstance(data.get("artifact"), dict):
+            data["artifact"]["tags"] = []
         output = model.model_validate(data)
     except (ValueError, RecursionError):
         return None, ["Output does not match the required JSON schema"]
     try:
-        return output, validate_artifact(output, request)
+        return output, validate_artifact(output, request, now=now, final_attempt=final_attempt)
     except OverflowError:
         return None, ["Output contains a timestamp outside the supported timezone range"]
 
@@ -245,7 +250,8 @@ def generate_text(
     """
     if request.type not in TEXT_ARTIFACT_MODELS:
         raise PermanentProviderError("AI_INPUT_INVALID")
-    payload = _user_payload(request, facts)
+    run_now = datetime.now(UTC)
+    payload = _user_payload(request, facts, now=run_now)
     if isinstance(request, MarketingRequest):
         for key, value in payload.items():
             _assert_no_contact_data(value, facts=key == "facts")
@@ -311,7 +317,10 @@ def generate_text(
             violations = ["Output is empty, truncated or malformed"]
         else:
             attempt_usage.append(result.usage)
-            output, violations = _parse(result, output_model, request, limit)
+            output, violations = _parse(
+                result, output_model, request, limit, now=run_now,
+                final_attempt=attempt == repairs,
+            )
             if not violations:
                 envelope = output.model_dump(mode="json")
                 return (

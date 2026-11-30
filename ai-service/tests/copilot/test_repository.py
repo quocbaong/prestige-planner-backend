@@ -1,10 +1,13 @@
 from contextlib import nullcontext
+from datetime import date
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 from app.copilot.repository import GenerationRepository
 from app.core.errors import AiError
 from app.orchestration.crypto import ResultCipher
+from app.usage.images import NeuronReservation
 
 
 class FakeConnection:
@@ -103,7 +106,10 @@ def test_claim_bumps_fence_and_provider_marker_requires_current_lease(cipher):
 
 def test_cancel_and_expiry_remove_payloads_and_images(cipher):
     cancelled, expired, image = uuid4(), uuid4(), uuid4()
-    connection = FakeConnection(1, {"id": cancelled, "status": "CANCELLED"}, 1, [(expired,)], 1, [])
+    connection = FakeConnection(
+        1, {"id": cancelled, "status": "CANCELLED"}, 1,
+        [(expired, "DESCRIPTION", "RUNNING", None, b"input")], 1, [],
+    )
     repo = GenerationRepository(connection, cipher)
     assert repo.store_image(
         cancelled, 3, image_id=image, mime_type="image/png", width=64, height=64, data=b"image"
@@ -124,8 +130,8 @@ def test_cancel_and_expiry_remove_payloads_and_images(cipher):
         "OR EXISTS ( SELECT 1 FROM generation_images WHERE generation_id = generation.id )"
         in purge
     )
-    active = "CASE WHEN status IN ('QUEUED', 'RUNNING') THEN"
-    assert f"status = {active} 'EXPIRED' ELSE status END" in purge
+    active = "CASE WHEN generation_artifacts.status IN ('QUEUED', 'RUNNING') THEN"
+    assert f"status = {active} 'EXPIRED' ELSE generation_artifacts.status END" in purge
     assert f"version = version + {active} 1 ELSE 0 END" in purge
     assert "encrypted_input = ''::bytea, encrypted_result = NULL" in purge
     assert "lease_owner = NULL, lease_until = NULL" in purge
@@ -134,3 +140,26 @@ def test_cancel_and_expiry_remove_payloads_and_images(cipher):
         assert connection.statements[index] == (
             "DELETE FROM generation_images WHERE generation_id = ANY(%s)", ([generation_id],)
         )
+
+
+@pytest.mark.parametrize("status,started,expected", [
+    ("QUEUED", None, True), ("RUNNING", None, True),
+    ("RUNNING", "started", False), ("FAILED", None, False),
+    ("CANCELLED", None, False), ("SUCCEEDED", "started", False),
+])
+def test_expiry_releases_only_unused_admission_once_on_its_original_utc_day(
+    cipher, monkeypatch, status, started, expected,
+):
+    generation_id = uuid4()
+    hold = NeuronReservation(date(2026, 11, 28), Decimal("230.4"), Decimal(9900))
+    encrypted = cipher.encrypt(generation_id, {"_neuronReservation": {
+        "day": str(hold.day), "amount": str(hold.amount), "cap": str(hold.cap),
+    }})
+    connection = FakeConnection([(generation_id, "BANNER", status, started, encrypted)], 1, [])
+    released = []
+    monkeypatch.setattr("app.usage.images.release_neurons", lambda conn, value: released.append(value))
+    repo = GenerationRepository(connection, cipher)
+    assert repo.purge_expired() == 1
+    assert repo.purge_expired() == 0
+    assert released == ([hold] if expected else [])
+    assert "RETURNING candidates.id, candidates.type, candidates.status" in connection.statements[0][0]

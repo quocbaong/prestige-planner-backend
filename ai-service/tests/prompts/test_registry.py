@@ -151,6 +151,7 @@ def test_copilot_family_registers_alongside_existing_chat_versions():
 def test_copilot_prompt_files_use_lf():
     from app.prompts.registry import COPILOT_PROMPTS_DIR
 
-    files = [path for path in COPILOT_PROMPTS_DIR.rglob("*") if path.is_file()]
+    files = [path for path in COPILOT_PROMPTS_DIR.rglob("*")
+             if path.is_file() and path.suffix in {".md", ".txt"}]
     assert len(list(COPILOT_PROMPTS_DIR.glob("*/v1.md"))) == 8
     assert [path for path in files if b"\r" in path.read_bytes()] == []

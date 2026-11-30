@@ -475,8 +475,11 @@ def test_purge_releases_expired_holds_and_get_returns_410(monkeypatch):
                 assert "encrypted_input = ''::bytea, encrypted_result = NULL" in sql
                 assert "expires_at <= now()" in sql
                 repo.row["status"] = "EXPIRED"
+                payload = repo.payload
                 repo.payload = repo.result = None
-                return SimpleNamespace(fetchall=lambda: [(repo.row["id"],)])
+                return SimpleNamespace(fetchall=lambda: [
+                    (repo.row["id"], "BANNER", "RUNNING", None, payload),
+                ])
             if "DELETE FROM generation_images" in sql:
                 repo.images.clear()
                 return SimpleNamespace(rowcount=1)
@@ -487,12 +490,17 @@ def test_purge_releases_expired_holds_and_get_returns_410(monkeypatch):
             return nullcontext()
 
     conn = PurgeConnection()
-    monkeypatch.setattr(purge, "transaction", lambda pool: nullcontext(conn))
     monkeypatch.setattr(purge, "serializable", lambda pool, work: work(conn))
     monkeypatch.setattr(purge, "_lock", lambda conn: None)
-    purge.purge(None, None)
+    def release_neurons(connection, hold):
+        repo.neurons -= hold.amount
+
+    monkeypatch.setattr("app.usage.images.release_neurons", release_neurons)
+    cipher = SimpleNamespace(decrypt=lambda generation_id, value: value)
+    purge.purge(None, cipher)
     assert repo.row["status"] == "EXPIRED" and repo.payload is repo.result is None
     assert not repo.images and not repo.reservations
+    assert repo.neurons == 0  # The admission hold must be released before its payload is erased.
 
     domain = service.GenerationService(Settings())
     stored = SimpleNamespace(get=lambda generation_id: repo.row)

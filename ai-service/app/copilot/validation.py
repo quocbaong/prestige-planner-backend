@@ -4,11 +4,14 @@ import json
 import re
 import unicodedata
 from datetime import UTC, date, datetime
+from functools import lru_cache
 from itertools import combinations
 from zoneinfo import ZoneInfo
 
 from app.copilot.schemas import (
+    GENERATION_REQUEST,
     SHORT_DESCRIPTION_LIMIT,
+    TEXT_ARTIFACT_MODELS,
     TITLE_LIMIT,
     ChecklistArtifact,
     EventDraftArtifact,
@@ -85,6 +88,59 @@ _TIMELINE_PROPOSAL = {
     "en-US": "Timeline times outside the supplied dates are proposed preparation times.",
     "vi-VN": "Các mốc thời gian ngoài những ngày đã cung cấp là đề xuất cho công tác chuẩn bị.",
 }
+_CHECKLIST_PROPOSAL = {
+    "en-US": "Checklist due dates before the event day are proposed preparation deadlines.",
+    "vi-VN": "Các hạn hoàn thành trước ngày sự kiện là đề xuất cho công tác chuẩn bị.",
+}
+_TECHNICAL = re.compile(r"\b(?:UTC|RFC\s*3339|ISO(?:\s*8601)?|resourceRef)\b", re.IGNORECASE)
+_CJK = re.compile(
+    r"[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f"
+    r"\U00020000-\U000323af]"
+)
+_MISSING_PATH = re.compile(
+    r'items\[(?:\d+|clientItemId="(?:[^"\\]|\\.)*")\]\.'
+    r'(?:startTime|endTime|resourceRef|dueAt|location|speaker|description|title|'
+    r'clientItemId|sortOrder|assigneeSuggestion|category)'
+)
+
+
+@lru_cache(maxsize=1)
+def _field_name_pattern():
+    names = set()
+
+    def collect(schema):
+        if isinstance(schema, dict):
+            names.update(schema.get("properties", {}))
+            for value in schema.values():
+                collect(value)
+        elif isinstance(schema, list):
+            for value in schema:
+                collect(value)
+
+    collect(GENERATION_REQUEST.json_schema())
+    for model in TEXT_ARTIFACT_MODELS.values():
+        collect(ModelOutput[model].model_json_schema())
+    names.update(("formFacts", "eventFacts", "dueDate", "now"))
+    return re.compile(r"\b(?:" + "|".join(re.escape(name) for name in sorted(names)) + r")\b")
+
+
+def _prose_violations(output: ModelOutput, request: GenerationInput) -> list[str]:
+    """Preserve machine-readable missing paths; check only user-facing prose."""
+    field_names = _field_name_pattern()
+    violations = []
+    for field in ("assumptions", "missingFields", "warnings"):
+        for value in getattr(output, field):
+            if not isinstance(value, str):
+                continue  # Typed warning codes are translated by the frontend.
+            if field == "missingFields" and (
+                value in type(output.artifact).model_fields or _MISSING_PATH.fullmatch(value)
+            ):
+                continue
+            text = unicodedata.normalize("NFKC", value)
+            if (_TECHNICAL.search(text) or field_names.search(text)
+                    or (request.locale == "vi-VN" and _CJK.search(text))):
+                violations.append(f"{field}: use plain language in the requested locale without technical terms")
+    return list(dict.fromkeys(violations))
 
 
 def _calendar_date(value: str, locale: str) -> date:
@@ -238,19 +294,24 @@ def _overlap_warning(items) -> ScheduleOverlapWarning | None:
     return None
 
 
-def validate_artifact(output: ModelOutput, request: GenerationInput) -> list[str]:
+def validate_artifact(output: ModelOutput, request: GenerationInput, *,
+                      now: datetime | None = None, final_attempt: bool = False) -> list[str]:
     """Return safe violations. On success, the envelope contains only grounded structured facts."""
     artifact = output.artifact
+    now = now if now is not None else datetime.now(UTC)
     brief = unicodedata.normalize(
         "NFC", "\n".join(filter(None, (request.brief, request.constraints.existingContent))),
     )
     source = " ".join(brief.casefold().split())
-    event_dates, event_timing = _event_timing(brief)
+    # formFacts is opaque text: it grounds copy, but never supplies calendar dates.
+    event_dates, event_timing = _event_timing(request.brief)
     start, end = _bounds(event_timing, request)
     violations = _order(start, end, "event window")
+    violations.extend(_prose_violations(output, request))
     violations.extend(_owner_lengths(artifact))
 
     if isinstance(artifact, EventDraftArtifact):
+        artifact.tags = []
         violations.extend(_order(artifact.startDate, artifact.endDate, "artifact"))
         if artifact.category is not None and artifact.category.upper() not in _CATEGORIES:
             violations.append("category: unknown Event category")
@@ -279,7 +340,7 @@ def validate_artifact(output: ModelOutput, request: GenerationInput) -> list[str
         violations.append("items: clientItemId must be unique")
 
     zone = ZoneInfo(request.timezone)
-    date_source = event_dates if isinstance(artifact, ScheduleArtifact) else brief
+    date_source = event_dates if isinstance(artifact, ScheduleArtifact) else request.brief
     dates = _calendar_dates(date_source, request)
     instants = _instants(_DATETIME_PATTERN.findall(date_source), request)
     dates.update(value.astimezone(zone).date() for value in (*instants, start, end) if value)
@@ -302,10 +363,32 @@ def validate_artifact(output: ModelOutput, request: GenerationInput) -> list[str
         ]
         violations.extend(f"{path}.{v}" for v in _owner_lengths(item))
 
+        time_fields = (("dueAt",) if isinstance(artifact, ChecklistArtifact) else
+                       ("startTime", "endTime") if isinstance(artifact, TimelineArtifact) else ())
+        past = [name for name in time_fields
+                if getattr(item, name) is not None and getattr(item, name) < now]
+        if past and not final_attempt:
+            violations.extend(f"{path}.{name}: must not be before now" for name in past)
+        if "startTime" in past:
+            item_id = json.dumps(item.clientItemId, ensure_ascii=False)
+            output.missingFields.append(f"items[clientItemId={item_id}].startTime")
+            continue
+        for name in past:
+            _clear(item_missing, item, name, f"{retained_path}.{name}")
+
         if isinstance(artifact, ChecklistArtifact):
-            if start is not None and item.dueAt is not None and item.dueAt > start:
-                violations.append(f"{path}.dueAt: after event start")
-            if item.dueAt is None or not grounded(item.dueAt):
+            due = item.dueAt
+            if due is not None and start is not None and due > start:
+                # Ask for a repair first; a late deadline never fails the whole checklist.
+                if not final_attempt:
+                    violations.append(f"{path}.dueAt: after event start")
+                _clear(item_missing, item, "dueAt", f"{retained_path}.dueAt")
+            elif due is not None and start is not None and not grounded(due):
+                # Past times were cleared above, so this deadline lies between now and the start.
+                assumption = _CHECKLIST_PROPOSAL[request.locale]
+                if assumption not in output.assumptions:
+                    output.assumptions.append(assumption)
+            elif due is None or not grounded(due):
                 _clear(item_missing, item, "dueAt", f"{retained_path}.dueAt")
         else:
             violations.extend(_order(item.startTime, item.endTime, path))

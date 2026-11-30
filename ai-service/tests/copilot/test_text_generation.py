@@ -123,6 +123,12 @@ class InMemoryPrompts:
 
 @pytest.fixture
 def run_text(monkeypatch):
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=UTC):
+            return cls(2026, 11, 29, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr("app.copilot.text_generation.datetime", FixedClock)
     registry = PromptRegistry(InMemoryPrompts(), PROMPTS_DIR, {})
     pricing = Pricing.load(PRICING_PATH)
     settings = Settings(deepseek_api_key=Secret("unit-test"), ai_daily_cost_limit=Decimal("5"))
@@ -149,7 +155,7 @@ def run_text(monkeypatch):
                 "settings": settings,
                 "registry": registry,
                 "pricing": pricing,
-                "deadline": datetime.now(UTC) + timedelta(seconds=30),
+                "deadline": FixedClock.now(UTC) + timedelta(seconds=30),
                 "call_with_budget": budgeted_call,
                 **kwargs,
             })
@@ -345,7 +351,7 @@ def test_explicit_event_labels_still_set_window_after_subsession(run_text):
         "clientItemId": "task", "title": "Task", "startTime": BEFORE, "endTime": MID,
     }]}),
     ("CHECKLIST", {"startDate": START}, {
-        "items": [{"clientItemId": "task", "title": "Task", "category": "Prep", "dueAt": MID}],
+        "items": [{"clientItemId": "task", "title": "Task", "category": "Prep"}] * 2,
     }),
 ])
 def test_invalid_twice_fails_after_one_repair(run_text, kind, constraints, artifact):
@@ -483,6 +489,38 @@ def test_unconfirmed_checklist_date_is_cleared(run_text):
     assert missing == ["items[0].dueAt"]
 
 
+def test_checklist_keeps_proposed_deadline_before_event_start(run_text):
+    run, provider, _ = run_text(answer({"items": [{
+        "clientItemId": "book", "title": "Đặt hội trường", "category": "Địa điểm",
+        "dueAt": "2026-12-01T02:00:00Z",
+    }]}))
+    artifact, missing, assumptions, *_ = run(request_for(
+        "CHECKLIST", locale="vi-VN", startDate=START,
+    ))
+    assert artifact["items"][0]["dueAt"] == "2026-12-01T02:00:00Z"
+    assert missing == []
+    assert assumptions == ["Các hạn hoàn thành trước ngày sự kiện là đề xuất cho công tác chuẩn bị."]
+    assert len(provider.calls) == 1
+
+
+@pytest.mark.parametrize("repaired", [False, True])
+def test_checklist_deadline_after_start_is_repaired_or_cleared(run_text, repaired):
+    late = {"clientItemId": "task", "title": "Task", "category": "Prep", "dueAt": AFTER}
+    fixed = {**late, "dueAt": BEFORE}
+    run, provider, _ = run_text(
+        answer({"items": [late]}), answer({"items": [fixed if repaired else late]}),
+    )
+    artifact, missing, *_ = run(request_for("CHECKLIST", startDate=START))
+    assert len(provider.calls) == 2
+    assert "after event start" in provider.calls[1][-1]["content"]
+    if repaired:
+        assert artifact["items"][0]["dueAt"] == BEFORE
+        assert missing == []
+    else:
+        assert artifact["items"][0]["dueAt"] is None
+        assert missing == ["items[0].dueAt"]
+
+
 def test_timeline_accepts_deadline_at_event_start(run_text):
     run, provider, _ = run_text(answer({"items": [{
         "clientItemId": "task", "title": "Set up", "startTime": BEFORE, "endTime": START,
@@ -535,11 +573,14 @@ def test_brief_timestamp_grounds_only_its_local_calendar_date(run_text):
     run, _, _ = run_text(answer({"items": [{
         "clientItemId": "task", "title": "Task", "category": "Prep", "dueAt": BEFORE,
     }]}))
-    artifact, missing, *_ = run(request_for(
+    artifact, missing, assumptions, *_ = run(request_for(
         "CHECKLIST", brief="Workshop starts at 2026-12-05T23:30:00Z."
     ))
-    assert artifact["items"][0]["dueAt"] is None
-    assert missing == ["items[0].dueAt"]
+    assert artifact["items"][0]["dueAt"] == BEFORE
+    assert missing == []
+    assert assumptions == [
+        "Checklist due dates before the event day are proposed preparation deadlines.",
+    ]
 
 
 @pytest.mark.parametrize("contact", [
@@ -609,7 +650,7 @@ def test_untrusted_copy_stays_inside_user_data(run_text):
     system, user = provider.calls[0]
     assert injection not in system["content"]
     data = json.loads(user["content"])["untrusted_data"]
-    assert data["brief"] == data["constraints"]["existingContent"] == injection
+    assert data["brief"] == data["formFacts"] == injection
 
 
 @pytest.mark.parametrize("failure", ["unset limit", "unknown price", "reserve failed"])
@@ -695,6 +736,163 @@ def test_model_reads_and_writes_local_times_and_the_server_stores_utc(run_text):
     assert artifact["items"][0]["endTime"] == MID
     payload = json.loads(provider.calls[0][1]["content"])["untrusted_data"]
     assert payload["constraints"]["startDate"] == "2026-12-05T09:00:00+07:00"
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}\+07:00 \(.+\)", payload["now"])
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?\+07:00 \(.+\)", payload["now"])
     system = provider.calls[0][0]["content"]
     assert "RFC3339 UTC" not in system and "+07:00" in system
+
+
+@pytest.mark.parametrize("kind", ["EVENT_DRAFT", "DESCRIPTION", "SCHEDULE", "TIMELINE", "CHECKLIST"])
+def test_form_facts_have_their_own_payload_key(kind):
+    from app.copilot.text_generation import _user_payload
+    facts = "Tên sự kiện: In tranh\nSố người tối đa: 200\nHình thức: Trực tuyến (Zoom)"
+    payload = _user_payload(request_for(kind, existingContent=facts), None)
+    assert payload["formFacts"] == facts
+    assert "existingContent" not in payload["constraints"]
+
+
+@pytest.mark.parametrize("kind,version", [
+    ("EVENT_DRAFT", 3), ("DESCRIPTION", 2), ("SCHEDULE", 3), ("TIMELINE", 3), ("CHECKLIST", 3),
+])
+def test_new_form_fact_prompts_are_active_and_lf(kind, version):
+    from app.prompts.registry import COPILOT_PROMPTS_DIR
+    registry = PromptRegistry(InMemoryPrompts(), PROMPTS_DIR, {})
+    _, active = registry.pin_for_run(f"copilot.{kind}")
+    content = (COPILOT_PROMPTS_DIR / kind / f"v{version}.md").read_bytes()
+    assert b"\r" not in content
+    assert active == content.decode("utf-8")
+    assert "formFacts" in active and "report only absent facts" in active
+    if version == 3:
+        previous = (COPILOT_PROMPTS_DIR / kind / "v2.md").read_text(encoding="utf-8")
+        times = next(line for line in previous.splitlines() if line.startswith("Times:"))
+        assert times in active
+    if kind in {"EVENT_DRAFT", "DESCRIPTION"}:
+        assert "150-300 words" in active
+    if kind == "EVENT_DRAFT":
+        assert '"tags": []' in active and "60-80 characters" in active
+
+
+def test_event_draft_always_resets_model_tags(run_text):
+    run, provider, _ = run_text(answer({**DRAFT, "tags": ["art", "invented"]}))
+    artifact, *_ = run(request_for("EVENT_DRAFT"))
+    assert artifact["tags"] == [] and len(provider.calls) == 1
+
+
+@pytest.mark.parametrize("kind", ["EVENT_DRAFT", "SCHEDULE", "TIMELINE", "CHECKLIST"])
+def test_form_facts_do_not_ground_calendar_dates(run_text, kind):
+    artifact = {
+        "EVENT_DRAFT": DRAFT,
+        "SCHEDULE": {"items": [session("task")]},
+        "TIMELINE": {"items": [{"clientItemId": "task", "title": "Prep", "startTime": START}]},
+        "CHECKLIST": {"items": [{"clientItemId": "task", "title": "Prep", "category": "Prep", "dueAt": START}]},
+    }[kind]
+    run, _, _ = run_text(answer(artifact))
+    result, missing, *_ = run(request_for(
+        kind, existingContent="Workshop starts at 2026-12-05T02:00:00Z and ends at 2026-12-05T05:00:00Z.",
+    ))
+    assert missing
+    if kind == "EVENT_DRAFT":
+        assert result["startDate"] is result["endDate"] is None
+    elif kind == "CHECKLIST":
+        assert result["items"][0]["dueAt"] is None
+    else:
+        assert result["items"] == []
+
+
+@pytest.mark.parametrize("kind,field", [
+    ("TIMELINE", "startTime"), ("TIMELINE", "endTime"), ("CHECKLIST", "dueAt"),
+])
+@pytest.mark.parametrize("repaired", [False, True])
+def test_past_times_repair_then_drop_or_clear(run_text, kind, field, repaired):
+    now = "2026-11-29T00:00:00Z"
+    past = "2026-11-28T23:59:59Z"
+    item = {"clientItemId": "task", "title": "Prep"}
+    if kind == "CHECKLIST":
+        item.update(category="Prep", dueAt=past)
+    else:
+        item.update(startTime=now, endTime="2026-11-29T01:00:00Z")
+        item[field] = past
+    replacement = dict(item)
+    if repaired:
+        replacement[field] = "2026-11-29T01:00:00Z" if field == "endTime" else now
+    run, provider, _ = run_text(answer({"items": [item]}), answer({"items": [replacement]}))
+    artifact, missing, *_ = run(request_for(
+        kind, startDate=START, brief="Preparation on 2026-11-29 and 2026-11-28.",
+    ))
+    assert len(provider.calls) == 2
+    assert "must not be before now" in provider.calls[1][-1]["content"]
+    if repaired:
+        assert artifact["items"][0][field] == replacement[field]
+    elif field == "startTime":
+        assert artifact["items"] == []
+        assert missing == ['items[clientItemId="task"].startTime']
+    else:
+        assert artifact["items"][0][field] is None
+        assert f"items[0].{field}" in missing
+    first = json.loads(provider.calls[0][1]["content"])["untrusted_data"]["now"]
+    assert first.startswith("2026-11-29T07:00:00+07:00")
+    assert provider.calls[1][1] == provider.calls[0][1]
+
+
+@pytest.mark.parametrize("field", ["assumptions", "missingFields"])
+@pytest.mark.parametrize("text", [
+    "Chuyển sang UTC", "Theo RFC3339", "Dùng ISO 8601", "Thiếu resourceRef",
+    "Thiếu startTime", "Cần existingContent", "Chuẩn bị 中文", "Chuẩn bị カナ", "Chuẩn bị 한국",
+])
+def test_technical_or_cjk_prose_triggers_repair(run_text, field, text):
+    artifact = {"description": "Mô tả sự kiện", "shortDesc": "Sự kiện"}
+    invalid = answer(artifact, **{"missing" if field == "missingFields" else field: [text]})
+    run, provider, _ = run_text(invalid, answer(artifact, assumptions=["Chưa có thông tin địa điểm."]))
+    _, missing, assumptions, *_ = run(request_for("DESCRIPTION", locale="vi-VN"))
+    assert len(provider.calls) == 2
+    assert missing == [] and assumptions == ["Chưa có thông tin địa điểm."]
+
+
+def test_technical_prose_still_invalid_after_repair_is_never_returned(run_text):
+    invalid = answer(DRAFT, assumptions=["Use UTC"])
+    run, provider, _ = run_text(invalid, invalid)
+    with pytest.raises(TextOutputInvalidError):
+        run(request_for("EVENT_DRAFT", locale="vi-VN"))
+    assert len(provider.calls) == 2
+
+
+def test_missing_paths_remain_machine_readable_in_vietnamese(run_text):
+    run, provider, _ = run_text(answer(
+        {"items": [{"clientItemId": "task", "title": "Chuẩn bị", "startTime": BEFORE}]},
+        missing=["items[0].resourceRef"],
+    ))
+    _, missing, *_ = run(request_for("TIMELINE", locale="vi-VN", startDate=START))
+    assert missing == ["items[0].resourceRef"] and len(provider.calls) == 1
+
+
+def test_timeline_due_date_is_not_a_supported_contract_field(run_text):
+    item = {"clientItemId": "task", "title": "Prep", "startTime": BEFORE}
+    run, provider, _ = run_text(answer({"items": [{**item, "dueDate": "2020-01-01T00:00:00Z"}]}),
+                                answer({"items": [item]}))
+    artifact, *_ = run(request_for("TIMELINE", startDate=START))
+    assert len(provider.calls) == 2
+    assert "dueDate" not in artifact["items"][0]
+
+
+@pytest.mark.parametrize("warning", ["UTC", "中文", {"code": "RFC3339"}])
+def test_model_free_text_warnings_require_repair(run_text, warning):
+    artifact = {"description": "Mô tả", "shortDesc": "Sự kiện"}
+    data = {"artifact": artifact, "missingFields": [], "assumptions": [], "warnings": [warning]}
+    invalid = GenerationResult(json.dumps(data), [], "stop", USAGE)
+    run, provider, _ = run_text(invalid, answer(artifact))
+    _, _, _, warnings, _ = run(request_for("DESCRIPTION", locale="vi-VN"))
+    assert len(provider.calls) == 2 and warnings == []
+
+
+def test_time_equal_to_run_now_keeps_fractional_seconds(run_text, monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=UTC):
+            return cls(2026, 11, 29, microsecond=123456, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr("app.copilot.text_generation.datetime", Clock)
+    run, provider, _ = run_text(answer({"items": [{
+        "clientItemId": "task", "title": "Prep", "startTime": "2026-11-29T07:00:00.123456+07:00",
+    }]}))
+    artifact, *_ = run(request_for("TIMELINE", startDate=START))
+    assert artifact["items"][0]["startTime"] == "2026-11-29T00:00:00.123456Z"
+    assert len(provider.calls) == 1

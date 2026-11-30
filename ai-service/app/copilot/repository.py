@@ -200,14 +200,16 @@ class GenerationRepository:
         return result.rowcount == 1
 
     def purge_expired(self, *, limit: int = 100) -> int:
-        """Purge payloads and images while retaining IDs referenced by retry, quota and usage."""
+        """Purge payloads and release unused admissions under the caller's serializable budget lock."""
         if limit <= 0:
             raise ValueError("Purge limit must be positive")
         with self.connection.transaction():
             rows = self.connection.execute(
                 """
                 WITH candidates AS (
-                    SELECT generation.id FROM generation_artifacts AS generation
+                    SELECT generation.id, generation.type, generation.status,
+                           generation.provider_call_started_at, generation.encrypted_input
+                    FROM generation_artifacts AS generation
                     WHERE generation.expires_at <= now()
                       AND (
                           octet_length(generation.encrypted_input) > 0
@@ -221,18 +223,31 @@ class GenerationRepository:
                     FOR UPDATE SKIP LOCKED LIMIT %s
                 )
                 UPDATE generation_artifacts
-                SET status = CASE WHEN status IN ('QUEUED', 'RUNNING') THEN 'EXPIRED'
-                                  ELSE status END,
-                    version = version + CASE WHEN status IN ('QUEUED', 'RUNNING') THEN 1
+                SET status = CASE WHEN generation_artifacts.status IN ('QUEUED', 'RUNNING') THEN 'EXPIRED'
+                                  ELSE generation_artifacts.status END,
+                    version = version + CASE WHEN generation_artifacts.status IN ('QUEUED', 'RUNNING') THEN 1
                                              ELSE 0 END,
                     updated_at = now(),
                     encrypted_input = ''::bytea, encrypted_result = NULL,
                     lease_owner = NULL, lease_until = NULL
-                WHERE id IN (SELECT id FROM candidates)
-                RETURNING id
+                FROM candidates
+                WHERE generation_artifacts.id = candidates.id
+                RETURNING candidates.id, candidates.type, candidates.status,
+                          candidates.provider_call_started_at, candidates.encrypted_input
                 """,
                 (limit,),
             ).fetchall()
+            # Keep the old encrypted admission hold until its release commits with the purge.
+            # Started calls remain conservatively counted: expiry is not proof of zero spend.
+            from app.copilot.service import split_job_input
+            from app.usage.images import release_neurons
+
+            for generation_id, kind, status, started, encrypted_input in rows:
+                if (kind == "BANNER" and status in {"QUEUED", "RUNNING"}
+                        and started is None and encrypted_input):
+                    _, hold = split_job_input(self.cipher.decrypt(generation_id, encrypted_input))
+                    if hold is not None:
+                        release_neurons(self.connection, hold)
             if rows:
                 self._delete_images([row[0] for row in rows])
             return len(rows)

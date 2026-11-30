@@ -237,6 +237,15 @@ def test_admission_hold_reuse_and_utc_rollover(job_store, old_day, started):
     assert conn.committed_marker == (NOW - timedelta(seconds=2) if started else NOW)
 
 
+def test_google_selected_after_admission_releases_unused_cloudflare_hold(job_store):
+    store, conn = job_store
+    hold = images.NeuronReservation(NOW.date(), NEURONS * 4, CAP)
+    conn.neurons[hold.day] = (Decimal(0), hold.amount)
+    _, active_hold, _ = begin(store, conn.job.copy(), admission_hold=hold)
+    assert active_hold is None
+    assert conn.neurons[hold.day] == (Decimal(0), Decimal(0))
+
+
 @pytest.mark.parametrize(
     ("limit", "amount", "neurons", "hold_repair"),
     [(None, Decimal(0), NEURONS, False), (Decimal(1), Decimal(2), None, False),

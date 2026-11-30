@@ -4,7 +4,7 @@ import asyncio
 import logging
 
 from app.copilot.repository import GenerationRepository
-from app.persistence.db import serializable, transaction
+from app.persistence.db import serializable
 from app.usage.budget import _lock
 
 log = logging.getLogger(__name__)
@@ -13,9 +13,13 @@ PURGE_INTERVAL_SECONDS = 60
 
 
 def purge(pool, cipher):
+    def purge_batch(conn):
+        # Use the same lock order as admission/cancel before locking generation rows.
+        _lock(conn)
+        return GenerationRepository(conn, cipher).purge_expired(limit=PURGE_BATCH_SIZE)
+
     while True:
-        with transaction(pool) as conn:
-            count = GenerationRepository(conn, cipher).purge_expired(limit=PURGE_BATCH_SIZE)
+        count = serializable(pool, purge_batch)
         if count < PURGE_BATCH_SIZE:
             break
 

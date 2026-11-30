@@ -130,6 +130,9 @@ class JobStore:
             check_deadline(deadline)
             now = datetime.now(UTC)
             hold = None
+            if neurons is None and admission_hold is not None and not started:
+                # Provider configuration may change between admission and execution.
+                release_neurons(conn, admission_hold)
             if neurons is not None:
                 required = neurons * IMAGES_PER_GENERATION
                 if (admission_hold is not None and admission_hold.day == now.date()
@@ -301,8 +304,8 @@ class Execution:
             self.job, self.deadline, amount, neurons=neurons, admission_hold=self.available_hold,
             hold_repair=hold_repair, replace_repair=replace_repair,
         )
-        if hold is not None:
-            self.available_hold = None
+        # begin either consumes the admission hold or releases it for a different provider.
+        self.available_hold = None
         if hold_repair or replace_repair is not None:
             self.repair_reservation = repair
         self.check_time()
