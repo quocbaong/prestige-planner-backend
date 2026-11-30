@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from psycopg.errors import UniqueViolation
 
-from app.copilot.quota import charge_text, next_utc_day, quota_denial
+from app.copilot.quota import charge_text, next_quota_day, quota_day, quota_denial
 from app.copilot.repository import GenerationRepository
 from app.copilot.settings import get_banner_daily_limit
 from app.core.errors import AiError
@@ -198,10 +198,10 @@ class GenerationService:
             used = conn.execute(
                 "SELECT count(*) FROM ai_banner_quota "
                 "WHERE requester_ref = %s AND day = %s AND state = 'CHARGED'",
-                (actor, now.date()),
+                (actor, quota_day(now)),
             ).fetchone()[0]
             if used >= limit:
-                raise QuotaExceeded(quota_denial("BANNER_DAILY_LIMIT", next_utc_day(now), now))
+                raise QuotaExceeded(quota_denial("BANNER_DAILY_LIMIT", next_quota_day(now), now))
             if not self.settings.ai_image_google_enabled:
                 payload = self._hold_neurons(conn, payload, now)
         else:

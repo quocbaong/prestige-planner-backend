@@ -683,3 +683,18 @@ def test_copilot_runs_the_newest_prompt_version_per_type():
         assert "eventFacts" in text
     _, draft = registry.pin_for_run("copilot.EVENT_DRAFT")
     assert "eventFacts" not in draft
+
+
+def test_model_reads_and_writes_local_times_and_the_server_stores_utc(run_text):
+    # Asia/Bangkok is UTC+7 like Vietnam: 09:00 local is START (02:00Z).
+    run, provider, _ = run_text(answer({"items": [
+        session("local", "2026-12-05T09:00:00+07:00", "2026-12-05T10:00:00+07:00"),
+    ]}))
+    artifact, *_ = run(request_for("SCHEDULE", startDate=START, endDate=END))
+    assert artifact["items"][0]["startTime"] == START
+    assert artifact["items"][0]["endTime"] == MID
+    payload = json.loads(provider.calls[0][1]["content"])["untrusted_data"]
+    assert payload["constraints"]["startDate"] == "2026-12-05T09:00:00+07:00"
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}\+07:00 \(.+\)", payload["now"])
+    system = provider.calls[0][0]["content"]
+    assert "RFC3339 UTC" not in system and "+07:00" in system

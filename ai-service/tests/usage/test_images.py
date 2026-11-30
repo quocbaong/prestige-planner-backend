@@ -16,6 +16,8 @@ from app.usage.pricing import BudgetUnavailable
 
 DAY = date(2026, 11, 29)
 RESET = datetime(2026, 11, 30, tzinfo=UTC)
+# Banner limits reset at midnight in Vietnam; the neuron budget keeps Cloudflare's UTC day.
+BANNER_RESET = datetime(2026, 11, 29, 17, tzinfo=UTC)
 AMOUNT = Decimal("57.6") * 4
 
 
@@ -119,9 +121,9 @@ def test_neuron_admission_requires_serializable_transaction():
         reserve_neurons(db, day=DAY, amount=AMOUNT)
 
 
-def test_banner_limit_replay_refund_and_utc_rollover():
+def test_banner_limit_replay_refund_and_vietnam_day_rollover():
     db = FakeConnection()
-    now = datetime(2026, 11, 30, 6, 59, tzinfo=timezone(timedelta(hours=7)))
+    now = datetime(2026, 11, 29, 23, 59, tzinfo=timezone(timedelta(hours=7)))
     generations = [uuid4() for _ in range(6)]
     for generation_id in generations[:5]:
         assert charge_banner(db, generation_id, "organizer", 5, now=now).allowed
@@ -129,7 +131,7 @@ def test_banner_limit_replay_refund_and_utc_rollover():
     rejected = charge_banner(db, generations[5], "organizer", 5, now=now)
     assert not rejected.allowed
     assert rejected.code == "AI_QUOTA_EXCEEDED"
-    assert rejected.reset_at == RESET
+    assert rejected.reset_at == BANNER_RESET
     assert rejected.retry_after == 60
     assert charge_banner(db, uuid4(), "other-organizer", 5, now=now).allowed
     refund_banner(db, generations[0])
@@ -137,4 +139,4 @@ def test_banner_limit_replay_refund_and_utc_rollover():
     assert charge_banner(db, generations[0], "organizer", 5, now=now).allowed
     assert charge_banner(db, generations[5], "organizer", 5, now=now).allowed
     assert not charge_banner(db, uuid4(), "organizer", 5, now=now).allowed
-    assert charge_banner(db, uuid4(), "organizer", 5, now=RESET).allowed
+    assert charge_banner(db, uuid4(), "organizer", 5, now=BANNER_RESET).allowed

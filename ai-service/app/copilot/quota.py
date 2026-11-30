@@ -1,7 +1,8 @@
 """Admission for text generations, independent of chat quota."""
 
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from math import ceil
+from zoneinfo import ZoneInfo
 
 from app.usage.budget import _lock
 from app.usage.quota import Decision
@@ -13,8 +14,18 @@ def quota_denial(reason: str, reset: datetime, now: datetime) -> Decision:
     )
 
 
-def next_utc_day(now: datetime) -> datetime:
-    return datetime.combine(now.astimezone(UTC).date() + timedelta(days=1), time.min, UTC)
+# Organizer daily limits follow the Vietnamese calendar day. The Cloudflare neuron budget keeps
+# UTC days because Cloudflare resets its free allocation at 00:00 UTC.
+QUOTA_TIMEZONE = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def quota_day(now: datetime) -> date:
+    return now.astimezone(QUOTA_TIMEZONE).date()
+
+
+def next_quota_day(now: datetime) -> datetime:
+    midnight = datetime.combine(quota_day(now) + timedelta(days=1), time.min, QUOTA_TIMEZONE)
+    return midnight.astimezone(UTC)
 
 
 def charge_text(connection, generation_id, actor, settings, *, now: datetime) -> Decision:
@@ -31,11 +42,11 @@ def charge_text(connection, generation_id, actor, settings, *, now: datetime) ->
         FROM ai_copilot_text_quota
         WHERE requester_ref = %s AND day >= %s
         """,
-        (now.date(), now - timedelta(minutes=1), now - timedelta(minutes=1),
-         actor, (now - timedelta(minutes=1)).date()),
+        (quota_day(now), now - timedelta(minutes=1), now - timedelta(minutes=1),
+         actor, quota_day(now - timedelta(minutes=1))),
     ).fetchone()
     if count >= settings.ai_quota_daily:
-        return quota_denial("COPILOT_DAILY_LIMIT", next_utc_day(now), now)
+        return quota_denial("COPILOT_DAILY_LIMIT", next_quota_day(now), now)
     if burst >= settings.ai_quota_per_minute:
         return quota_denial("BURST_LIMIT", oldest + timedelta(minutes=1), now)
 
@@ -57,6 +68,6 @@ def charge_text(connection, generation_id, actor, settings, *, now: datetime) ->
         INSERT INTO ai_copilot_text_quota (generation_id, requester_ref, day, created_at)
         VALUES (%s, %s, %s, %s)
         """,
-        (generation_id, actor, now.date(), now),
+        (generation_id, actor, quota_day(now), now),
     )
     return Decision(True)

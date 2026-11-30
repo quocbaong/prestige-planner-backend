@@ -119,7 +119,9 @@ def charge_banner(connection, generation_id, requester_ref, limit, *, now=None) 
     now = now.astimezone(UTC)
     if type(limit) is not int or not 1 <= limit <= 10:
         raise ValueError("banner limit must be an integer between 1 and 10")
-    day = now.date()
+    from app.copilot.quota import next_quota_day, quota_day
+
+    day = quota_day(now)
     _lock(connection)
     existing = connection.execute(
         "SELECT requester_ref FROM ai_banner_quota WHERE generation_id = %s",
@@ -138,7 +140,7 @@ def charge_banner(connection, generation_id, requester_ref, limit, *, now=None) 
         (requester_ref, day),
     ).fetchone()[0]
     if count >= limit:
-        reset = _reset_at(day)
+        reset = next_quota_day(now)
         return Decision(
             False, "AI_QUOTA_EXCEEDED", "BANNER_DAILY_LIMIT",
             max(1, ceil((reset - now).total_seconds())), reset,

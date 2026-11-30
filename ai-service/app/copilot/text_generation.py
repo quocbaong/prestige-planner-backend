@@ -9,10 +9,12 @@ from decimal import Decimal
 from functools import partial
 from typing import Any, Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from app.config import Settings
 from app.copilot.schemas import (
     TEXT_ARTIFACT_MODELS,
+    UTC_TIMESTAMP,
     GenerationRequest,
     MarketingRequest,
     ModelOutput,
@@ -122,6 +124,54 @@ def _assert_no_contact_data(value: Any, *, facts: bool = False) -> None:
             raise PermanentProviderError("AI_INPUT_INVALID")
 
 
+# The model reads and writes wall-clock times in the request timezone (Asia/Ho_Chi_Minh for
+# organizers): converting to UTC itself was error-prone. The server converts back to UTC.
+_LOCAL_TIMESTAMP = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"
+_ANY_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?")
+_WEEKDAYS = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật")
+
+
+def _map_strings(value, convert):
+    if isinstance(value, dict):
+        return {key: _map_strings(item, convert) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_map_strings(item, convert) for item in value]
+    return convert(value) if isinstance(value, str) else value
+
+
+def _to_local(value: str, zone: ZoneInfo) -> str:
+    if not re.fullmatch(UTC_TIMESTAMP, value):
+        return value
+    return datetime.fromisoformat(value).astimezone(zone).isoformat(timespec="seconds")
+
+
+def _to_utc(value: str, zone: ZoneInfo) -> str:
+    if not _ANY_TIMESTAMP.fullmatch(value):
+        return value
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=zone)
+    return parsed.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _local_time_schema(schema):
+    """The schema the model sees asks for local timestamps with an offset instead of UTC."""
+    if isinstance(schema, dict):
+        return {
+            key: (_LOCAL_TIMESTAMP if key == "pattern" and item == UTC_TIMESTAMP
+                  else _local_time_schema(item))
+            for key, item in schema.items()
+        }
+    if isinstance(schema, list):
+        return [_local_time_schema(item) for item in schema]
+    return schema
+
+
+def _local_clock(zone: ZoneInfo, now: datetime | None = None) -> str:
+    local = (now or datetime.now(UTC)).astimezone(zone)
+    return f"{local.isoformat(timespec='minutes')} ({_WEEKDAYS[local.weekday()]})"
+
+
 def _user_payload(request: GenerationRequest, facts: dict | None) -> dict:
     if isinstance(request, MarketingRequest):
         return {
@@ -134,11 +184,15 @@ def _user_payload(request: GenerationRequest, facts: dict | None) -> dict:
             "eventFacts": request.constraints.existingContent,
             "facts": facts if facts is not None else {},
         }
+    zone = ZoneInfo(request.timezone)
+    constraints = request.constraints.model_dump(mode="json", exclude_none=True)
     return {
         "brief": request.brief,
         "locale": request.locale,
         "timezone": request.timezone,
-        "constraints": request.constraints.model_dump(mode="json", exclude_none=True),
+        # Local "now" lets the model avoid proposing dates that are already past.
+        "now": _local_clock(zone),
+        "constraints": _map_strings(constraints, partial(_to_local, zone=zone)),
     }
 
 
@@ -163,6 +217,7 @@ def _parse(result: GenerationResult, model, request: GenerationRequest, limit: i
         data = json.loads(result.text, object_pairs_hook=_unique_object)
         # Reject non-UTF-8 text, including lone surrogates escaped in otherwise valid JSON.
         _schema_text(data).encode("utf-8")
+        data = _map_strings(data, partial(_to_utc, zone=ZoneInfo(request.timezone)))
         output = model.model_validate(data)
     except (ValueError, RecursionError):
         return None, ["Output does not match the required JSON schema"]
@@ -196,7 +251,7 @@ def generate_text(
             _assert_no_contact_data(value, facts=key == "facts")
 
     output_model = ModelOutput[TEXT_ARTIFACT_MODELS[request.type]]
-    output_schema = output_model.model_json_schema()
+    output_schema = _local_time_schema(output_model.model_json_schema())
     schema_text = _schema_text(output_schema)
     prompt_name = copilot_prompt_name(request.type)
     try:

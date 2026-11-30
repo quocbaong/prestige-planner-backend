@@ -103,7 +103,7 @@ class Repository:
     def reserve_neurons(self, conn, *, day, amount, cap):
         if not self.can_reserve:
             quota = service.quota_denial("CLOUDFLARE_NEURON_LIMIT",
-                                         service.next_utc_day(self.now), self.now)
+                                         service.next_quota_day(self.now), self.now)
             return NeuronDecision(False, quota.code, quota.reason,
                                   quota.retry_after, quota.reset_at)
         self.reservations.append(NeuronReservation(day, amount, Decimal(cap)))
@@ -215,7 +215,8 @@ def test_banner_limits_reload_and_neuron_denials_create_no_job(api):
     assert denied.status_code == 429 and int(denied.headers["Retry-After"]) > 0
     detail = denied.json()["details"][0]
     assert detail["reason"] == "BANNER_DAILY_LIMIT"
-    assert detail["resetAt"].endswith("T00:00:00Z")
+    # Organizer limits reset at midnight in Vietnam, 17:00 UTC.
+    assert detail["resetAt"].endswith("T17:00:00Z")
     assert len(repo.rows) == len(repo.reservations) == 5
     repo.limit = 6
     repo.can_reserve = False

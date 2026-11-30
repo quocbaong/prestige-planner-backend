@@ -37,22 +37,22 @@ class Connection:
         return SimpleNamespace(fetchone=lambda: row)
 
 
-def test_thirty_text_slots_per_requester_and_utc_day():
+def test_thirty_text_slots_per_requester_and_vietnam_day():
     conn = Connection()
     settings = Settings()
-    start = datetime(2026, 11, 29, 23, tzinfo=UTC)
+    start = datetime(2026, 11, 29, 16, tzinfo=UTC)  # 23:00 in Vietnam
     for minute in range(30):
         now = start + timedelta(minutes=minute)
         assert charge_text(conn, uuid4(), "alice", settings, now=now).allowed
 
     denied = charge_text(conn, uuid4(), "alice", settings, now=now)
     assert denied.code == "AI_QUOTA_EXCEEDED" and denied.reason == "COPILOT_DAILY_LIMIT"
-    assert denied.reset_at == datetime(2026, 11, 30, tzinfo=UTC)
+    assert denied.reset_at == datetime(2026, 11, 29, 17, tzinfo=UTC)  # midnight in Vietnam
     assert denied.retry_after == 31 * 60 and len(conn.slots) == 30
     assert charge_text(conn, uuid4(), "bob", settings, now=now).allowed
     local = denied.reset_at.astimezone(timezone(timedelta(hours=7)))
     assert charge_text(conn, uuid4(), "alice", settings, now=local).allowed
-    assert conn.slots[-1][2] == denied.reset_at.date()
+    assert conn.slots[-1][2] == local.date()
 
 
 @pytest.mark.parametrize("active,reason", [
