@@ -180,6 +180,10 @@ public class EventManagementServiceImpl implements EventManagementService {
             throw conflict("Only DRAFT events can be submitted for approval");
         if (e.isApproved()) throw conflict("Event is already approved");
         if (e.isPendingApproval()) throw conflict("Event approval is already pending");
+        // Approval reviews what attendees will see; without a cover image the public pages would
+        // have nothing real to show. Drafts may still be saved without one.
+        if (isBlank(e.getThumbnailUrl()) && isBlank(e.getBannerUrl()))
+            throw conflict("Event has no cover image. Add an image before submitting for approval.");
         // Asks for approval; it does not grant it, so the status stays DRAFT.
         events.state(id, null, null, true, null);
         outbox.write("EventApprovalRequested", id, new EventApprovalRequestedEvent(id, owner));
@@ -304,5 +308,9 @@ public class EventManagementServiceImpl implements EventManagementService {
 
     private static String status(Event e) {
         return e.getStatus() == null ? null : e.getStatus().name();
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }

@@ -102,6 +102,8 @@ class EventCoreCharacterizationTest {
     private static final String ONLY_DRAFT_SUBMIT = "Only DRAFT events can be submitted for approval";
     private static final String ALREADY_APPROVED = "Event is already approved";
     private static final String PENDING_ALREADY = "Event approval is already pending";
+    private static final String NO_COVER_IMAGE =
+            "Event has no cover image. Add an image before submitting for approval.";
     private static final String ALREADY_PUBLISHED = "Event is already published";
     private static final String ONLY_DRAFT_PUBLISH = "Only DRAFT events can be published";
     private static final String NOT_APPROVED = "Event is not approved. Cannot open ticket sales.";
@@ -416,6 +418,11 @@ class EventCoreCharacterizationTest {
 
         assertConflict(() -> management.submit(published, owner), ONLY_DRAFT_SUBMIT);
         assertConflict(() -> management.submit(approvedDraft, owner), ALREADY_APPROVED);
+
+        // A draft without a cover image is refused and stays unsubmitted; either image field is enough.
+        assertConflict(() -> management.submit(draft, owner), NO_COVER_IMAGE);
+        assertThat(outboxRows(draft, "EventApprovalRequested")).isZero();
+        jdbc.update("update events set banner_url = ? where id = ?", "https://cdn.test/cover.jpg", draft);
 
         EventResponse submitted = management.submit(draft, owner);
         assertThat(submitted.getIsPendingApproval()).isTrue();

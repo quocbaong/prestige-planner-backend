@@ -333,6 +333,7 @@ class EventServicePostgresIntegrationTest {
         request.setStartDate(Instant.now().plusSeconds(3600));
         request.setEndDate(Instant.now().plusSeconds(7200));
         request.setCategory("TECH");
+        request.setThumbnailUrl("https://cdn.test/cover.jpg");
         return request;
     }
 }
