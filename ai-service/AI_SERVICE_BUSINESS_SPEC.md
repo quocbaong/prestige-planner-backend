@@ -45,7 +45,7 @@ Quy tắc chung BR-01–BR-10:
 | Duyệt nguồn public | Không | Chỉ gửi duyệt | Có | Admin moderation |
 | Sentiment/forecast/pricing | Không | Event mình sở hữu | Aggregate theo policy, không private detail mặc định | Event/report owner |
 | Usage | Cá nhân | Cá nhân và org có quyền quản trị nếu membership tồn tại | Aggregate/audit theo nhiệm vụ | Auth/User + AI |
-| Thay model/prompt/quota hệ thống | Không | Không | Operator có quyền riêng, không chỉ role ADMIN | Config/deployment RBAC |
+| Thay model/prompt/quota hệ thống | Không | Không | Operator có quyền riêng, không chỉ role ADMIN; **ngoại lệ:** ADMIN sửa được `banner.dailyGenerationsPerOrganizer` (§9.1) | Config/deployment RBAC |
 
 Private/invitation-only Event phải theo access policy Event; không suy ra quyền từ “biết eventId” hoặc một tấm vé cũ. MVP retrieval cho Attendee chỉ mở nguồn public đã duyệt. Hỗ trợ nguồn restricted về sau phải có API access-decision từ owner. Event unpublish/cancel vẫn có thể có dữ liệu đơn/vé của caller; hai phạm vi đọc không gộp làm một.
 
@@ -58,7 +58,7 @@ Private/invitation-only Event phải theo access policy Event; không suy ra quy
 | UC-03 | Tra Event/Order/Ticket | MVP-2 / Attendee | Grant và owner read API đúng quyền |
 | UC-04 | Handover sang human support | MVP-2 / Attendee | Event/topic hợp lệ, người dùng xác nhận nội dung chia sẻ |
 | UC-05 | Tạo/duyệt/version/gỡ nguồn knowledge | MVP-1 tối thiểu, đầy đủ trước P6 | Organizer owner hoặc Admin đúng scope |
-| UC-06 | Sinh event draft/description/schedule/checklist | P5 / Organizer | Có brief; preview trước lưu |
+| UC-06 | Sinh event draft/description/schedule/checklist và ảnh nền banner | P5 / Organizer | Có brief; preview trước lưu; banner chỉ upload khi Organizer lưu |
 | UC-07 | Sinh nội dung marketing | P5 / Organizer | Content draft; không gửi tự động |
 | UC-08 | Recommendation | P7 / Attendee | Consent hoặc baseline không cá nhân hóa |
 | UC-09 | Sentiment review | P8 / Organizer | Review được phép dùng; dataset đánh giá |
@@ -179,6 +179,27 @@ Lưu draft có `clientOperationId`/idempotency ở owner hoặc reconciliation f
 
 **Nghiệm thu:** AC-21 generate/apply không tạo Event; AC-22 publish/send chưa xác nhận không xảy ra; AC-23 invalid dates/schema không đưa vào form như hợp lệ; AC-24 partial schedule retry không nhân đôi mục đã lưu; AC-25 quyền sở hữu bị thu hồi trước save bị owner chặn.
 
+### 9.1 UC-06 bổ sung — Banner (quyết định 2026-11-28)
+
+**Phạm vi:** artifact `BANNER` sinh **ảnh nền** cho banner Event từ brief/EVENT_DRAFT. Một lần bấm "Tạo banner" = một generation trả **4 phương án**. Organizer chọn một, Web chèn chữ (tên, ngày, địa điểm) bằng font thật lên ảnh và xem trước; model **không** vẽ chữ vì chữ tiếng Việt có dấu do model sinh hay sai. Không có ảnh nào thành banner cho tới khi Organizer bấm lưu.
+
+**Quyết định đã chốt:**
+- Provider ảnh (cập nhật 2026-11-29): **mặc định Cloudflare Workers AI FLUX.1 [schnell]** (`@cf/black-forest-labs/flux-1-schnell`, `steps=4`); operator test 29/11: ảnh đạt, không tự vẽ chữ, đo thật 57,6 neuron/ảnh 1024×1024 → gói free 10.000 neuron/ngày (reset 00:00 UTC) ≈ 173 ảnh ≈ 43 generation. Công tắc **`AI_IMAGE_GOOGLE_ENABLED`** (mặc định `false`): bật → ưu tiên Google **`gemini-3.1-flash-lite-image`** (Nano Banana 2 Lite; Imagen 4 Fast đã qua ngày shutdown 17/08/2026 nên bỏ — quyết định 2026-11-29) dùng **chung** Gemini API key hiện tại (không có key riêng; project của key bật billing vì RAG/chat sau deploy cũng cần). Adapter ảnh tách khỏi adapter inference chữ; DeepSeek không sinh ảnh. Gói Google AI Pro cá nhân/Flow **không** dùng cho server (không có API, tự động hoá tài khoản cá nhân vi phạm điều khoản).
+- Chọn provider theo từng generation, cả 4 ảnh cùng một provider: Google bật → gọi Google; Google lỗi tạm thời (timeout/5xx/429/billing) **hoặc** chạm `AI_DAILY_COST_LIMIT` → làm lại **cả generation** bằng Cloudflare. Fallback chỉ một chiều: Google tắt mà Cloudflare hết neuron → báo hết lượt kèm reset time, **không** gọi Google. Cloudflare trả ảnh vuông 1 ảnh/lần → gọi song song 4 lần, prompt thêm "main subject in the center band", Web crop theo tỉ lệ banner. Artifact ghi `provider` đã dùng để đối chiếu chi phí/chất lượng.
+- Hạn mức neuron Cloudflare (quyết định 2026-11-29): giữ gói Free (Cloudflare tự chặn ở 10.000 neuron/ngày, không phát sinh tiền). ai-service **tự đếm** neuron đã dùng trong ngày UTC (mỗi ảnh tính theo số neuron trong pricing config, hiện 57,6) và chỉ nhận generation mới khi `đã dùng + 4 × neuron/ảnh ≤ 9.900`; vượt → từ chối trước khi gọi provider, báo hết lượt toàn hệ thống kèm reset time (07:00 giờ VN). Trần 9.900 là trần **tính cả phần reserve** để generation cuối không chạy dở.
+- Cloudflare vẫn từ chối vì hết hạn mức (bộ đếm lệch thực tế) → generation kết thúc là hết hạn mức: **không trừ** vào lượt/ngày của Organizer, không tự chuyển sang Google khi `AI_IMAGE_GOOGLE_ENABLED=false`, ảnh đã sinh xong trong generation đó bị bỏ, bộ đếm đặt về trần đến khi reset.
+- Quota: **mặc định 5 lần bấm (generation BANNER) / Organizer / ngày** (đổi từ 3 ngày 2026-11-29), tính riêng ngoài quota run chat; reset theo quy tắc quota kỹ thuật (§16). Giá trị là **setting** `banner.dailyGenerationsPerOrganizer` (integer, 1–10) do **Admin** sửa trên trang Settings giống các setting khác (`GET/POST /api/v1/admin/settings/ai`, bảng `ai_settings`, seed 5 bằng migration, ghi `updated_by`). Đổi có hiệu lực từ generation kế tiếp; lượt đã dùng trong ngày giữ nguyên, hạ trần xuống dưới số đã dùng → Organizer hết lượt tới reset. Đây là ngoại lệ có chủ đích với dòng "Thay model/prompt/quota hệ thống" ở §2: chỉ setting này mở cho ADMIN; model/prompt/provider/`AI_DAILY_COST_LIMIT` vẫn là config operator. `AI_IMAGE_GOOGLE_ENABLED` **chỉ** là biến env trên VPS do operator tự sửa rồi restart ai-service (quyết định 2026-11-29) — **không** có trên trang Admin Settings, không có key tương ứng trong `ai_settings`; `POST /admin/settings/ai` với key này → 422.
+- Chi phí: tính vào `AI_DAILY_COST_LIMIT` chung, operator đặt **5 USD/ngày**. Giá mỗi ảnh nằm trong pricing config có validFrom/To (khảo sát 29/11: gemini-3.1-flash-lite-image 0,0336 USD/ảnh 1K (16:9 gốc, 1 ảnh/lời gọi → 4 lời gọi, ~0,13 USD/generation, không có free tier); Cloudflare 0 USD trong free neuron, vượt thì 0,011 USD/1.000 neuron ≈ 0,0006 USD/ảnh; phải kiểm lại trước khi cấu hình), không ghi cứng thành business rule. Reserve trước 4 ảnh × giá worst-case của provider được chọn; chưa có giá → fail closed (với Google: chuyển Cloudflare).
+
+**Luồng:**
+1. Organizer bấm "Tạo banner" (cần brief hoặc title) → validate quota/budget/ownership → job async 202 → FE hiển thị đang sinh, có cancel.
+2. ai-service gọi provider với prompt do server dựng từ brief (chủ đề, không khí, màu), tỉ lệ khung theo banner hiện tại của Event Service, yêu cầu không chữ/logo thương hiệu/người nổi tiếng; bật safety filter của provider. Ảnh bị lọc → trả ít phương án hơn kèm warning, không tính như lỗi cả job nếu còn ≥1 ảnh.
+3. Ảnh nháp lưu tạm trong ai-service (không ở DB của service khác), chỉ requester đọc được qua URL có hạn; hết hiệu lực theo Artifact Copilot 24h rồi purge.
+4. Apply chỉ đổi state form (ảnh đã chọn). Banner là **nguyên ảnh AI đã chọn**, Web không ghép thêm chữ (quyết định 2026-11-30; Organizer muốn banner có chữ thì tự làm ảnh rồi upload như cũ). Khi Organizer lưu Event, Web upload ảnh đó qua API banner sẵn có của Event Service; lỗi upload không làm mất Event/form đã lưu, cho retry upload.
+5. Banner do AI tạo được đánh dấu metadata "AI-generated" trong artifact; hiển thị nhãn nhỏ "Ảnh do AI tạo" ở preview.
+
+**Nghiệm thu:** AC-65 sinh/apply banner không tạo hay sửa Event và không upload gì trước khi lưu; AC-66 lần bấm thứ (setting + 1) trong ngày — mặc định lần thứ 6 — bị chặn với reset time, budget hết → fail closed không gọi provider; AC-67 artifact quá 24h/mất quyền Event không apply/đọc được; AC-68 provider lỗi/timeout/safety block toàn bộ → báo lỗi có retry, form đã nhập giữ nguyên; AC-69 ảnh không chứa chữ do model sinh và banner upload khi lưu đúng là ảnh AI đã chọn, không ghép chữ; AC-70 retry cancel/restart không gọi provider trùng cho cùng generation; AC-71 `AI_IMAGE_GOOGLE_ENABLED=false` → không có lời gọi Google nào, kể cả khi Cloudflare hết neuron; bật mà Google lỗi/hết budget → generation hoàn tất bằng Cloudflare, 4 ảnh cùng provider và artifact ghi đúng `provider`; AC-72 bộ đếm neuron ngày đang ở mức mà thêm 4 ảnh sẽ vượt 9.900 → generation bị từ chối, không có lời gọi Cloudflare nào; Cloudflare trả lỗi hết hạn mức → lượt của Organizer không bị trừ và không gọi Google khi công tắc tắt; AC-73 Admin đổi `banner.dailyGenerationsPerOrganizer` qua Settings → generation kế tiếp áp trần mới không cần restart, giá trị ngoài 1–10 → 422 `AI_INPUT_INVALID`, role khác ADMIN → 403, lần sửa ghi `updated_by`.
+
 ## 10. UC-07 — Marketing draft
 
 Input: Event ID thuộc caller hoặc brief chưa gắn Event; kênh `EMAIL | SOCIAL | ANNOUNCEMENT`, tone, locale, đối tượng mô tả tổng quát và facts được phép dùng. Không gửi danh sách email/số điện thoại Attendee cho model.
@@ -268,6 +289,7 @@ Input eventId/ticketType, currentPrice/version, sale state, forecast reference, 
 | Ingestion | Tối đa 10 nguồn/Event trong pilot; 2 job active/scope | Rate/budget embedding riêng, không né user quota bằng knowledge API |
 | Polling FE | 2s ban đầu, tăng tối đa 10s; dừng terminal/ẩn tab/offline | Resume đồng bộ khi visible/reconnect; đừng biến time-out UI thành cancel server |
 | Artifact Copilot | Hết hiệu lực sau 24h | Event source đổi/version mới có thể invalid sớm hơn |
+| Banner generation | Setting Admin `banner.dailyGenerationsPerOrganizer` (mặc định 5, 1–10) generation/Organizer/ngày, 4 ảnh/generation | Ảnh nháp purge sau 24h; mặc định Cloudflare (free ~43 generation/ngày toàn hệ thống), Google khi `AI_IMAGE_GOOGLE_ENABLED=true` tính vào AI_DAILY_COST_LIMIT (operator: 5 USD/ngày) |
 | Transient context/result AI | Không persist prompt mặc định; result chờ ACK tối đa 7 ngày | Sau ACK purge body trong 24h; chưa ACK đến hạn → expire/redeliver policy + alert |
 | Run/tool/usage metadata | 90 ngày, không raw nội dung cá nhân | Dài hơn cần retention riêng do owner duyệt |
 | Knowledge | Đến withdraw/expiry rồi revoke ngay; vector purge mục tiêu trong 24h | Version/audit metadata giữ 90 ngày; không giữ text private vô hạn |
@@ -286,6 +308,8 @@ Chat message retention tuân theo Chat policy, không tự áp 90 ngày metadata
 | EventDetail → Hỏi AI | Context cố định, tạo/mở conversation sau login | Event không được xem/AI tắt thì không tạo; draft input được giữ khi lỗi | AC-07, BR-04 |
 | Handover dialog | Chọn Event/topic, chỉnh summary, consent, confirm | Quota human, Event unavailable, partial-send; retry cùng operation | AC-14–16 |
 | CreateEvent/Copilot panel | Brief → async artifact → preview từng field → apply → save draft | MissingFields, stale form revision, invalid dates, partial schedule save | AC-21–25 |
+| CreateEvent/Banner | Tạo banner → 4 phương án → chọn → preview → apply → upload khi lưu | Hết lượt/ngày (theo setting), hết neuron toàn hệ thống, budget hết, safety block, ảnh hết hạn, upload lỗi | AC-65–73 |
+| Admin Settings/AI | Sửa "Số lượt tạo banner mỗi Organizer/ngày" như các tab setting khác | Giá trị ngoài 1–10 hoặc không phải số → 422 AI_INPUT_INVALID, không phải ADMIN → 403 | AC-73 |
 | Marketing panel | Chọn channel/tone, preview/edit/copy; send nếu owner flow enabled | Fact unavailable, opt-out recipient, Notification fail | AC-26–28 |
 | Organizer knowledge | Draft/version/submit/withdraw/reindex, job status | No docs, PENDING_REVIEW, REJECTED reason, indexing fail, 403 | AC-17–20 |
 | Admin knowledge | Review diff, approve/reject, source visibility/audit | Không tự approve nguồn mình tạo theo policy, concurrent version conflict | UC-05 |
