@@ -1,6 +1,8 @@
 package com.prestigeplanner.event.unit;
 
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -15,14 +17,21 @@ import com.prestigeplanner.event.config.SecurityConfig;
 import com.prestigeplanner.event.controller.PublicEventController;
 import com.prestigeplanner.event.service.EventQueryService;
 import com.prestigeplanner.event.controller.OrganizerEventController;
+import com.prestigeplanner.event.entity.Event;
+import com.prestigeplanner.event.entity.EventStatus;
 import com.prestigeplanner.event.service.EventManagementService;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Date;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -65,6 +74,9 @@ class EventAiAccessDecisionTest {
     private static final UUID EVENT = UUID.randomUUID();
     private org.springframework.test.web.servlet.ResultActions decide(String token, String action, String actor) throws Exception {
         String json = "{\"eventId\":\"" + EVENT + "\",\"action\":\"" + action + "\"" + (actor == null ? "" : ",\"actingUserRef\":\"" + actor + "\"") + "}";
+        return postDecision(token, json);
+    }
+    private org.springframework.test.web.servlet.ResultActions postDecision(String token, String json) throws Exception {
         var req = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(PATH).contentType("application/json").content(json);
         if (token != null) req.header("Authorization", "Bearer " + token);
         return mvc.perform(req);
@@ -103,6 +115,63 @@ class EventAiAccessDecisionTest {
         var node = (com.fasterxml.jackson.databind.node.ObjectNode)mapper.readTree(decide(token("service","event-service","ai-service","event:access-decision"),"RAG_READ_PUBLIC",null).andReturn().getResponse().getContentAsString()); node.remove("checkedAt");
         org.junit.jupiter.api.Assertions.assertEquals(expected,node.toString());
     }
+    @ParameterizedTest
+    @EnumSource(EventStatus.class)
+    void copilotAllowsOwnerInAnyStatus(EventStatus eventStatus) throws Exception {
+        Instant updatedAt = Instant.parse("2026-11-18T10:00:00Z");
+        var event = Event.builder().id(EVENT).organizerId(USER).status(eventStatus).updatedAt(updatedAt).build();
+        when(events.findById(EVENT)).thenReturn(Optional.of(event));
+
+        decide(token("service", "event-service", "ai-service", "event:access-decision"),
+                "COPILOT_CONTEXT", USER.toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.eventId").value(EVENT.toString()))
+                .andExpect(jsonPath("$.action").value("COPILOT_CONTEXT"))
+                .andExpect(jsonPath("$.allowed").value(true))
+                .andExpect(jsonPath("$.reasonCode").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.visibility").value("NOT_PUBLIC"))
+                .andExpect(jsonPath("$.ownerRef").value(USER.toString()))
+                .andExpect(jsonPath("$.revision").value(updatedAt.toString()))
+                .andExpect(jsonPath("$.checkedAt").isString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void copilotDeniesOtherOrganizerOrMissingEvent(boolean eventExists) throws Exception {
+        var event = Event.builder().id(EVENT).organizerId(USER).build();
+        when(events.findById(EVENT)).thenReturn(eventExists ? Optional.of(event) : Optional.empty());
+
+        decide(token("service", "event-service", "ai-service", "event:access-decision"),
+                "COPILOT_CONTEXT", UUID.randomUUID().toString())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.allowed").value(false))
+                .andExpect(jsonPath("$.reasonCode").value(eventExists ? "NOT_OWNER" : "NOT_AVAILABLE"))
+                .andExpect(jsonPath("$.visibility").value("NOT_PUBLIC"))
+                .andExpect(jsonPath("$.ownerRef").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.revision").value("0"));
+    }
+
+    @Test void copilotRequiresActor() throws Exception {
+        String valid = token("service", "event-service", "ai-service", "event:access-decision");
+        decide(valid, "COPILOT_CONTEXT", null)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        decide(valid, "KNOWLEDGE_MANAGE", null).andExpect(status().isUnprocessableEntity());
+        verifyNoInteractions(events);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "\"\"", "\" \"", "123", "true", "{}", "[]"})
+    void copilotRejectsInvalidActor(String actorJson) throws Exception {
+        String valid = token("service", "event-service", "ai-service", "event:access-decision");
+        postDecision(valid, """
+                {"eventId":"%s","action":"COPILOT_CONTEXT","actingUserRef":%s}
+                """.formatted(EVENT, actorJson))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(events);
+    }
+
     private static String token(String type, String audience, String subject, String scope) throws Exception {
         JWTClaimsSet claims = new JWTClaimsSet.Builder().issuer(ISSUER).subject(subject).audience(audience).issueTime(new Date()).expirationTime(new Date(System.currentTimeMillis()+60000)).claim("typ",type).claim("scope",scope).build();
         SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(KEY.getKeyID()).build(),claims);

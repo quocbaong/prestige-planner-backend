@@ -23,17 +23,23 @@ class EventAccessClient:
     async def manage(self, event_id, actor):
         return (await self._decision(event_id, "KNOWLEDGE_MANAGE", actor)).allowed
 
+    async def copilot_owner(self, event_id, actor):
+        return (await self._decision(event_id, "COPILOT_CONTEXT", actor)).allowed
+
     async def read_public(self, event_id):
         return await self._decision(event_id, "RAG_READ_PUBLIC", None)
 
     async def _decision(self, event_id, action, actor):
         try:
+            requires_actor = action != "RAG_READ_PUBLIC"
+            if action == "COPILOT_CONTEXT" and (not isinstance(actor, str) or not actor.strip()):
+                raise ValueError
             token = await self.tokens.get_token("event-service", "event:access-decision")
             async with httpx.AsyncClient(
                 transport=self.transport, timeout=self.settings.ai_event_access_timeout_seconds
             ) as client:
                 request = {"eventId": str(event_id), "action": action}
-                if action == "KNOWLEDGE_MANAGE":
+                if requires_actor:
                     request["actingUserRef"] = actor
                 response = await client.post(
                     self.settings.event_internal_url.rstrip("/")
@@ -56,7 +62,7 @@ class EventAccessClient:
                     is None):
                 raise ValueError
             if value["allowed"]:
-                expected_owner = actor if action == "KNOWLEDGE_MANAGE" else None
+                expected_owner = actor if requires_actor else None
                 if (value["reasonCode"] is not None or value["ownerRef"] != expected_owner
                         or (action == "RAG_READ_PUBLIC" and value["visibility"] != "PUBLIC")):
                     raise ValueError
