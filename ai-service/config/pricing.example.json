@@ -122,6 +122,23 @@
       "output": "0",
       "reasoning": "0",
       "embedding": "0.15"
+    },
+    {
+      "provider": "google",
+      "model": "gemini-3.1-flash-lite-image",
+      "validFrom": "2026-11-29",
+      "validTo": null,
+      "image": "0.0336",
+      "input": "0.25",
+      "output": "1.50"
+    },
+    {
+      "provider": "cloudflare",
+      "model": "@cf/black-forest-labs/flux-1-schnell",
+      "validFrom": "2026-11-29",
+      "validTo": null,
+      "image": "0",
+      "neuronsPerImage": "57.6"
     }
   ]
 }
