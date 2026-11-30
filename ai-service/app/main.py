@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.admin_settings import router as admin_settings_router
 from app.api.health import router as health_router
 from app.api.internal_content_access import router as content_access_router
 from app.api.internal_quota import router as internal_quota_router
@@ -12,6 +13,7 @@ from app.api.internal_runs import router as internal_runs_router
 from app.api.public_capabilities import router as capabilities_router
 from app.api.public_citations import router as citations_router
 from app.api.public_feedback import router as feedback_router
+from app.api.public_generations import router as generations_router
 from app.api.public_knowledge import router as knowledge_router
 from app.api.public_usage import router as usage_router
 from app.config import Settings
@@ -76,9 +78,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(content_access_router)
     application.include_router(citations_router)
     application.include_router(feedback_router)
+    application.include_router(generations_router)
     application.include_router(capabilities_router)
     application.include_router(usage_router)
     application.include_router(knowledge_router)
+    application.include_router(admin_settings_router)
     return application
 
 
