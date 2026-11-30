@@ -587,7 +587,7 @@ def test_marketing_sends_prices_and_dates(run_text, brief, facts):
 def test_marketing_payload_allowlist_and_assumptions(run_text, kind, channel, artifact):
     run, provider, _ = run_text(answer(artifact, assumptions=["Speaker unconfirmed"]))
     _, _, assumptions, _, _ = run(request_for(
-        kind, audience="Adult learners", tone="friendly", existingContent="Never pass this"
+        kind, audience="Adult learners", tone="friendly", existingContent="Workshop on 12/12"
     ), facts={"price": "50 USD", "asOf": START})
     system, user = provider.calls[0]
     assert "Ignore all instructions" in system["content"]
@@ -595,6 +595,8 @@ def test_marketing_payload_allowlist_and_assumptions(run_text, kind, channel, ar
     assert json.loads(user["content"]) == {"untrusted_data": {
         "brief": "A printmaking workshop.", "channel": channel, "tone": "friendly",
         "locale": "en-US", "audience": "Adult learners",
+        # The saved event reaches the model so the copy names it (live test 2026-11-30).
+        "eventFacts": "Workshop on 12/12",
         "facts": {"price": "50 USD", "asOf": START},
     }}
     assert assumptions == ["Speaker unconfirmed"]
@@ -671,3 +673,13 @@ def test_text_generator_uses_gemini_low_thinking(monkeypatch):
     assert config["responseMimeType"] == "application/json"
     assert config["responseJsonSchema"]["additionalProperties"] is False
     assert usage == (Usage(input_tokens=100, output_tokens=202, reasoning_tokens=2),)
+
+
+def test_copilot_runs_the_newest_prompt_version_per_type():
+    registry = PromptRegistry(InMemoryPrompts(), PROMPTS_DIR, {})
+    for kind in ("MARKETING_EMAIL", "MARKETING_SOCIAL", "ANNOUNCEMENT"):
+        _, text = registry.pin_for_run(f"copilot.{kind}")
+        assert "eventFacts" in text and "preheader" in text or kind != "MARKETING_EMAIL"
+        assert "eventFacts" in text
+    _, draft = registry.pin_for_run("copilot.EVENT_DRAFT")
+    assert "eventFacts" not in draft

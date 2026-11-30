@@ -60,7 +60,10 @@ def image_usage(name, price, reports):
 
 async def generate_banner(execution, request, client):
     settings = execution.settings
-    prompt = build_image_prompt(request.brief, mood=request.constraints.tone)
+    prompt = build_image_prompt(
+        request.brief, mood=request.constraints.tone,
+        event_format=request.constraints.eventFormat, locale=request.locale,
+    )
     input_tokens = estimate_input_tokens([{"content": prompt}])
 
     async def attempt(name, model, invoke):

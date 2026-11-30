@@ -126,7 +126,9 @@ class PromptRegistry:
             prompts.update(copilot)
             active = {
                 "chat": "v1",
-                **{name: version for name, version in copilot if version == "v1"},
+                # Each Copilot type runs its newest version unless AI_PROMPT_ACTIVE pins one.
+                **{name: max((v for n, v in copilot if n == name), key=lambda v: int(v[1:]))
+                   for name, _ in copilot},
                 **active,
             }
         for name, version in active.items():

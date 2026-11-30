@@ -272,7 +272,10 @@ class Execution:
         self.text_executor = text_executor
         self.deadline = min(
             job["expires_at"],
-            job["created_at"] + timedelta(seconds=settings.ai_run_deadline_seconds),
+            job["created_at"] + timedelta(seconds=(
+                settings.ai_banner_run_deadline_seconds if job.get("type") == "BANNER"
+                else settings.ai_run_deadline_seconds
+            )),
         )
         self.admission_hold = None
         self.available_hold = None

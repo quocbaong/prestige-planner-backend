@@ -130,6 +130,8 @@ def _user_payload(request: GenerationRequest, facts: dict | None) -> dict:
             "tone": request.constraints.tone,
             "locale": request.locale,
             "audience": request.constraints.audience,
+            # The organizer's saved event, sent by the page; prompts treat it as confirmed.
+            "eventFacts": request.constraints.existingContent,
             "facts": facts if facts is not None else {},
         }
     return {

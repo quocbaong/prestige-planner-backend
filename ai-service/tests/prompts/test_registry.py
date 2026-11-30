@@ -139,7 +139,8 @@ def test_copilot_family_registers_alongside_existing_chat_versions():
     assert {name for name, version in pool.conn.rows if name.startswith("copilot.")} == expected
     for name in expected:
         prompt_id, prompt = registry.pin_for_run(name)
-        assert pool.conn.rows[name, "v1"]["id"] == prompt_id
+        newest = max((v for n, v in pool.conn.rows if n == name), key=lambda v: int(v[1:]))
+        assert pool.conn.rows[name, newest]["id"] == prompt_id
         assert prompt == registry.lookup(prompt_id, name=name)
         with pytest.raises(KeyError):
             registry.lookup(prompt_id, name="chat")

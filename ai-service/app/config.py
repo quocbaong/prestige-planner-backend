@@ -56,6 +56,8 @@ class Settings:
     ai_image_cf_model: str = "@cf/black-forest-labs/flux-1-schnell"
     ai_image_neuron_daily_cap: int = 9900
     ai_image_banner_aspect_ratio: str = "16:9"
+    ai_image_request_timeout_seconds: int = 90
+    ai_banner_run_deadline_seconds: int = 180
     ai_provider: str = ""
     ai_inference_providers: str = "deepseek,gemini"
     ai_model: str = ""

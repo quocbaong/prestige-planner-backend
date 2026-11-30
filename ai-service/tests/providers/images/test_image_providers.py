@@ -302,3 +302,28 @@ def test_prompt_includes_server_instructions_after_scene(brief):
     assert "purely visual scene, no text, no letters, no numbers, no logos, no signage" in prompt
     assert "no text, no letters, no logos, no brand marks, no real or famous people" in prompt
     assert len(prompt + ". main subject in the center band") <= 2048
+
+
+def test_cold_model_gets_the_image_timeout_not_a_20_second_cap():
+    # A cold FLUX model took 58 s live on 2026-11-30; the old fixed 20 s cap failed every banner.
+    timeouts = []
+
+    def handler(request):
+        timeouts.append(request.extensions["timeout"]["read"])
+        return cf_image()
+
+    generate(handler, seconds=120)
+    assert timeouts and all(88 <= value <= 90 for value in timeouts)
+
+
+def test_vietnamese_brief_becomes_an_english_category_scene():
+    brief = "Tên sự kiện: Hội thảo công nghệ AI\nHạng mục: Công nghệ\nHình thức: Trực tiếp (Offline)"
+    prompt = build_image_prompt(brief, event_format="OFFLINE", locale="vi-VN")
+    assert prompt.startswith("Scene: a modern technology conference hall")
+    assert "Hội thảo" not in prompt and "Brief:" not in prompt
+    assert "livestream" not in prompt
+    online = build_image_prompt("Hạng mục: Âm nhạc", event_format="ONLINE", locale="vi-VN")
+    assert "live music concert" in online and "livestream" in online
+    assert build_image_prompt("Hạng mục: lạ", locale="vi-VN").startswith(
+        "Scene: a vibrant event venue")
+    assert "Brief: Category: TECH" in build_image_prompt("Category: TECH", locale="en-US")

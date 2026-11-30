@@ -35,7 +35,7 @@ async def generate_images(
     if settings.ai_daily_cost_limit is None:
         raise BudgetUnavailable("AI_BUDGET_UNAVAILABLE")
     for name in choose(settings):
-        timeout = settings.ai_provider_timeout_seconds
+        timeout = settings.ai_image_request_timeout_seconds
         if name == "google":
             provider = GoogleImageProvider(client, api_key=settings.gemini_api_key, timeout=timeout)
             model = settings.ai_image_google_model

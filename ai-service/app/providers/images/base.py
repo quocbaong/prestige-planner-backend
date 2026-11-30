@@ -82,7 +82,8 @@ async def post(
     client: httpx.AsyncClient, url: str, *, deadline: datetime, timeout: float,
     headers: dict[str, str], body: dict,
 ) -> httpx.Response:
-    remaining = min(20, timeout, (deadline - datetime.now(UTC)).total_seconds())
+    # A cold FLUX model can take about a minute on its first call, so no fixed 20 s cap here.
+    remaining = min(timeout, (deadline - datetime.now(UTC)).total_seconds())
     if remaining <= 0:
         raise ImageTransientError()
     try:
