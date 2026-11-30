@@ -12,6 +12,7 @@ import logging
 import sys
 
 from app.config import Settings
+from app.copilot.worker import serve_copilot
 from app.jobs.worker import serve
 from app.knowledge.ingestion_worker import serve_ingestion
 from app.knowledge.invalidation_delivery import InvalidationDelivery
@@ -40,12 +41,14 @@ def load_cipher(settings: Settings) -> ResultCipher:
     return ResultCipher.from_secret(settings.ai_result_encryption_key.reveal())
 
 
-async def run_worker(executor, writer, delivery, ingestion=None, invalidation=None):
+async def run_worker(executor, writer, delivery, ingestion=None, invalidation=None, copilot=None):
     tasks = [asyncio.create_task(delivery.run())]
     if invalidation is not None:
         tasks.append(asyncio.create_task(invalidation.run()))
     if ingestion is not None:
         tasks.append(asyncio.create_task(ingestion))
+    if copilot is not None:
+        tasks.append(asyncio.create_task(copilot))
     try:
         await serve(executor, writer)
     finally:
@@ -89,8 +92,10 @@ def main() -> int:
         invalidation = InvalidationDelivery(pool, tokens, settings.chat_internal_url)
         ingestion = (serve_ingestion(pool, settings, pricing)
                      if settings.ai_knowledge_enabled else None)
+        copilot = (serve_copilot(pool, settings, registry, pricing, cipher)
+                   if settings.ai_copilot_enabled else None)
         asyncio.run(run_worker(executor, terminal_writer(cipher, settings.ai_result_retention_days),
-                               delivery, ingestion, invalidation))
+                               delivery, ingestion, invalidation, copilot))
     finally:
         pool.close()
     return 0
