@@ -12,7 +12,7 @@
   "paths": {
     "/api/v1/internal/ai-read/event-access-decisions": {
       "post": {
-        "description": "Caller ai-service: service JWT typ=service, aud=event-service, sub=ai-service, scope event:access-decision. Public means publicById/PUBLISHED. Unknown and hidden events return the same deny answer without private metadata; ownerRef is null.",
+        "description": "Caller ai-service: service JWT typ=service, aud=event-service, sub=ai-service, scope event:access-decision. Public means publicById/PUBLISHED. COPILOT_CONTEXT requires actingUserRef and checks current ownership with the same semantics as KNOWLEDGE_MANAGE. Unknown and hidden events return the same deny answer without private metadata; ownerRef is null.",
         "security": [
           {
             "serviceJwt": []
@@ -159,7 +159,8 @@
           "action": {
             "enum": [
               "RAG_READ_PUBLIC",
-              "KNOWLEDGE_MANAGE"
+              "KNOWLEDGE_MANAGE",
+              "COPILOT_CONTEXT"
             ]
           },
           "actingUserRef": {
@@ -176,7 +177,7 @@
             "if": {
               "properties": {
                 "action": {
-                  "const": "KNOWLEDGE_MANAGE"
+                  "enum": ["KNOWLEDGE_MANAGE", "COPILOT_CONTEXT"]
                 }
               }
             },
@@ -206,7 +207,8 @@
           "action": {
             "enum": [
               "RAG_READ_PUBLIC",
-              "KNOWLEDGE_MANAGE"
+              "KNOWLEDGE_MANAGE",
+              "COPILOT_CONTEXT"
             ]
           },
           "allowed": {
@@ -258,7 +260,7 @@
                   "const": true
                 },
                 "action": {
-                  "const": "KNOWLEDGE_MANAGE"
+                  "enum": ["KNOWLEDGE_MANAGE", "COPILOT_CONTEXT"]
                 }
               }
             },

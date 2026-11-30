@@ -1,0 +1,6 @@
+{
+  "code": "AI_ARTIFACT_EXPIRED",
+  "message": "Bản nháp đã hết hạn. Hãy nhập yêu cầu mới.",
+  "correlationId": "copilot-example",
+  "details": []
+}

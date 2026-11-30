@@ -1,0 +1,3025 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Organizer Copilot and AI settings",
+    "version": "1.0.0",
+    "description": "P5 draft generations, requester-only banner images and admin banner quota settings."
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/v1/ai/organizer/generations": {
+      "post": {
+        "operationId": "createCopilotGeneration",
+        "summary": "Create a Copilot generation",
+        "description": "ORGANIZER only. Optional Event context requires a current owner decision and dependency failures deny access. This command produces a draft for preview and never writes owner resources or sends marketing.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "description": "Required for this command. Keys are scoped to actor and operation. Replays are retained for at least seven days and current permission is rechecked. Use the same key after an unknown outcome. Reusing the key with a different normalized body returns 409 IDEMPOTENCY_CONFLICT.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateGeneration"
+              },
+              "examples": {
+                "draft": {
+                  "value": {
+                    "type": "EVENT_DRAFT",
+                    "brief": "Soạn bản nháp buổi thực hành in thủ công.",
+                    "locale": "vi-VN",
+                    "timezone": "Asia/Ho_Chi_Minh",
+                    "formRevision": 2
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Same key and body replay the same generation after current permission is checked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Generation"
+                },
+                "examples": {
+                  "queued": {
+                    "externalValue": "./copilot-queued.example.json"
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Queued generation.",
+            "headers": {
+              "Location": {
+                "required": true,
+                "description": "Public GET path for the accepted generation.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference",
+                  "pattern": "^/api/v1/ai/organizer/generations/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Generation"
+                },
+                "examples": {
+                  "queued": {
+                    "externalValue": "./copilot-queued.example.json"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationRequired"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the required role or feature permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureForbidden"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Same key with a different normalized body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyConflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or unknown input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputInvalid"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Daily banner or run quota exhausted, or the system-wide image allowance is exhausted. Banner and image-system quotas reset at midnight UTC.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds until retry.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaExceeded"
+                },
+                "examples": {
+                  "banner-quota": {
+                    "externalValue": "./copilot-banner-quota.example.json"
+                  },
+                  "image-system-quota": {
+                    "externalValue": "./copilot-image-system-quota.example.json"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Copilot is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Disabled"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/organizer/generations/{id}": {
+      "get": {
+        "operationId": "getCopilotGeneration",
+        "summary": "Get a Copilot generation",
+        "description": "ORGANIZER requester only. Recheck current Event ownership for bound generations and deny access when ownership cannot be verified.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current generation projection. Only SUCCEEDED contains an artifact.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Generation"
+                },
+                "examples": {
+                  "event-draft": {
+                    "externalValue": "./copilot-event-draft.example.json"
+                  },
+                  "description": {
+                    "externalValue": "./copilot-description.example.json"
+                  },
+                  "schedule": {
+                    "externalValue": "./copilot-schedule.example.json"
+                  },
+                  "timeline": {
+                    "externalValue": "./copilot-timeline.example.json"
+                  },
+                  "checklist": {
+                    "externalValue": "./copilot-checklist.example.json"
+                  },
+                  "banner": {
+                    "externalValue": "./copilot-banner.example.json"
+                  },
+                  "marketing-email": {
+                    "externalValue": "./copilot-marketing-email.example.json"
+                  },
+                  "marketing-social": {
+                    "externalValue": "./copilot-marketing-social.example.json"
+                  },
+                  "announcement": {
+                    "externalValue": "./copilot-announcement.example.json"
+                  },
+                  "queued": {
+                    "externalValue": "./copilot-queued.example.json"
+                  },
+                  "failed": {
+                    "externalValue": "./copilot-failed.example.json"
+                  },
+                  "cancelled": {
+                    "externalValue": "./copilot-cancelled.example.json"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationRequired"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the required role or feature permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureForbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource does not exist or is not accessible to this requester.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFound"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Artifact expired or retained input was purged. Submit a new brief to generate again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactExpired"
+                },
+                "examples": {
+                  "artifact-expired": {
+                    "externalValue": "./copilot-artifact-expired.example.json"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/organizer/generations/{id}/cancel": {
+      "post": {
+        "operationId": "cancelCopilotGeneration",
+        "summary": "Cancel a Copilot generation",
+        "description": "ORGANIZER requester only. A current version can cancel an active generation and purge its brief and artifact. Terminal success cannot be cancelled.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "description": "Required for this command. Keys are scoped to actor and operation. Replays are retained for at least seven days and current permission is rechecked. Use the same key after an unknown outcome. Reusing the key with a different normalized body returns 409 IDEMPOTENCY_CONFLICT.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationVersion"
+              },
+              "examples": {
+                "cancel": {
+                  "value": {
+                    "expectedVersion": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelled generation or same-key replay.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Generation"
+                },
+                "examples": {
+                  "cancelled": {
+                    "externalValue": "./copilot-cancelled.example.json"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationRequired"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the required role or feature permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureForbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource does not exist or is not accessible to this requester.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFound"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version/state changed or the idempotency key was reused with a different body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandConflict"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Artifact expired or retained input was purged. Submit a new brief to generate again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactExpired"
+                },
+                "examples": {
+                  "artifact-expired": {
+                    "externalValue": "./copilot-artifact-expired.example.json"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid command input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputInvalid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/organizer/generations/{id}/retry": {
+      "post": {
+        "operationId": "retryCopilotGeneration",
+        "summary": "Retry a Copilot generation",
+        "description": "ORGANIZER requester only. Recheck current Event ownership and retained input. A retryable failure produces a new generation with a new ID and retryOf referencing the original. A same-key replay returns the already accepted retry.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "description": "Required for this command. Keys are scoped to actor and operation. Replays are retained for at least seven days and current permission is rechecked. Use the same key after an unknown outcome. Reusing the key with a different normalized body returns 409 IDEMPOTENCY_CONFLICT.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerationVersion"
+              },
+              "examples": {
+                "retry": {
+                  "value": {
+                    "expectedVersion": 3
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replay of the retry generation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryGeneration"
+                },
+                "examples": {
+                  "retry-accepted": {
+                    "externalValue": "./copilot-retry-accepted.example.json"
+                  }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "New retry generation.",
+            "headers": {
+              "Location": {
+                "required": true,
+                "description": "Public GET path for the accepted generation.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference",
+                  "pattern": "^/api/v1/ai/organizer/generations/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryGeneration"
+                },
+                "examples": {
+                  "retry-accepted": {
+                    "externalValue": "./copilot-retry-accepted.example.json"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationRequired"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the required role or feature permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureForbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource does not exist or is not accessible to this requester.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFound"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version/state changed or the idempotency key was reused with a different body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandConflict"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Artifact expired or retained input was purged. Submit a new brief to generate again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactExpired"
+                },
+                "examples": {
+                  "artifact-expired": {
+                    "externalValue": "./copilot-artifact-expired.example.json"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid command input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputInvalid"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Daily banner or run quota exhausted, or the system-wide image allowance is exhausted. Banner and image-system quotas reset at midnight UTC.",
+            "headers": {
+              "Retry-After": {
+                "required": true,
+                "description": "Seconds until retry.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuotaExceeded"
+                },
+                "examples": {
+                  "banner-quota": {
+                    "externalValue": "./copilot-banner-quota.example.json"
+                  },
+                  "image-system-quota": {
+                    "externalValue": "./copilot-image-system-quota.example.json"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Copilot is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Disabled"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/organizer/generations/{id}/images/{imageId}": {
+      "get": {
+        "operationId": "getCopilotImage",
+        "summary": "Read a draft banner image",
+        "description": "Authenticated ORGANIZER requester only, with current ownership for bound Event context. Image bytes expire and are purged with the artifact.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "imageId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Draft image bytes.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationRequired"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the required role or feature permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureForbidden"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource does not exist or is not accessible to this requester.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFound"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Artifact expired or retained input was purged. Submit a new brief to generate again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactExpired"
+                },
+                "examples": {
+                  "artifact-expired": {
+                    "externalValue": "./copilot-artifact-expired.example.json"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings/ai": {
+      "get": {
+        "operationId": "getAiSettings",
+        "summary": "List AI settings",
+        "description": "ADMIN only.",
+        "responses": {
+          "200": {
+            "description": "AI settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiSettings"
+                },
+                "examples": {
+                  "admin-settings-get": {
+                    "externalValue": "./copilot-admin-settings-get.example.json"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationRequired"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the required role or feature permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureForbidden"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "updateAiSetting",
+        "summary": "Update the daily banner limit",
+        "description": "ADMIN only. The new limit applies from the next generation. The current day retains its usage count.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "description": "Required for this command. Keys are scoped to actor and operation. Replays are retained for at least seven days and current permission is rechecked. Use the same key after an unknown outcome. Reusing the key with a different normalized body returns 409 IDEMPOTENCY_CONFLICT.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiSetting"
+              },
+              "examples": {
+                "update": {
+                  "externalValue": "./copilot-admin-settings-post.example.json"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Setting saved or same-key replay. The response body is empty. Read the current value through GET."
+          },
+          "401": {
+            "description": "Access JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationRequired"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the required role or feature permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureForbidden"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Same key with a different normalized body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyConflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid setting key, type or value.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputInvalid"
+                },
+                "examples": {
+                  "settings-invalid": {
+                    "externalValue": "./copilot-settings-invalid.example.json"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Public access JWT via the API Gateway."
+      }
+    },
+    "schemas": {
+      "GenerationType": {
+        "type": "string",
+        "enum": [
+          "EVENT_DRAFT",
+          "DESCRIPTION",
+          "SCHEDULE",
+          "TIMELINE",
+          "CHECKLIST",
+          "BANNER",
+          "MARKETING_EMAIL",
+          "MARKETING_SOCIAL",
+          "ANNOUNCEMENT"
+        ]
+      },
+      "EventDraftConstraints": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxAttendees": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "venue": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1
+          },
+          "city": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "eventFormat": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "existingContent": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "CreateEventDraftGeneration": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "EVENT_DRAFT"
+          },
+          "brief": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "vi-VN",
+              "en-US"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Valid IANA timezone. The server checks membership in the IANA timezone database."
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/EventDraftConstraints"
+          },
+          "formRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Client form revision echoed unchanged for stale-apply detection."
+          }
+        },
+        "required": [
+          "type",
+          "brief",
+          "locale",
+          "timezone"
+        ]
+      },
+      "DescriptionConstraints": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eventFormat": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "existingContent": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "CreateDescriptionGeneration": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "DESCRIPTION"
+          },
+          "brief": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "vi-VN",
+              "en-US"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Valid IANA timezone. The server checks membership in the IANA timezone database."
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/DescriptionConstraints"
+          },
+          "formRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Client form revision echoed unchanged for stale-apply detection."
+          }
+        },
+        "required": [
+          "type",
+          "brief",
+          "locale",
+          "timezone"
+        ]
+      },
+      "ScheduleConstraints": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "eventFormat": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "existingContent": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "CreateScheduleGeneration": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "SCHEDULE"
+          },
+          "brief": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "vi-VN",
+              "en-US"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Valid IANA timezone. The server checks membership in the IANA timezone database."
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/ScheduleConstraints"
+          },
+          "formRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Client form revision echoed unchanged for stale-apply detection."
+          }
+        },
+        "required": [
+          "type",
+          "brief",
+          "locale",
+          "timezone"
+        ]
+      },
+      "TimelineConstraints": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "maxItems": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "existingContent": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "CreateTimelineGeneration": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "TIMELINE"
+          },
+          "brief": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "vi-VN",
+              "en-US"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Valid IANA timezone. The server checks membership in the IANA timezone database."
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/TimelineConstraints"
+          },
+          "formRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Client form revision echoed unchanged for stale-apply detection."
+          }
+        },
+        "required": [
+          "type",
+          "brief",
+          "locale",
+          "timezone"
+        ]
+      },
+      "ChecklistConstraints": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "startDate": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "eventFormat": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxAttendees": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "maxItems": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "existingContent": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "CreateChecklistGeneration": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "CHECKLIST"
+          },
+          "brief": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "vi-VN",
+              "en-US"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Valid IANA timezone. The server checks membership in the IANA timezone database."
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/ChecklistConstraints"
+          },
+          "formRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Client form revision echoed unchanged for stale-apply detection."
+          }
+        },
+        "required": [
+          "type",
+          "brief",
+          "locale",
+          "timezone"
+        ]
+      },
+      "BannerConstraints": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "type": "string",
+            "minLength": 1
+          },
+          "eventFormat": {
+            "type": "string",
+            "minLength": 1
+          },
+          "city": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "tone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "existingContent": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "CreateBannerGeneration": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "BANNER"
+          },
+          "brief": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "vi-VN",
+              "en-US"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Valid IANA timezone. The server checks membership in the IANA timezone database."
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/BannerConstraints"
+          },
+          "formRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Client form revision echoed unchanged for stale-apply detection."
+          }
+        },
+        "required": [
+          "type",
+          "brief",
+          "locale",
+          "timezone"
+        ]
+      },
+      "MarketingEmailConstraints": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "existingContent": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "CreateMarketingEmailGeneration": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "MARKETING_EMAIL"
+          },
+          "brief": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "vi-VN",
+              "en-US"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Valid IANA timezone. The server checks membership in the IANA timezone database."
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/MarketingEmailConstraints"
+          },
+          "formRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Client form revision echoed unchanged for stale-apply detection."
+          }
+        },
+        "required": [
+          "type",
+          "brief",
+          "locale",
+          "timezone"
+        ]
+      },
+      "MarketingSocialConstraints": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "existingContent": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "CreateMarketingSocialGeneration": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "MARKETING_SOCIAL"
+          },
+          "brief": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "vi-VN",
+              "en-US"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Valid IANA timezone. The server checks membership in the IANA timezone database."
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/MarketingSocialConstraints"
+          },
+          "formRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Client form revision echoed unchanged for stale-apply detection."
+          }
+        },
+        "required": [
+          "type",
+          "brief",
+          "locale",
+          "timezone"
+        ]
+      },
+      "AnnouncementConstraints": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "existingContent": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "CreateAnnouncementGeneration": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "ANNOUNCEMENT"
+          },
+          "brief": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "vi-VN",
+              "en-US"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Valid IANA timezone. The server checks membership in the IANA timezone database."
+          },
+          "eventId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/AnnouncementConstraints"
+          },
+          "formRevision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Client form revision echoed unchanged for stale-apply detection."
+          }
+        },
+        "required": [
+          "type",
+          "brief",
+          "locale",
+          "timezone"
+        ]
+      },
+      "CreateGeneration": {
+        "description": "JSON request body up to 1 MiB. Event references are opaque and must belong to the authenticated organizer. Existing content and audience descriptions exclude attendee contact lists.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CreateEventDraftGeneration"
+          },
+          {
+            "$ref": "#/components/schemas/CreateDescriptionGeneration"
+          },
+          {
+            "$ref": "#/components/schemas/CreateScheduleGeneration"
+          },
+          {
+            "$ref": "#/components/schemas/CreateTimelineGeneration"
+          },
+          {
+            "$ref": "#/components/schemas/CreateChecklistGeneration"
+          },
+          {
+            "$ref": "#/components/schemas/CreateBannerGeneration"
+          },
+          {
+            "$ref": "#/components/schemas/CreateMarketingEmailGeneration"
+          },
+          {
+            "$ref": "#/components/schemas/CreateMarketingSocialGeneration"
+          },
+          {
+            "$ref": "#/components/schemas/CreateAnnouncementGeneration"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "EVENT_DRAFT": "#/components/schemas/CreateEventDraftGeneration",
+            "DESCRIPTION": "#/components/schemas/CreateDescriptionGeneration",
+            "SCHEDULE": "#/components/schemas/CreateScheduleGeneration",
+            "TIMELINE": "#/components/schemas/CreateTimelineGeneration",
+            "CHECKLIST": "#/components/schemas/CreateChecklistGeneration",
+            "BANNER": "#/components/schemas/CreateBannerGeneration",
+            "MARKETING_EMAIL": "#/components/schemas/CreateMarketingEmailGeneration",
+            "MARKETING_SOCIAL": "#/components/schemas/CreateMarketingSocialGeneration",
+            "ANNOUNCEMENT": "#/components/schemas/CreateAnnouncementGeneration"
+          }
+        }
+      },
+      "GenerationVersion": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "expectedVersion"
+        ]
+      },
+      "EventDraftArtifact": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "shortDesc": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Valid IANA timezone. The server checks membership in the IANA timezone database."
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "shortDesc",
+          "tags",
+          "timezone"
+        ]
+      },
+      "DescriptionArtifact": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "shortDesc": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "description",
+          "shortDesc"
+        ]
+      },
+      "ScheduleItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "clientItemId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "sortOrder": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clientItemId",
+          "title",
+          "startTime",
+          "endTime",
+          "sortOrder"
+        ]
+      },
+      "ScheduleArtifact": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleItem"
+            },
+            "maxItems": 30
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "TimelineItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "clientItemId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "endTime": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resourceRef": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "clientItemId",
+          "title",
+          "startTime"
+        ]
+      },
+      "TimelineArtifact": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ChecklistArtifactItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "clientItemId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "dueAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "Z$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assigneeSuggestion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "clientItemId",
+          "title",
+          "category"
+        ]
+      },
+      "ChecklistArtifact": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChecklistArtifactItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "BannerImage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "imageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri-reference",
+            "pattern": "^/api/v1/ai/organizer/generations/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/images/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "description": "Authenticated image GET path for this generation and image. Requester access ends with artifact expiry."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "mimeType": {
+            "type": "string",
+            "enum": [
+              "image/png",
+              "image/jpeg"
+            ]
+          }
+        },
+        "required": [
+          "imageId",
+          "url",
+          "expiresAt",
+          "width",
+          "height",
+          "mimeType"
+        ]
+      },
+      "BannerArtifact": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BannerImage"
+            },
+            "minItems": 1,
+            "maxItems": 4
+          },
+          "aiGenerated": {
+            "type": "boolean",
+            "const": true
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "cloudflare",
+              "google"
+            ]
+          }
+        },
+        "required": [
+          "images",
+          "aiGenerated",
+          "provider"
+        ]
+      },
+      "MarketingEmailArtifact": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "type": "string",
+            "minLength": 1
+          },
+          "preheader": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bodyText": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "subject",
+          "bodyText"
+        ]
+      },
+      "MarketingSocialArtifact": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "headline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bodyText": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "bodyText"
+        ]
+      },
+      "AnnouncementArtifact": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "headline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bodyText": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "bodyText"
+        ]
+      },
+      "GenerationWarning": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "const": "SAFETY_FILTERED"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "const": "SCHEDULE_OVERLAP"
+              },
+              "clientItemIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 2,
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "code",
+              "clientItemIds"
+            ]
+          }
+        ]
+      },
+      "Generation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "$ref": "#/components/schemas/GenerationType"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "SUCCEEDED",
+              "FAILED",
+              "CANCELLED",
+              "EXPIRED"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "artifact": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "missingFields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "assumptions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GenerationWarning"
+            }
+          },
+          "sourceRevision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "formRevision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Client form revision echoed unchanged for stale-apply detection."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errorCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "AI_OUTPUT_INVALID",
+                  "AI_TIMEOUT",
+                  "AI_PROVIDER_UNAVAILABLE",
+                  "AI_CONTEXT_REVOKED",
+                  "AI_BUDGET_UNAVAILABLE",
+                  "AI_CANCELLED",
+                  "AI_QUOTA_EXCEEDED",
+                  "AI_ARTIFACT_EXPIRED"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "retryOf": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "status",
+          "version",
+          "createdAt",
+          "expiresAt",
+          "artifact",
+          "missingFields",
+          "assumptions",
+          "warnings",
+          "errorCode",
+          "retryable"
+        ],
+        "description": "Draft-only result. The server validates syntax and domain rules before success, including owner field limits, real IANA timezone, ordered dates, deadline no later than event start, and schedule items within the event window. Schedule overlaps remain valid and emit SCHEDULE_OVERLAP with the affected client item IDs. Missing date or venue facts use null and missingFields. Unverified claims stay in assumptions. Output is limited to 3,000 tokens with one schema repair at most. Invalid output fails with AI_OUTPUT_INVALID. Artifact and retained input expire and are purged after 24 hours or cancel.",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "SUCCEEDED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "errorCode": {
+                  "type": "null"
+                },
+                "retryable": {
+                  "const": false
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "artifact": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "EVENT_DRAFT"
+                },
+                "status": {
+                  "const": "SUCCEEDED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "artifact": {
+                  "$ref": "#/components/schemas/EventDraftArtifact"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "DESCRIPTION"
+                },
+                "status": {
+                  "const": "SUCCEEDED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "artifact": {
+                  "$ref": "#/components/schemas/DescriptionArtifact"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "SCHEDULE"
+                },
+                "status": {
+                  "const": "SUCCEEDED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "artifact": {
+                  "$ref": "#/components/schemas/ScheduleArtifact"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "TIMELINE"
+                },
+                "status": {
+                  "const": "SUCCEEDED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "artifact": {
+                  "$ref": "#/components/schemas/TimelineArtifact"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "CHECKLIST"
+                },
+                "status": {
+                  "const": "SUCCEEDED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "artifact": {
+                  "$ref": "#/components/schemas/ChecklistArtifact"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "BANNER"
+                },
+                "status": {
+                  "const": "SUCCEEDED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "artifact": {
+                  "$ref": "#/components/schemas/BannerArtifact"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "MARKETING_EMAIL"
+                },
+                "status": {
+                  "const": "SUCCEEDED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "artifact": {
+                  "$ref": "#/components/schemas/MarketingEmailArtifact"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "MARKETING_SOCIAL"
+                },
+                "status": {
+                  "const": "SUCCEEDED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "artifact": {
+                  "$ref": "#/components/schemas/MarketingSocialArtifact"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "ANNOUNCEMENT"
+                },
+                "status": {
+                  "const": "SUCCEEDED"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "artifact": {
+                  "$ref": "#/components/schemas/AnnouncementArtifact"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "FAILED"
+                }
+              },
+              "required": [
+                "status"
+              ]
+            },
+            "then": {
+              "properties": {
+                "errorCode": {
+                  "type": "string",
+                  "enum": [
+                    "AI_OUTPUT_INVALID",
+                    "AI_TIMEOUT",
+                    "AI_PROVIDER_UNAVAILABLE",
+                    "AI_CONTEXT_REVOKED",
+                    "AI_BUDGET_UNAVAILABLE",
+                    "AI_QUOTA_EXCEEDED",
+                    "AI_ARTIFACT_EXPIRED"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "CANCELLED"
+                }
+              },
+              "required": [
+                "status"
+              ]
+            },
+            "then": {
+              "properties": {
+                "retryable": {
+                  "const": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "BANNER"
+                },
+                "status": {
+                  "const": "SUCCEEDED"
+                },
+                "artifact": {
+                  "properties": {
+                    "images": {
+                      "maxItems": 3
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "warnings": {
+                  "contains": {
+                    "properties": {
+                      "code": {
+                        "const": "SAFETY_FILTERED"
+                      }
+                    },
+                    "required": [
+                      "code"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "RetryGeneration": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Generation"
+          },
+          {
+            "required": [
+              "retryOf"
+            ]
+          }
+        ]
+      },
+      "AuthenticationRequired": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "AUTHENTICATION_REQUIRED"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "field",
+                "reason"
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      },
+      "FeatureForbidden": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "AI_FEATURE_FORBIDDEN"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "field",
+                "reason"
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      },
+      "NotFound": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "RESOURCE_NOT_FOUND"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "field",
+                "reason"
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      },
+      "ArtifactExpired": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "AI_ARTIFACT_EXPIRED"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "field",
+                "reason"
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      },
+      "IdempotencyConflict": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "IDEMPOTENCY_CONFLICT"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "field",
+                "reason"
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      },
+      "InputInvalid": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "AI_INPUT_INVALID"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "field",
+                "reason"
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      },
+      "Disabled": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "AI_DISABLED"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "field",
+                "reason"
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      },
+      "CommandConflict": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "VERSION_CONFLICT",
+              "IDEMPOTENCY_CONFLICT"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "field",
+                "reason"
+              ]
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      },
+      "QuotaExceeded": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "AI_QUOTA_EXCEEDED"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "const": "quota"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "BANNER_DAILY_LIMIT",
+                        "DAILY_RUN_LIMIT"
+                      ]
+                    },
+                    "resetAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "Z$"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "reason",
+                    "resetAt"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "field": {
+                      "const": "quota"
+                    },
+                    "reason": {
+                      "const": "IMAGE_SYSTEM_QUOTA"
+                    },
+                    "resetAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "Z$"
+                    },
+                    "scope": {
+                      "const": "SYSTEM"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "reason",
+                    "resetAt",
+                    "scope"
+                  ]
+                }
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 1
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      },
+      "AiSetting": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "settingKey": {
+            "type": "string",
+            "const": "banner.dailyGenerationsPerOrganizer"
+          },
+          "settingValue": {
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8",
+              "9",
+              "10"
+            ],
+            "description": "Integer setting encoded as a decimal string. Default is 5."
+          },
+          "valueType": {
+            "type": "string",
+            "const": "integer"
+          }
+        },
+        "required": [
+          "settingKey",
+          "settingValue",
+          "valueType"
+        ]
+      },
+      "AiSettings": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AiSetting"
+        }
+      }
+    }
+  }
+}

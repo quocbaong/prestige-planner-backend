@@ -1,0 +1,2646 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Organizer Event owner saves",
+    "version": "1.0.0",
+    "description": "Organizer-only Event and child item saves after explicit confirmation. For partial saves, keep the Event ID and saved-item mapping, then resume only missing items."
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/v1/organizer/events": {
+      "post": {
+        "summary": "Create an Event draft",
+        "description": "Create the Event first after explicit organizer confirmation. Save child items using the returned Event ID and a separate stable key per item.",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "description": "Optional on the wire. The web client always sends it. Keys are scoped to actor and operation. Replays are retained for at least seven days and current permission is rechecked. Use the same key after an unknown outcome. Reusing the key with a different normalized body returns 409 IDEMPOTENCY_CONFLICT.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEvent"
+              },
+              "examples": {
+                "create": {
+                  "value": {
+                    "title": "Xưởng in thủ công",
+                    "description": "Buổi thực hành in thủ công.",
+                    "venue": "Phòng thực hành",
+                    "address": "Trung tâm nghệ thuật",
+                    "city": "Huế",
+                    "startDate": "2026-12-05T02:00:00Z",
+                    "endDate": "2026-12-05T03:00:00Z",
+                    "timezone": "Asia/Ho_Chi_Minh"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Same key and normalized body replay the same resource after the current owner check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedEvent"
+                },
+                "examples": {
+                  "replay": {
+                    "value": {
+                      "title": "Xưởng in thủ công",
+                      "description": "Buổi thực hành in thủ công.",
+                      "venue": "Phòng thực hành",
+                      "address": "Trung tâm nghệ thuật",
+                      "city": "Huế",
+                      "startDate": "2026-12-05T02:00:00Z",
+                      "endDate": "2026-12-05T03:00:00Z",
+                      "timezone": "Asia/Ho_Chi_Minh",
+                      "id": "00000000-0000-4000-8000-000000000021",
+                      "version": 0,
+                      "status": "DRAFT",
+                      "createdAt": "2026-11-29T08:00:00Z",
+                      "updatedAt": "2026-11-29T08:00:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedEvent"
+                },
+                "examples": {
+                  "created": {
+                    "value": {
+                      "title": "Xưởng in thủ công",
+                      "description": "Buổi thực hành in thủ công.",
+                      "venue": "Phòng thực hành",
+                      "address": "Trung tâm nghệ thuật",
+                      "city": "Huế",
+                      "startDate": "2026-12-05T02:00:00Z",
+                      "endDate": "2026-12-05T03:00:00Z",
+                      "timezone": "Asia/Ho_Chi_Minh",
+                      "id": "00000000-0000-4000-8000-000000000021",
+                      "version": 0,
+                      "status": "DRAFT",
+                      "createdAt": "2026-11-29T08:00:00Z",
+                      "updatedAt": "2026-11-29T08:00:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed."
+          },
+          "401": {
+            "description": "Access JWT required."
+          },
+          "403": {
+            "description": "Organizer permission required."
+          },
+          "404": {
+            "description": "Resource is absent or outside the organizer’s ownership."
+          },
+          "409": {
+            "description": "Same key with a different normalized body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyConflict"
+                },
+                "examples": {
+                  "conflict": {
+                    "value": {
+                      "code": "IDEMPOTENCY_CONFLICT",
+                      "message": "The key was already used with a different body.",
+                      "correlationId": "owner-save-example",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizer/events/{id}": {
+      "get": {
+        "summary": "Read an organizer-owned Event",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event and its current version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                },
+                "examples": {
+                  "current": {
+                    "value": {
+                      "title": "Xưởng in thủ công",
+                      "description": "Buổi thực hành in thủ công.",
+                      "venue": "Phòng thực hành",
+                      "address": "Trung tâm nghệ thuật",
+                      "city": "Huế",
+                      "startDate": "2026-12-05T02:00:00Z",
+                      "endDate": "2026-12-05T03:00:00Z",
+                      "timezone": "Asia/Ho_Chi_Minh",
+                      "id": "00000000-0000-4000-8000-000000000021",
+                      "version": 0,
+                      "status": "DRAFT",
+                      "createdAt": "2026-11-29T08:00:00Z",
+                      "updatedAt": "2026-11-29T08:00:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access JWT required."
+          },
+          "403": {
+            "description": "Organizer permission required."
+          },
+          "404": {
+            "description": "Resource is absent or outside the organizer’s ownership."
+          }
+        }
+      },
+      "put": {
+        "summary": "Update an organizer-owned Event",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEvent"
+              },
+              "examples": {
+                "edit": {
+                  "value": {
+                    "title": "Xưởng in thủ công theo nhóm",
+                    "expectedVersion": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "When supplied, expectedVersion must match the current Event version. A mismatch leaves the Event unchanged. The version increases with a successful update.",
+        "responses": {
+          "200": {
+            "description": "Updated Event and its current version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                },
+                "examples": {
+                  "updated": {
+                    "value": {
+                      "title": "Xưởng in thủ công theo nhóm",
+                      "description": "Buổi thực hành in thủ công.",
+                      "venue": "Phòng thực hành",
+                      "address": "Trung tâm nghệ thuật",
+                      "city": "Huế",
+                      "startDate": "2026-12-05T02:00:00Z",
+                      "endDate": "2026-12-05T03:00:00Z",
+                      "timezone": "Asia/Ho_Chi_Minh",
+                      "id": "00000000-0000-4000-8000-000000000021",
+                      "version": 1,
+                      "status": "DRAFT",
+                      "createdAt": "2026-11-29T08:00:00Z",
+                      "updatedAt": "2026-11-29T09:00:00Z"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed."
+          },
+          "401": {
+            "description": "Access JWT required."
+          },
+          "403": {
+            "description": "Organizer permission required."
+          },
+          "404": {
+            "description": "Resource is absent or outside the organizer’s ownership."
+          },
+          "409": {
+            "description": "Expected version differs from the current version. No write occurred.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionConflict"
+                },
+                "examples": {
+                  "conflict": {
+                    "value": {
+                      "code": "VERSION_CONFLICT",
+                      "message": "The Event was updated. Reload before saving.",
+                      "correlationId": "owner-save-example",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizer/events/{eventId}/schedules": {
+      "post": {
+        "summary": "Create a schedule item",
+        "description": "Map the artifact clientItemId to the returned ID on the client. Retry only unsaved items using their original keys.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "description": "Optional on the wire. The web client always sends it. Keys are scoped to actor and operation. Replays are retained for at least seven days and current permission is rechecked. Use the same key after an unknown outcome. Reusing the key with a different normalized body returns 409 IDEMPOTENCY_CONFLICT.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSchedule"
+              },
+              "examples": {
+                "create": {
+                  "value": {
+                    "title": "Thực hành in",
+                    "startTime": "2026-12-05T02:00:00Z",
+                    "endTime": "2026-12-05T03:00:00Z",
+                    "sortOrder": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Same key and normalized body replay the same resource after the current owner check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                },
+                "examples": {
+                  "replay": {
+                    "value": {
+                      "title": "Thực hành in",
+                      "startTime": "2026-12-05T02:00:00Z",
+                      "endTime": "2026-12-05T03:00:00Z",
+                      "sortOrder": 0,
+                      "id": "00000000-0000-4000-8000-000000000022",
+                      "eventId": "00000000-0000-4000-8000-000000000021",
+                      "createdAt": "2026-11-29T08:00:00Z",
+                      "updatedAt": "2026-11-29T08:00:00Z",
+                      "description": null,
+                      "speaker": null,
+                      "location": null,
+                      "icon": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                },
+                "examples": {
+                  "created": {
+                    "value": {
+                      "title": "Thực hành in",
+                      "startTime": "2026-12-05T02:00:00Z",
+                      "endTime": "2026-12-05T03:00:00Z",
+                      "sortOrder": 0,
+                      "id": "00000000-0000-4000-8000-000000000022",
+                      "eventId": "00000000-0000-4000-8000-000000000021",
+                      "createdAt": "2026-11-29T08:00:00Z",
+                      "updatedAt": "2026-11-29T08:00:00Z",
+                      "description": null,
+                      "speaker": null,
+                      "location": null,
+                      "icon": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed."
+          },
+          "401": {
+            "description": "Access JWT required."
+          },
+          "403": {
+            "description": "Organizer permission required."
+          },
+          "404": {
+            "description": "Resource is absent or outside the organizer’s ownership."
+          },
+          "409": {
+            "description": "Same key with a different normalized body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyConflict"
+                },
+                "examples": {
+                  "conflict": {
+                    "value": {
+                      "code": "IDEMPOTENCY_CONFLICT",
+                      "message": "The key was already used with a different body.",
+                      "correlationId": "owner-save-example",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizer/events/{eventId}/timelines": {
+      "post": {
+        "summary": "Create a timeline item",
+        "description": "For a Copilot item, send title, description, dueDate from endTime or startTime, status PENDING and progress 0.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "description": "Optional on the wire. The web client always sends it. Keys are scoped to actor and operation. Replays are retained for at least seven days and current permission is rechecked. Use the same key after an unknown outcome. Reusing the key with a different normalized body returns 409 IDEMPOTENCY_CONFLICT.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTimeline"
+              },
+              "examples": {
+                "create": {
+                  "value": {
+                    "title": "Chuẩn bị dụng cụ",
+                    "description": "Kiểm tra bàn in.",
+                    "dueDate": "2026-12-05T02:00:00Z",
+                    "status": "PENDING",
+                    "progress": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Same key and normalized body replay the same resource after the current owner check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Timeline"
+                },
+                "examples": {
+                  "replay": {
+                    "value": {
+                      "title": "Chuẩn bị dụng cụ",
+                      "description": "Kiểm tra bàn in.",
+                      "dueDate": "2026-12-05T02:00:00Z",
+                      "status": "PENDING",
+                      "progress": 0,
+                      "id": "00000000-0000-4000-8000-000000000022",
+                      "eventId": "00000000-0000-4000-8000-000000000021",
+                      "createdAt": "2026-11-29T08:00:00Z",
+                      "updatedAt": "2026-11-29T08:00:00Z",
+                      "assignee": null,
+                      "priority": "NORMAL",
+                      "sortOrder": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Timeline"
+                },
+                "examples": {
+                  "created": {
+                    "value": {
+                      "title": "Chuẩn bị dụng cụ",
+                      "description": "Kiểm tra bàn in.",
+                      "dueDate": "2026-12-05T02:00:00Z",
+                      "status": "PENDING",
+                      "progress": 0,
+                      "id": "00000000-0000-4000-8000-000000000022",
+                      "eventId": "00000000-0000-4000-8000-000000000021",
+                      "createdAt": "2026-11-29T08:00:00Z",
+                      "updatedAt": "2026-11-29T08:00:00Z",
+                      "assignee": null,
+                      "priority": "NORMAL",
+                      "sortOrder": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed."
+          },
+          "401": {
+            "description": "Access JWT required."
+          },
+          "403": {
+            "description": "Organizer permission required."
+          },
+          "404": {
+            "description": "Resource is absent or outside the organizer’s ownership."
+          },
+          "409": {
+            "description": "Same key with a different normalized body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyConflict"
+                },
+                "examples": {
+                  "conflict": {
+                    "value": {
+                      "code": "IDEMPOTENCY_CONFLICT",
+                      "message": "The key was already used with a different body.",
+                      "correlationId": "owner-save-example",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizer/events/{eventId}/checklist-items": {
+      "get": {
+        "summary": "List checklist items for an owned Event",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Checklist items.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChecklistItem"
+                  }
+                },
+                "examples": {
+                  "checklist": {
+                    "value": [
+                      {
+                        "title": "Kiểm tra vật liệu",
+                        "note": "Chuẩn bị",
+                        "dueDate": "2026-12-05T02:00:00Z",
+                        "sortOrder": 0,
+                        "id": "00000000-0000-4000-8000-000000000022",
+                        "eventId": "00000000-0000-4000-8000-000000000021",
+                        "createdAt": "2026-11-29T08:00:00Z",
+                        "updatedAt": "2026-11-29T08:00:00Z",
+                        "completed": false
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access JWT required."
+          },
+          "403": {
+            "description": "Organizer permission required."
+          },
+          "404": {
+            "description": "Resource is absent or outside the organizer’s ownership."
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a checklist item",
+        "description": "For a Copilot item, map dueAt to dueDate and category to note. Store assignee suggestions only in the preview. New items start incomplete.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "description": "Optional on the wire. The web client always sends it. Keys are scoped to actor and operation. Replays are retained for at least seven days and current permission is rechecked. Use the same key after an unknown outcome. Reusing the key with a different normalized body returns 409 IDEMPOTENCY_CONFLICT.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9._:-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateChecklistItem"
+              },
+              "examples": {
+                "create": {
+                  "value": {
+                    "title": "Kiểm tra vật liệu",
+                    "note": "Chuẩn bị",
+                    "dueDate": "2026-12-05T02:00:00Z",
+                    "sortOrder": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Same key and normalized body replay the same resource after the current owner check.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChecklistItem"
+                },
+                "examples": {
+                  "replay": {
+                    "value": {
+                      "title": "Kiểm tra vật liệu",
+                      "note": "Chuẩn bị",
+                      "dueDate": "2026-12-05T02:00:00Z",
+                      "sortOrder": 0,
+                      "id": "00000000-0000-4000-8000-000000000022",
+                      "eventId": "00000000-0000-4000-8000-000000000021",
+                      "createdAt": "2026-11-29T08:00:00Z",
+                      "updatedAt": "2026-11-29T08:00:00Z",
+                      "completed": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Resource created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChecklistItem"
+                },
+                "examples": {
+                  "created": {
+                    "value": {
+                      "title": "Kiểm tra vật liệu",
+                      "note": "Chuẩn bị",
+                      "dueDate": "2026-12-05T02:00:00Z",
+                      "sortOrder": 0,
+                      "id": "00000000-0000-4000-8000-000000000022",
+                      "eventId": "00000000-0000-4000-8000-000000000021",
+                      "createdAt": "2026-11-29T08:00:00Z",
+                      "updatedAt": "2026-11-29T08:00:00Z",
+                      "completed": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed."
+          },
+          "401": {
+            "description": "Access JWT required."
+          },
+          "403": {
+            "description": "Organizer permission required."
+          },
+          "404": {
+            "description": "Resource is absent or outside the organizer’s ownership."
+          },
+          "409": {
+            "description": "Same key with a different normalized body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdempotencyConflict"
+                },
+                "examples": {
+                  "conflict": {
+                    "value": {
+                      "code": "IDEMPOTENCY_CONFLICT",
+                      "message": "The key was already used with a different body.",
+                      "correlationId": "owner-save-example",
+                      "details": []
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizer/events/{eventId}/checklist-items/{id}": {
+      "put": {
+        "summary": "Update a checklist item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChecklistItem"
+              },
+              "examples": {
+                "complete": {
+                  "value": {
+                    "completed": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Update the supplied fields of a checklist item in the owned Event.",
+        "responses": {
+          "200": {
+            "description": "Updated checklist item.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChecklistItem"
+                },
+                "examples": {
+                  "completed": {
+                    "value": {
+                      "title": "Kiểm tra vật liệu",
+                      "note": "Chuẩn bị",
+                      "dueDate": "2026-12-05T02:00:00Z",
+                      "sortOrder": 0,
+                      "id": "00000000-0000-4000-8000-000000000022",
+                      "eventId": "00000000-0000-4000-8000-000000000021",
+                      "createdAt": "2026-11-29T08:00:00Z",
+                      "updatedAt": "2026-11-29T09:00:00Z",
+                      "completed": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed."
+          },
+          "401": {
+            "description": "Access JWT required."
+          },
+          "403": {
+            "description": "Organizer permission required."
+          },
+          "404": {
+            "description": "Resource is absent or outside the organizer’s ownership."
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a checklist item",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eventId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Checklist item removed."
+          },
+          "401": {
+            "description": "Access JWT required."
+          },
+          "403": {
+            "description": "Organizer permission required."
+          },
+          "404": {
+            "description": "Resource is absent or outside the organizer’s ownership."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Public access JWT via the API Gateway."
+      }
+    },
+    "schemas": {
+      "OnlineConfigRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meetingUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meetingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passcode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accessInstructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opensMinutesBefore": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "OnlineConfigResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meetingUrl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meetingId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passcode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "accessInstructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opensMinutesBefore": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opensAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "opensAt"
+        ]
+      },
+      "TicketType": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "totalQuantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "soldQuantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxPerOrder": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saleStartDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saleEndDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isActive": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "CreateEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "pattern": "\\S"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "shortDesc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "venue": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "pattern": "\\S"
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "city": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "\\S"
+          },
+          "bannerUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thumbnailUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "registrationDeadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxAttendees": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "onlineConfig": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnlineConfigRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "venue",
+          "address",
+          "city",
+          "startDate",
+          "endDate"
+        ]
+      },
+      "UpdateEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shortDesc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "\\S"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bannerUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thumbnailUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "registrationDeadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxAttendees": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "onlineConfig": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnlineConfigRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "format": "int64",
+            "description": "The web editor supplies the version read from the Organizer Event GET. Existing clients may omit it."
+          }
+        }
+      },
+      "CreatedEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "pattern": "\\S"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "shortDesc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "venue": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "pattern": "\\S"
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "city": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "\\S"
+          },
+          "bannerUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thumbnailUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "registrationDeadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxAttendees": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "onlineConfig": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnlineConfigResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "organizerName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "organizerEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "onlinePlatform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isApproved": {
+            "type": "boolean"
+          },
+          "isPendingApproval": {
+            "type": "boolean"
+          },
+          "isSalesActive": {
+            "type": "boolean"
+          },
+          "isFeatured": {
+            "type": "boolean"
+          },
+          "isOnline": {
+            "type": "boolean"
+          },
+          "publishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currentAttendees": {
+            "type": "integer"
+          },
+          "revenue": {
+            "type": "number"
+          },
+          "minPrice": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxPrice": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ticketTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketType"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "Event": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "pattern": "\\S"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "shortDesc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "venue": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "pattern": "\\S"
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "city": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "\\S"
+          },
+          "bannerUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thumbnailUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "registrationDeadline": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxAttendees": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "onlineConfig": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnlineConfigResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "organizerName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "organizerEmail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "onlinePlatform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isApproved": {
+            "type": "boolean"
+          },
+          "isPendingApproval": {
+            "type": "boolean"
+          },
+          "isSalesActive": {
+            "type": "boolean"
+          },
+          "isFeatured": {
+            "type": "boolean"
+          },
+          "isOnline": {
+            "type": "boolean"
+          },
+          "publishedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currentAttendees": {
+            "type": "integer"
+          },
+          "revenue": {
+            "type": "number"
+          },
+          "minPrice": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maxPrice": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ticketTypes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketType"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0,
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ]
+      },
+      "CreateSchedule": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sortOrder": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "startTime",
+          "endTime"
+        ]
+      },
+      "Schedule": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sortOrder": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "eventId",
+          "createdAt",
+          "updatedAt",
+          "title",
+          "description",
+          "speaker",
+          "location",
+          "icon",
+          "startTime",
+          "endTime",
+          "sortOrder"
+        ]
+      },
+      "CreateTimeline": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assignee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sortOrder": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "dueDate"
+        ]
+      },
+      "Timeline": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assignee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "progress": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "sortOrder": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "eventId",
+          "createdAt",
+          "updatedAt",
+          "title",
+          "description",
+          "status",
+          "assignee",
+          "priority",
+          "dueDate",
+          "progress",
+          "sortOrder"
+        ]
+      },
+      "CreateChecklistItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dueDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sortOrder": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "UpdateChecklistItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dueDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sortOrder": {
+            "type": "integer"
+          },
+          "completed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChecklistItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dueDate": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sortOrder": {
+            "type": "integer"
+          },
+          "completed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "eventId",
+          "createdAt",
+          "updatedAt",
+          "title",
+          "note",
+          "dueDate",
+          "sortOrder",
+          "completed"
+        ]
+      },
+      "IdempotencyConflict": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "IDEMPOTENCY_CONFLICT"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      },
+      "VersionConflict": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "VERSION_CONFLICT"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "correlationId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "correlationId",
+          "details"
+        ]
+      }
+    }
+  }
+}

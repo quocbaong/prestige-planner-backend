@@ -1,0 +1,12 @@
+{
+  "code": "AI_QUOTA_EXCEEDED",
+  "message": "Bạn có thể thử lại sau khi hạn mức được đặt lại.",
+  "correlationId": "copilot-example",
+  "details": [
+    {
+      "field": "quota",
+      "reason": "BANNER_DAILY_LIMIT",
+      "resetAt": "2026-11-30T00:00:00Z"
+    }
+  ]
+}
