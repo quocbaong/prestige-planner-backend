@@ -4,3 +4,4 @@
 # a CRLF checkout on Windows changes them and the service refuses to start.
 ai-service/migrations/*.sql text eol=lf
 ai-service/prompts/** text eol=lf
+ai-service/app/prompts/** text eol=lf

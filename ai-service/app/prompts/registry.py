@@ -12,6 +12,7 @@ from psycopg_pool import ConnectionPool
 
 logger = logging.getLogger(__name__)
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
+COPILOT_PROMPTS_DIR = Path(__file__).resolve().parent / "copilot"
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 
 
@@ -23,7 +24,11 @@ class Prompt:
     text: str = field(repr=False)
 
 
-def load_prompts(directory: Path) -> dict[tuple[str, str], Prompt]:
+def copilot_prompt_name(artifact_type: str) -> str:
+    return f"copilot.{artifact_type}"
+
+
+def load_prompts(directory: Path, *, copilot: bool = False) -> dict[tuple[str, str], Prompt]:
     prompts = {}
     for path in sorted(directory.glob("*/*")):
         if not path.is_file() or path.suffix not in {".md", ".txt"}:
@@ -31,6 +36,8 @@ def load_prompts(directory: Path) -> dict[tuple[str, str], Prompt]:
         name, version = path.parent.name, path.stem
         if not _IDENTIFIER.fullmatch(name) or not _IDENTIFIER.fullmatch(version):
             raise ValueError("Invalid prompt name or version")
+        if copilot:
+            name = copilot_prompt_name(name)
         key = (name, version)
         if key in prompts:
             raise ValueError(f"Duplicate prompt version {name}:{version}")
@@ -115,17 +122,26 @@ class PromptRegistry:
         prompts = load_prompts(directory)
         if directory == PROMPTS_DIR:
             prompts.update(load_prompts(Path(__file__).parent))
-            active = {"chat": "v1", **active}
+            copilot = load_prompts(COPILOT_PROMPTS_DIR, copilot=True)
+            prompts.update(copilot)
+            active = {
+                "chat": "v1",
+                **{name: version for name, version in copilot if version == "v1"},
+                **active,
+            }
         for name, version in active.items():
             if (name, version) not in prompts:
                 raise ValueError(f"Active prompt version missing: {name}:{version}")
         ids = repository.register(prompts, active)
         self._active = {name: ids[(name, version)] for name, version in active.items()}
-        self._by_id = {ids[key]: prompt.text for key, prompt in prompts.items()}
+        self._by_id = {ids[key]: prompt for key, prompt in prompts.items()}
 
     def pin_for_run(self, name: str) -> tuple[UUID, str]:
         prompt_id = self._active[name]
-        return prompt_id, self._by_id[prompt_id]
+        return prompt_id, self.lookup(prompt_id)
 
-    def lookup(self, prompt_version_id: UUID) -> str:
-        return self._by_id[prompt_version_id]
+    def lookup(self, prompt_version_id: UUID, *, name: str | None = None) -> str:
+        prompt = self._by_id[prompt_version_id]
+        if name is not None and prompt.name != name:
+            raise KeyError(prompt_version_id)
+        return prompt.text
