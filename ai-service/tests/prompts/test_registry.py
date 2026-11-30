@@ -136,6 +136,7 @@ def test_copilot_family_registers_alongside_existing_chat_versions():
     pool = FakePool()
     registry = PromptRegistry(PostgresPromptRepository(pool), PROMPTS_DIR, {"chat": "v6"})
     expected = {copilot_prompt_name(kind) for kind in TEXT_ARTIFACT_MODELS}
+    expected.add(copilot_prompt_name("BANNER"))
     assert {name for name, version in pool.conn.rows if name.startswith("copilot.")} == expected
     for name in expected:
         prompt_id, prompt = registry.pin_for_run(name)
@@ -153,5 +154,5 @@ def test_copilot_prompt_files_use_lf():
 
     files = [path for path in COPILOT_PROMPTS_DIR.rglob("*")
              if path.is_file() and path.suffix in {".md", ".txt"}]
-    assert len(list(COPILOT_PROMPTS_DIR.glob("*/v1.md"))) == 8
+    assert len(list(COPILOT_PROMPTS_DIR.glob("*/v1.md"))) == 9
     assert [path for path in files if b"\r" in path.read_bytes()] == []

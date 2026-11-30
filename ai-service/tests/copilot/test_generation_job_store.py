@@ -8,8 +8,8 @@ from uuid import uuid4
 import pytest
 from app.config import Settings
 from app.copilot import worker
-from app.providers.base import Usage
-from app.providers.errors import ProviderError
+from app.providers.base import GenerationResult, Usage
+from app.providers.errors import OutputInvalidError, ProviderError, TransientProviderError
 from app.usage import budget, images
 from app.usage.pricing import BudgetUnavailable, Price
 
@@ -34,6 +34,7 @@ class JobConnection:
         self.usage = []
         self.in_transaction = False
         self.committed_marker = None
+        self.statements = []
 
     @contextmanager
     def transaction(self):
@@ -60,6 +61,7 @@ class JobConnection:
     def execute(self, sql, params):
         assert self.in_transaction
         sql = " ".join(sql.split())
+        self.statements.append(sql)
         if sql.startswith("SELECT provider_call_started_at"):
             assert "FOR UPDATE" in sql
             assert "fencing_token = %s" in sql and "lease_until > clock_timestamp()" in sql
@@ -196,6 +198,90 @@ def test_first_provider_call_observes_committed_marker_and_repair_budget(job_sto
     assert [row["state"] for row in conn.reservations.values()] == ["settled", "held"]
     store.release_repair(run.repair_reservation)
     assert conn.reservations[run.repair_reservation]["state"] == "released"
+
+
+def test_banner_scene_budgets_dollars_without_touching_quota_neurons_or_image_marker(job_store):
+    store, conn = job_store
+    conn.job["type"] = "BANNER"
+    run = worker.Execution(store, conn.job.copy(), Settings(), None)
+    hold = images.NeuronReservation(NOW.date(), NEURONS * 4, CAP)
+    run.admission_hold = run.available_hold = hold
+    conn.neurons[hold.day] = (Decimal(0), hold.amount)
+
+    def provider():
+        assert not conn.in_transaction
+        assert len(conn.reservations) == 1
+        assert next(iter(conn.reservations.values()))["state"] == "held"
+        assert conn.committed_marker is None
+        return GenerationResult('{"scene":"A workshop"}', [], "stop", Usage(100, 20, 0))
+
+    run.call_scene_text(PRICE, Decimal(1), provider, deadline=NOW + timedelta(seconds=20))
+    row = next(iter(conn.reservations.values()))
+    assert row["state"] == "settled" and row["amount"] == PRICE.cost(input_tokens=100, output_tokens=20, reasoning_tokens=0)
+    assert len(conn.usage) == 1 and run.text_calls == 0 and run.repair_reservation is None
+    assert run.available_hold == hold and conn.neurons[hold.day] == (Decimal(0), hold.amount)
+    assert conn.job["provider_call_started_at"] is None
+    assert not any("ai_copilot_text_quota" in sql or "ai_image_neuron_usage" in sql for sql in conn.statements)
+    # The image call still reuses the untouched admission hold normally.
+    _, active = run.begin(Decimal(0), neurons=NEURONS)
+    assert active == hold and conn.committed_marker == NOW
+    assert conn.neurons[hold.day] == (Decimal(0), hold.amount)
+
+
+@pytest.mark.parametrize("error", [OutputInvalidError(Usage(100, 20, 0)),
+                                   TransientProviderError("AI_TIMEOUT"), RuntimeError("failure")])
+def test_scene_failure_settles_usage_once_without_retry_or_repair(job_store, error):
+    store, conn = job_store
+    run = worker.Execution(store, conn.job.copy(), Settings(), None)
+    calls = []
+
+    def provider():
+        calls.append(1)
+        raise error
+
+    with pytest.raises(type(error)):
+        run.call_scene_text(PRICE, Decimal(1), provider, deadline=NOW + timedelta(seconds=20))
+    assert calls == [1] and len(conn.reservations) == len(conn.usage) == 1
+    expected = "settled" if isinstance(error, OutputInvalidError) else "unreported"
+    assert next(iter(conn.reservations.values()))["state"] == expected
+    assert conn.committed_marker is None and not conn.neurons
+
+
+def test_scene_daily_budget_denial_prevents_call_and_preserves_admission(job_store):
+    store, conn = job_store
+    run = worker.Execution(store, conn.job.copy(), Settings(), None)
+    with pytest.raises(BudgetUnavailable):
+        run.call_scene_text(PRICE, Decimal(6), lambda: pytest.fail("provider called"),
+                            deadline=NOW + timedelta(seconds=20))
+    assert not conn.reservations and not conn.usage and conn.committed_marker is None
+
+
+def test_scene_deadline_after_reserving_releases_unused_dollars(job_store, monkeypatch):
+    store, conn = job_store
+    run = worker.Execution(store, conn.job.copy(), Settings(), None)
+    reserve = store.begin_scene
+
+    def reserve_then_expire(*args):
+        reservation = reserve(*args)
+        run.deadline = NOW
+        return reservation
+
+    monkeypatch.setattr(store, "begin_scene", reserve_then_expire)
+    with pytest.raises(ProviderError):
+        run.call_scene_text(PRICE, Decimal(1), lambda: pytest.fail("provider called"),
+                            deadline=NOW + timedelta(seconds=20))
+    assert next(iter(conn.reservations.values()))["state"] == "released"
+    assert not conn.usage and conn.committed_marker is None
+
+
+def test_scene_fence_loss_does_not_call_provider(job_store):
+    store, conn = job_store
+    run = worker.Execution(store, conn.job.copy(), Settings(), None)
+    conn.job["fencing_token"] += 1
+    with pytest.raises(worker.LeaseLost):
+        run.call_scene_text(PRICE, Decimal(1), lambda: pytest.fail("provider called"),
+                            deadline=NOW + timedelta(seconds=20))
+    assert not conn.reservations
 
 
 def test_deadline_crossed_during_commit_prevents_provider_call(job_store, monkeypatch):

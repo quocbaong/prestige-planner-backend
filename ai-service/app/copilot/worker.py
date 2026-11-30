@@ -122,6 +122,19 @@ class JobStore:
         )
         return reservation
 
+    def begin_scene(self, job, deadline, amount):
+        """Reserve only dollars; the image call still owns its marker and neuron admission."""
+        def begin(conn):
+            _lock(conn)
+            self._lock_job(conn, job)
+            check_deadline(deadline)
+            return self._reserve(
+                conn, job, amount, now=datetime.now(UTC),
+                expires=min(job["expires_at"], deadline + timedelta(seconds=LEASE_SECONDS)),
+            )
+
+        return serializable(self.pool, begin)
+
     def begin(self, job, deadline, amount, *, neurons, admission_hold, hold_repair, replace_repair):
         """Commit the fence check, budget/neurons and first-call marker together."""
         def begin(conn):
@@ -342,6 +355,29 @@ class Execution:
         tokens = usage_for_settlement(usage)
         self.settle(reservation, price, price.cost(**tokens) if tokens else None, tokens or {})
 
+    def call_scene_text(self, price, amount, invoke, *, deadline):
+        """One optional call, with no text quota, repair hold, retry or image state changes."""
+        self.check_time()
+        check_deadline(deadline)
+        reservation = self.store.begin_scene(self.job, deadline, amount)
+        try:
+            self.check_time()
+            check_deadline(deadline)
+        except Exception:
+            self.store.release_repair(reservation)
+            raise
+        try:
+            result = invoke()
+        except OutputInvalidError as exc:
+            self.settle_text(reservation, price, exc.usage)
+            raise
+        except Exception:
+            self.settle_text(reservation, price, None)
+            raise
+        else:
+            self.settle_text(reservation, price, result.usage)
+            return result
+
     async def heartbeat(self):
         while True:
             await asyncio.sleep(HEARTBEAT_SECONDS)
@@ -380,7 +416,7 @@ class Execution:
             request = GENERATION_REQUEST.validate_python(payload)
             images, hold = (), None
             if isinstance(request, BannerRequest):
-                result, images, hold = await generate_banner(self, request, client)
+                result, images, hold = await generate_banner(self, request, client, registry=registry)
                 provider = result["artifact"]["provider"]
             else:
                 # BE-06 reserves and settles every call through this callback, including repairs.

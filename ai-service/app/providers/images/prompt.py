@@ -9,8 +9,7 @@ _RULES = (
     "no numbers, no logos, no signage. "
     "No text, no letters, no logos, no brand marks, no real or famous people."
 )
-# Image models follow English far better than Vietnamese, so the scene is written here in
-# English from the event category instead of passing the Vietnamese brief through.
+# English category scenes remain available when the optional scene writer is unavailable.
 _SCENES = {
     "TECH": "a modern technology conference hall, a wide stage glowing with abstract blue and "
             "violet light patterns and futuristic geometric shapes, attendees seen from behind",
@@ -52,16 +51,19 @@ def event_category(brief: str) -> str | None:
 def build_image_prompt(
     brief: str, *, theme: str | None = None, mood: str | None = None,
     colours: str | None = None, event_format: str | None = None, locale: str = "vi-VN",
+    scene: str | None = None,
 ) -> str:
-    scene = f"Scene: {_SCENES.get(event_category(brief), _DEFAULT_SCENE)}"
+    custom_scene = scene.strip()[:600] if scene else None
+    scene = f"Scene: {custom_scene or _SCENES.get(event_category(brief), _DEFAULT_SCENE)}"
     if (event_format or "").upper() == "ONLINE":
         scene += f", {_ONLINE}"
     art_direction = [
         f"{label}: {value.strip()}" for label, value in
         (("Theme", theme), ("Mood", mood), ("Colours", colours),
          # Only an English brief helps the model; a Vietnamese one makes it draw unrelated scenes.
-         ("Brief", brief if locale.startswith("en") else None))
+         ("Brief", brief if locale.startswith("en") and not custom_scene else None))
         if value and value.strip()
     ]
-    text = "\n".join([scene, _STYLE, *art_direction])[:_MAX_SCENE_LENGTH]
+    # Reserve space for the full final rule line inside the overall prompt cap.
+    text = "\n".join([scene, _STYLE, *art_direction])[:_MAX_SCENE_LENGTH - len(_RULES) - 1]
     return f"{text}\n{_RULES}"

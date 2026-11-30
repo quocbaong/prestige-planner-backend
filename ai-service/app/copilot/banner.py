@@ -6,6 +6,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from app.api.schemas_copilot import GENERATION_PATH, utc_timestamp
+from app.copilot.banner_scene import write_banner_scene
 from app.copilot.schemas import BannerArtifact
 from app.orchestration.executor import estimate_input_tokens
 from app.providers.errors import ProviderError
@@ -58,11 +59,12 @@ def image_usage(name, price, reports):
     return price.image_cost(sum(report.images for report in reports)) + price.cost(**tokens), tokens
 
 
-async def generate_banner(execution, request, client):
+async def generate_banner(execution, request, client, *, registry=None):
     settings = execution.settings
+    scene = await write_banner_scene(execution, request.brief, registry)
     prompt = build_image_prompt(
         request.brief, mood=request.constraints.tone,
-        event_format=request.constraints.eventFormat, locale=request.locale,
+        event_format=request.constraints.eventFormat, locale=request.locale, scene=scene,
     )
     input_tokens = estimate_input_tokens([{"content": prompt}])
 
