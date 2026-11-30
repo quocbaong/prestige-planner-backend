@@ -1,0 +1,1 @@
+"""Organizer Copilot generation persistence."""

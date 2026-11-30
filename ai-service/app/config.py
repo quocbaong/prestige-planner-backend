@@ -48,6 +48,14 @@ class Settings:
     ai_knowledge_encryption_previous_keys: Secret = field(default_factory=Secret)
     ai_personal_tools_enabled: bool = False
     ai_copilot_enabled: bool = False
+    ai_copilot_generation_output_tokens: int = 3000
+    ai_image_google_enabled: bool = False
+    ai_image_google_model: str = "gemini-3.1-flash-lite-image"
+    ai_image_cf_account_id: str = ""
+    ai_image_cf_api_token: Secret = field(default_factory=Secret)
+    ai_image_cf_model: str = "@cf/black-forest-labs/flux-1-schnell"
+    ai_image_neuron_daily_cap: int = 9900
+    ai_image_banner_aspect_ratio: str = "16:9"
     ai_provider: str = ""
     ai_inference_providers: str = "deepseek,gemini"
     ai_model: str = ""
@@ -149,7 +157,8 @@ class Settings:
             raise ValueError("Invalid LOG_LEVEL")
         for name, maximum in (("ai_max_transient_retries", 2), ("ai_max_schema_repairs", 1),
                               ("ai_tool_timeout_seconds", 3), ("ai_tool_max_rounds", 3),
-                              ("ai_tool_max_calls", 6), ("ai_tool_output_max_bytes", 16384)):
+                              ("ai_tool_max_calls", 6), ("ai_tool_output_max_bytes", 16384),
+                              ("ai_copilot_generation_output_tokens", 3000)):
             if values.get(name, getattr(defaults, name)) > maximum:
                 raise ValueError(f"Invalid {name.upper()}")
         for name, allowed in (
