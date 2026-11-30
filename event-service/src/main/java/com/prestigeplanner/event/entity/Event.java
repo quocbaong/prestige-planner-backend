@@ -29,6 +29,9 @@ public class Event {
     @Column(name = "id")
     private UUID id;
 
+    @Column(name = "version", nullable = false)
+    private long version;
+
     @Column(name = "organizer_id")
     private UUID organizerId;
 

@@ -64,6 +64,7 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
             update events
                set status = 'COMPLETED'::event_status,
                    is_sales_active = false,
+                   version = version + 1,
                    updated_at = now()
              where status in ('PUBLISHED', 'ON_SALE', 'SOLD_OUT', 'ONGOING')
                and end_date <= :now
@@ -131,8 +132,10 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
                 tags = coalesce(cast(:tags as text[]), tags),
                 banner_url = coalesce(:bannerUrl, banner_url),
                 thumbnail_url = coalesce(:thumbnailUrl, thumbnail_url),
+                version = version + 1,
                 updated_at = now()
             where id = :id
+              and (cast(:expectedVersion as bigint) is null or version = :expectedVersion)
             """, nativeQuery = true)
     int updateEvent(
             @Param("id") UUID id,
@@ -153,7 +156,8 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
             @Param("maxAttendees") Integer maxAttendees,
             @Param("tags") String tags,
             @Param("bannerUrl") String bannerUrl,
-            @Param("thumbnailUrl") String thumbnailUrl);
+            @Param("thumbnailUrl") String thumbnailUrl,
+            @Param("expectedVersion") Long expectedVersion);
 
     @Modifying
     @Transactional
@@ -172,6 +176,7 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
                     when cast(:status as text) = 'PUBLISHED' then coalesce(published_at, now())
                     else published_at
                 end,
+                version = version + 1,
                 updated_at = now()
             where id = :id
             """, nativeQuery = true)

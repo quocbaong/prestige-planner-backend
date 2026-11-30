@@ -19,7 +19,7 @@ public interface EventRepositoryCustom {
 
     UUID insertEvent(UUID owner, CreateEventRequest r, String slug);
 
-    void updateEvent(UUID id, UpdateEventRequest r, String slug);
+    int updateEvent(UUID id, UpdateEventRequest r, String slug);
 
     void deleteEvent(UUID id);
 
