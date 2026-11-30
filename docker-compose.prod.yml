@@ -10,6 +10,10 @@ name: prestige-planner
 x-jvm-limits: &jvm-limits
   JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError
 
+# Allow Spring Boot services time to initialize during a VPS rollout.
+x-spring-healthcheck: &spring-healthcheck
+  start_period: 240s
+
 x-ai-prod-secrets: &ai-prod-secrets
   AI_DB_PASSWORD: ${AI_DB_PASSWORD:?Set AI_DB_PASSWORD in .env}
   SERVICE_CLIENT_SECRET_AI_SERVICE: ${SERVICE_CLIENT_SECRET_AI_SERVICE:?Set SERVICE_CLIENT_SECRET_AI_SERVICE in .env}
@@ -60,6 +64,7 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-gateway-service:${IMAGE_TAG:-deployed}
     mem_limit: 768m
     restart: unless-stopped
+    healthcheck: *spring-healthcheck
     ports: !override ["127.0.0.1:8080:8080"]
     environment:
       <<: *jvm-limits
@@ -73,6 +78,7 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-auth-service:${IMAGE_TAG:-deployed}
     mem_limit: 768m
     restart: unless-stopped
+    healthcheck: *spring-healthcheck
     environment:
       <<: *jvm-limits
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
@@ -100,6 +106,7 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-user-service:${IMAGE_TAG:-deployed}
     mem_limit: 768m
     restart: unless-stopped
+    healthcheck: *spring-healthcheck
     environment:
       <<: *jvm-limits
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
@@ -110,6 +117,7 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-event-service:${IMAGE_TAG:-deployed}
     mem_limit: 768m
     restart: unless-stopped
+    healthcheck: *spring-healthcheck
     environment:
       <<: *jvm-limits
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
@@ -126,6 +134,7 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-ticket-service:${IMAGE_TAG:-deployed}
     mem_limit: 768m
     restart: unless-stopped
+    healthcheck: *spring-healthcheck
     environment:
       <<: *jvm-limits
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
@@ -150,6 +159,7 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-order-service:${IMAGE_TAG:-deployed}
     mem_limit: 768m
     restart: unless-stopped
+    healthcheck: *spring-healthcheck
     environment:
       <<: *jvm-limits
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
@@ -168,6 +178,7 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-payment-service:${IMAGE_TAG:-deployed}
     mem_limit: 768m
     restart: unless-stopped
+    healthcheck: *spring-healthcheck
     environment:
       <<: *jvm-limits
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
@@ -195,6 +206,7 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-marketplace-service:${IMAGE_TAG:-deployed}
     mem_limit: 768m
     restart: unless-stopped
+    healthcheck: *spring-healthcheck
     environment:
       <<: *jvm-limits
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
@@ -205,6 +217,7 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/quocbaong}/prestige-planner-notification-service:${IMAGE_TAG:-deployed}
     mem_limit: 768m
     restart: unless-stopped
+    healthcheck: *spring-healthcheck
     environment:
       <<: *jvm-limits
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.0}
