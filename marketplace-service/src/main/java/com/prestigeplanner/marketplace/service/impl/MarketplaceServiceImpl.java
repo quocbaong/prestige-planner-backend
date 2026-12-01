@@ -416,6 +416,10 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     @Transactional(readOnly = true)
     public List<ServiceBooking> getBookings(String organizerId, String vendorId, String eventId, String status) {
         if (organizerId != null && !organizerId.trim().isEmpty()) {
+            if (eventId != null) {
+                EventDetails event = requireOwnEvent(eventId, organizerId);
+                return bookingRepository.findByOrganizerIdAndEventIdOrderByCreatedAtDesc(organizerId, event.eventId());
+            }
             return bookingRepository.findByOrganizerIdOrderByCreatedAtDesc(organizerId);
         }
         if (vendorId != null && !vendorId.trim().isEmpty()) {

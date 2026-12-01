@@ -260,7 +260,7 @@ public class MarketplaceController {
         Jwt jwt = identity.require(httpRequest);
         String role = jwt.getClaimAsString("role");
         String actor = jwt.getClaimAsString("userId");
-        if ("ORGANIZER".equals(role)) return ResponseEntity.ok(marketplaceService.getBookings(actor, null, null, null));
+        if ("ORGANIZER".equals(role)) return ResponseEntity.ok(marketplaceService.getBookings(actor, null, eventId, null));
         if ("VENDOR".equals(role)) return ResponseEntity.ok(marketplaceService.getBookings(null, actor, null, null));
         if ("ADMIN".equals(role) || "ROLE_ADMIN".equals(role)) return ResponseEntity.ok(marketplaceService.getBookings(organizerId, vendorId, eventId, status));
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
