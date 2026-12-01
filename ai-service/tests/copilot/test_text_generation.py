@@ -346,10 +346,7 @@ def test_explicit_event_labels_still_set_window_after_subsession(run_text):
     ("SCHEDULE", WINDOW, {"items": [session(str(i)) for i in range(31)]}),
     ("SCHEDULE", WINDOW, {"items": [session("duplicate"), session("duplicate")]}),
     ("SCHEDULE", WINDOW, {"items": [session("unknown-key", notes="unknown")]}),
-    ("TIMELINE", WINDOW, {"items": [{"clientItemId": "task", "title": "Task", "startTime": MID}]}),
-    ("TIMELINE", WINDOW, {"items": [{
-        "clientItemId": "task", "title": "Task", "startTime": BEFORE, "endTime": MID,
-    }]}),
+    ("TIMELINE", WINDOW, {"items": [{"clientItemId": "task", "title": "Task", "startTime": BEFORE}] * 2}),
     ("CHECKLIST", {"startDate": START}, {
         "items": [{"clientItemId": "task", "title": "Task", "category": "Prep"}] * 2,
     }),
@@ -379,6 +376,30 @@ def test_repair_succeeds_and_excludes_invalid_content(run_text, initial):
     assert usage == tuple(settled) == (USAGE, USAGE)
     assert "complete replacement" in provider.calls[1][-1]["content"]
     assert "inventedOutputKey" not in provider.calls[1][-1]["content"]
+
+
+@pytest.mark.parametrize("extra", [{"title": "Checklist"}, {"warnings": []}])
+def test_artifact_root_extra_key_is_named_then_dropped_on_last_attempt(run_text, extra):
+    items = [{"clientItemId": "task", "title": "Task", "category": "Prep"}]
+    decorated = {"items": items, **extra}
+    run, provider, _ = run_text(answer(decorated), answer(decorated))
+    artifact, *_ = run(request_for("CHECKLIST", startDate=START))
+    assert artifact == {"items": [{**items[0], "dueAt": None, "assigneeSuggestion": None}]}
+    repair = provider.calls[1][-1]["content"]
+    assert "artifact: remove fields that are not in the schema" in repair
+    assert next(iter(extra)) + ":" not in repair
+
+
+def test_item_extra_key_still_fails_on_last_attempt(run_text):
+    items = [{"clientItemId": "task", "title": "Task", "category": "Prep", "owner": "x"}]
+    run, provider, _ = run_text(answer({"items": items}), answer({"items": items}))
+    with pytest.raises(TextOutputInvalidError) as exc:
+        run(request_for("CHECKLIST", startDate=START))
+    assert exc.value.violations == [
+        "Output does not match the required JSON schema "
+        "(artifact.items.0: remove fields that are not in the schema)"
+    ]
+    assert "owner" not in provider.calls[1][-1]["content"]
 
 
 def test_parallel_sessions_warn_and_do_not_repair(run_text):
@@ -519,6 +540,25 @@ def test_checklist_deadline_after_start_is_repaired_or_cleared(run_text, repaire
     else:
         assert artifact["items"][0]["dueAt"] is None
         assert missing == ["items[0].dueAt"]
+
+
+@pytest.mark.parametrize("repaired", [False, True])
+@pytest.mark.parametrize("late", [
+    {"startTime": MID}, {"startTime": BEFORE, "endTime": MID},
+])
+def test_timeline_milestone_after_start_is_repaired_or_dropped(run_text, late, repaired):
+    kept = {"clientItemId": "kept", "title": "Kept", "startTime": BEFORE, "endTime": START}
+    bad = {"clientItemId": "late", "title": "Late", **late}
+    fixed = {**bad, "startTime": BEFORE, "endTime": START}
+    run, provider, _ = run_text(
+        answer({"items": [kept, bad]}), answer({"items": [kept, fixed if repaired else bad]}),
+    )
+    artifact, missing, *_ = run(request_for("TIMELINE", **WINDOW))
+    assert len(provider.calls) == 2
+    assert "due after event start" in provider.calls[1][-1]["content"]
+    ids = [item["clientItemId"] for item in artifact["items"]]
+    assert ids == (["kept", "late"] if repaired else ["kept"])
+    assert missing == []
 
 
 def test_timeline_accepts_deadline_at_event_start(run_text):

@@ -11,6 +11,8 @@ from typing import Any, Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from pydantic import ValidationError
+
 from app.config import Settings
 from app.copilot.schemas import (
     TEXT_ARTIFACT_MODELS,
@@ -223,7 +225,25 @@ def _parse(result: GenerationResult, model, request: GenerationRequest, limit: i
         data = _map_strings(data, partial(_to_utc, zone=ZoneInfo(request.timezone)))
         if request.type == "EVENT_DRAFT" and isinstance(data.get("artifact"), dict):
             data["artifact"]["tags"] = []
+        if final_attempt and isinstance(data.get("artifact"), dict):
+            # Models sometimes decorate the artifact root with keys such as title or warnings.
+            # Item shapes stay strict; only unknown root keys are dropped on the last attempt.
+            allowed = model.model_fields["artifact"].annotation.model_fields
+            data["artifact"] = {k: v for k, v in data["artifact"].items() if k in allowed}
         output = model.model_validate(data)
+    except ValidationError as exc:
+        # Name only schema paths and rules. An unknown key is model-chosen text, so it is never echoed.
+        def describe(error):
+            loc = error["loc"][:-1] if error["type"] == "extra_forbidden" else error["loc"]
+            path = ".".join(str(part) for part in loc) or "root"
+            if error["type"] == "extra_forbidden":
+                return f"{path}: remove fields that are not in the schema"
+            if error["type"].startswith("union_tag"):  # the message quotes the model's tag
+                return f"{path}: unsupported value"
+            return f"{path}: {error['msg']}"
+
+        details = "; ".join(dict.fromkeys(describe(error) for error in exc.errors()[:5]))
+        return None, [f"Output does not match the required JSON schema ({details})"]
     except (ValueError, RecursionError):
         return None, ["Output does not match the required JSON schema"]
     try:

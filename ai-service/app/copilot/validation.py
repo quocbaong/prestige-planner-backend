@@ -403,7 +403,10 @@ def validate_artifact(output: ModelOutput, request: GenerationInput, *,
                 if start is not None:
                     due = item.endTime or item.startTime
                     if max(item.startTime, due) > start:
-                        violations.append(f"{path}: due after event start")
+                        # Ask for a repair first; a late milestone never fails the whole timeline.
+                        if not final_attempt:
+                            violations.append(f"{path}: due after event start")
+                        continue
                     else:
                         proposed_times = not grounded(item.startTime) or not grounded(due)
                         assumption = _TIMELINE_PROPOSAL[request.locale]
