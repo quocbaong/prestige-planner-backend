@@ -55,6 +55,14 @@ def capabilities(request: Request, principal: Annotated[Principal, Depends(requi
     features["knowledge"] = {
         "enabled": knowledge_reason is None, "reasonCode": knowledge_reason
     }
+    copilot_reason = None
+    if not (settings.ai_enabled and settings.ai_copilot_enabled):
+        copilot_reason = "FEATURE_DISABLED"
+    elif principal.role != "ORGANIZER":
+        copilot_reason = "ROLE_NOT_SUPPORTED"
+    elif not ready or not provider_configured(settings):
+        copilot_reason = "AI_PROVIDER_UNAVAILABLE"
+    features["copilot"] = {"enabled": copilot_reason is None, "reasonCode": copilot_reason}
     rag_reason = reason
     if not settings.ai_enabled or not settings.ai_chat_enabled or not settings.ai_rag_enabled:
         rag_reason = "FEATURE_DISABLED"

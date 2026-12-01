@@ -4,6 +4,7 @@ import com.prestigeplanner.event.config.Identity;
 import com.prestigeplanner.event.dto.request.ScheduleRequest;
 import com.prestigeplanner.event.dto.response.ScheduleResponse;
 import com.prestigeplanner.event.service.ScheduleService;
+import com.prestigeplanner.event.support.IdempotencyGuard;
 
 import jakarta.validation.Valid;
 
@@ -27,9 +28,17 @@ public class ScheduleController {
 
     @PostMapping("/api/v1/organizer/events/{eventId}/schedules")
     ResponseEntity<ScheduleResponse> create(
-            Authentication a, @PathVariable UUID eventId, @Valid @RequestBody ScheduleRequest r) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(schedules.create(eventId, Identity.user(a), r));
+            Authentication a,
+            @PathVariable UUID eventId,
+            @Valid @RequestBody ScheduleRequest r,
+            @RequestHeader(name = IdempotencyGuard.HEADER, required = false) String key) {
+        UUID owner = Identity.user(a);
+        if (key == null) {
+            return ResponseEntity.status(HttpStatus.CREATED).body(schedules.create(eventId, owner, r));
+        }
+        var result = schedules.create(eventId, owner, r, key);
+        return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED)
+                .body(result.resource());
     }
 
     @PutMapping("/api/v1/organizer/events/{eventId}/schedules/{id}")

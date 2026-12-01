@@ -12,6 +12,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.route.RouteLocator;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
+import reactor.core.publisher.Mono;
 
 import java.util.List;
 import java.util.Map;
@@ -24,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
                 "ROUTE_EVENT_SERVICE_ENABLED=true",
+                "EVENT_SERVICE_URL=http://event-service:8083",
                 "ROUTE_TICKET_TYPES_ENABLED=true"
         })
 class GatewayEventRoutingTest {
@@ -41,6 +45,21 @@ class GatewayEventRoutingTest {
             assertThat(routes).containsKey(id);
             assertThat(routes.get(id).getOrder()).isLessThan(1000);
         }
+    }
+
+    @Test
+    void organizerChecklistItemsGetRoutesToEventService() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/api/v1/organizer/events/event-1/checklist-items").build());
+
+        Route route = routeLocator.getRoutes()
+                .filterWhen(candidate -> Mono.from(candidate.getPredicate().apply(exchange)))
+                .blockFirst();
+
+        assertThat(route).isNotNull();
+        assertThat(route.getId()).isEqualTo("event-service-checklist-items");
+        assertThat(route.getUri()).hasToString("http://event-service:8083");
+        assertThat(route.getOrder()).isEqualTo(10);
     }
 
     @Test

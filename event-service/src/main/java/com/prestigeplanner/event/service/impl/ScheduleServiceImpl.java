@@ -6,6 +6,7 @@ import com.prestigeplanner.event.entity.EventSchedule;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.repository.ScheduleRepository;
 import com.prestigeplanner.event.service.ScheduleService;
+import com.prestigeplanner.event.support.IdempotencyGuard;
 
 import static com.prestigeplanner.event.support.EventExceptions.bad;
 import static com.prestigeplanner.event.support.EventExceptions.notFound;
@@ -56,6 +57,18 @@ public class ScheduleServiceImpl implements ScheduleService {
 
     private final ScheduleRepository schedules;
     private final EventRepository events;
+    private final IdempotencyGuard idempotency;
+
+    @Override
+    public IdempotencyGuard.Result<ScheduleResponse> create(UUID eventId, UUID owner, ScheduleRequest r, String key) {
+        ensureOwner(eventId, owner);
+        return idempotency.create(owner, "schedule.create:" + eventId, key, r,
+                () -> create(eventId, owner, r), ScheduleResponse::getId, id -> {
+                    ensureOwner(eventId, owner);
+                    return response(schedules.findByIdAndEventId(id, eventId)
+                            .orElseThrow(() -> notFound("Schedule", id)));
+                });
+    }
 
     @Override
     public List<ScheduleResponse> findOwned(UUID eventId, UUID owner) {

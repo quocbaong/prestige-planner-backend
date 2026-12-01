@@ -1,4 +1,4 @@
-"""Versioned USD rates. Token prices are decimal strings per million tokens."""
+"""Versioned USD rates per million tokens or per image."""
 
 import json
 import os
@@ -15,11 +15,13 @@ class BudgetUnavailable(Exception):
 @dataclass(frozen=True)
 class Price:
     version: str
-    input: Decimal
-    cached_input: Decimal
-    output: Decimal
-    reasoning: Decimal
-    embedding: Decimal
+    input: Decimal | None
+    cached_input: Decimal | None
+    output: Decimal | None
+    reasoning: Decimal | None
+    embedding: Decimal | None
+    image: Decimal | None = None
+    neurons_per_image: Decimal | None = None
 
     def cost(self, *, input_tokens=0, output_tokens=0, reasoning_tokens=0,
              cached_input_tokens=0, embedding_tokens=0):
@@ -30,10 +32,34 @@ class Price:
             raise ValueError("token counts must be nonnegative integers")
         if cached_input_tokens > input_tokens:
             raise ValueError("cached input exceeds input")
-        return ((input_tokens - cached_input_tokens) * self.input
-                + cached_input_tokens * self.cached_input + output_tokens * self.output
-                + reasoning_tokens * self.reasoning + embedding_tokens * self.embedding
-                ) / Decimal(1000000)
+        total = Decimal(0)
+        for count, rate in zip(
+            (input_tokens - cached_input_tokens, cached_input_tokens, output_tokens,
+             reasoning_tokens, embedding_tokens),
+            (self.input, self.cached_input, self.output, self.reasoning, self.embedding),
+            strict=True,
+        ):
+            if count:
+                if rate is None:
+                    raise BudgetUnavailable("no price for reported token usage")
+                total += count * rate
+        return total / Decimal(1000000)
+
+    def image_cost(self, count: int) -> Decimal:
+        if type(count) is not int or count < 0:
+            raise ValueError("image count must be a nonnegative integer")
+        if self.image is None:
+            raise BudgetUnavailable("no image price for call")
+        return count * self.image
+
+
+def _rate(raw: object) -> Decimal:
+    if not isinstance(raw, str):
+        raise ValueError("rates must be strings")
+    value = Decimal(raw)
+    if not value.is_finite() or value < 0:
+        raise ValueError("invalid rate")
+    return value
 
 
 class Pricing:
@@ -54,18 +80,19 @@ class Pricing:
                 start = datetime.fromisoformat(row["validFrom"]).replace(tzinfo=UTC)
                 end = (datetime.fromisoformat(row["validTo"]).replace(tzinfo=UTC)
                        if row.get("validTo") else None)
-                rates = []
-                for key in ("input", "cachedInput", "output", "reasoning", "embedding"):
-                    raw = row[key]
-                    if not isinstance(raw, str):
-                        raise ValueError("rates must be strings")
-                    value = Decimal(raw)
-                    if not value.is_finite() or value < 0:
-                        raise ValueError("invalid rate")
-                    rates.append(value)
+                is_image = "image" in row
+                if not is_image and "neuronsPerImage" in row:
+                    raise ValueError("neuron rate requires an image price")
+                rates = [
+                    _rate(row[key]) if key in row or not is_image else None
+                    for key in ("input", "cachedInput", "output", "reasoning", "embedding")
+                ]
+                image = _rate(row["image"]) if is_image else None
+                neurons = _rate(row["neuronsPerImage"]) if "neuronsPerImage" in row else None
                 windows = [(time.fromisoformat(w["start"]), time.fromisoformat(w["end"]))
                            for w in row.get("peakWindows", [])]
-                rows.append((row, start, end, windows, Price(data["version"], *rates)))
+                price = Price(data["version"], *rates, image=image, neurons_per_image=neurons)
+                rows.append((row, start, end, windows, price))
             return cls(rows)
         except (OSError, KeyError, ValueError, TypeError, InvalidOperation) as exc:
             raise BudgetUnavailable("pricing configuration unavailable") from exc

@@ -98,13 +98,14 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
 
     @Override
     @Transactional
-    public void updateEvent(UUID id, UpdateEventRequest request, String slug) {
-        events.updateEvent(
+    public int updateEvent(UUID id, UpdateEventRequest request, String slug) {
+        return events.updateEvent(
                 id, request.getTitle(), slug, request.getDescription(), request.getShortDesc(),
                 nullableCategory(request.getCategory()), request.getVenue(), request.getAddress(), request.getCity(),
                 request.getLatitude(), request.getLongitude(), request.getTimezone(), request.getStartDate(),
                 request.getEndDate(), request.getRegistrationDeadline(), request.getMaxAttendees(),
-                nullablePgArray(request.getTags()), request.getBannerUrl(), request.getThumbnailUrl());
+                nullablePgArray(request.getTags()), request.getBannerUrl(), request.getThumbnailUrl(),
+                request.getExpectedVersion());
     }
 
     @Override

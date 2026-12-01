@@ -26,6 +26,7 @@ public class UpdateEventRequest implements EventPayload {
     private Integer maxAttendees;
     private List<String> tags;
     private OnlineConfigRequest onlineConfig;
+    private Long expectedVersion;
 
     public String getShortDesc() {
         if (shortDesc != null && !shortDesc.isBlank()) {

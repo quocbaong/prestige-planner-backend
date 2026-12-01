@@ -1,0 +1,11 @@
+{
+  "code": "AI_INPUT_INVALID",
+  "message": "Giá trị phải là số nguyên từ 1 đến 10.",
+  "correlationId": "copilot-example",
+  "details": [
+    {
+      "field": "settingValue",
+      "reason": "OUT_OF_RANGE"
+    }
+  ]
+}

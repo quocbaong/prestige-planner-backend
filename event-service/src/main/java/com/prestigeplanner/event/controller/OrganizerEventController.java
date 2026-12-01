@@ -4,6 +4,7 @@ import com.prestigeplanner.event.config.Identity;
 import com.prestigeplanner.event.dto.request.*;
 import com.prestigeplanner.event.dto.response.*;
 import com.prestigeplanner.event.service.EventManagementService;
+import com.prestigeplanner.event.support.IdempotencyGuard;
 
 import jakarta.validation.Valid;
 
@@ -22,8 +23,16 @@ public class OrganizerEventController {
 
     @PostMapping("/api/v1/organizer/events")
     ResponseEntity<EventResponse> create(
-            Authentication a, @Valid @RequestBody CreateEventRequest r) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(events.create(Identity.user(a), r));
+            Authentication a,
+            @Valid @RequestBody CreateEventRequest r,
+            @RequestHeader(name = IdempotencyGuard.HEADER, required = false) String key) {
+        UUID owner = Identity.user(a);
+        if (key == null) {
+            return ResponseEntity.status(HttpStatus.CREATED).body(events.create(owner, r));
+        }
+        var result = events.create(owner, r, key);
+        return ResponseEntity.status(result.replayed() ? HttpStatus.OK : HttpStatus.CREATED)
+                .body(result.resource());
     }
 
     @GetMapping("/api/v1/organizer/events")

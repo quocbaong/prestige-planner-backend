@@ -2,11 +2,14 @@ package com.prestigeplanner.event.service;
 
 import com.prestigeplanner.event.dto.request.*;
 import com.prestigeplanner.event.dto.response.*;
+import com.prestigeplanner.event.support.IdempotencyGuard;
 
 import java.util.*;
 
 public interface EventManagementService {
     EventResponse create(UUID owner, CreateEventRequest r);
+
+    IdempotencyGuard.Result<EventResponse> create(UUID owner, CreateEventRequest r, String key);
 
     List<EventSummaryResponse> findByOwner(UUID owner);
 

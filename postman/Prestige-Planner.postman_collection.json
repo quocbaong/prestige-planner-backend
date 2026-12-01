@@ -7567,6 +7567,405 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "Copilot",
+      "description": "P5 requests derived from ai-copilot.openapi.json. Supply an organizer access token for generations or an admin access token for settings. Set the generation and image IDs for reads or commands, edit the expected version to match current state, and use a distinct idempotency key per command. Reuse its key to replay.",
+      "item": [
+        {
+          "name": "Create a Copilot generation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = pm.variables.get('copilot_expected_status');",
+                  "pm.test('Expected status', () => pm.expect(pm.response.code).to.be.oneOf(expected ? [Number(expected)] : [200,202]));",
+                  "if (pm.response.code === 202) pm.test('Public generation Location', () => pm.expect(pm.response.headers.get('Location')).to.match(/^\\/api\\/v1\\/ai\\/organizer\\/generations\\//));",
+                  "if (pm.response.code === 429) pm.test('Quota reset is provided', () => { pm.expect(Number(pm.response.headers.get('Retry-After'))).to.be.above(0); pm.expect(pm.response.json().details[0]).to.have.property('resetAt'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"EVENT_DRAFT\",\n  \"brief\": \"Soạn bản nháp buổi thực hành in thủ công.\",\n  \"locale\": \"vi-VN\",\n  \"timezone\": \"Asia/Ho_Chi_Minh\",\n  \"formRevision\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/organizer/generations",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "organizer",
+                "generations"
+              ]
+            },
+            "description": "ORGANIZER only. Optional Event context requires a current owner decision and dependency failures deny access. This command produces a draft for preview and never writes owner resources or sends marketing."
+          },
+          "response": []
+        },
+        {
+          "name": "Get a Copilot generation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = pm.variables.get('copilot_expected_status');",
+                  "pm.test('Expected status', () => pm.expect(pm.response.code).to.be.oneOf(expected ? [Number(expected)] : [200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/organizer/generations/{{copilot_generation_id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "organizer",
+                "generations",
+                "{{copilot_generation_id}}"
+              ]
+            },
+            "description": "ORGANIZER requester only. Recheck current Event ownership for bound generations and deny access when ownership cannot be verified."
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel a Copilot generation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = pm.variables.get('copilot_expected_status');",
+                  "pm.test('Expected status', () => pm.expect(pm.response.code).to.be.oneOf(expected ? [Number(expected)] : [200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedVersion\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/organizer/generations/{{copilot_generation_id}}/cancel",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "organizer",
+                "generations",
+                "{{copilot_generation_id}}",
+                "cancel"
+              ]
+            },
+            "description": "ORGANIZER requester only. A current version can cancel an active generation and purge its brief and artifact. Terminal success cannot be cancelled."
+          },
+          "response": []
+        },
+        {
+          "name": "Retry a Copilot generation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = pm.variables.get('copilot_expected_status');",
+                  "pm.test('Expected status', () => pm.expect(pm.response.code).to.be.oneOf(expected ? [Number(expected)] : [200,202]));",
+                  "if (pm.response.code === 202) pm.test('Public generation Location', () => pm.expect(pm.response.headers.get('Location')).to.match(/^\\/api\\/v1\\/ai\\/organizer\\/generations\\//));",
+                  "if (pm.response.code === 429) pm.test('Quota reset is provided', () => { pm.expect(Number(pm.response.headers.get('Retry-After'))).to.be.above(0); pm.expect(pm.response.json().details[0]).to.have.property('resetAt'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedVersion\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/organizer/generations/{{copilot_generation_id}}/retry",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "organizer",
+                "generations",
+                "{{copilot_generation_id}}",
+                "retry"
+              ]
+            },
+            "description": "ORGANIZER requester only. Recheck current Event ownership and retained input. A retryable failure produces a new generation with a new ID and retryOf referencing the original. A same-key replay returns the already accepted retry."
+          },
+          "response": []
+        },
+        {
+          "name": "Read a draft banner image",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = pm.variables.get('copilot_expected_status');",
+                  "pm.test('Expected status', () => pm.expect(pm.response.code).to.be.oneOf(expected ? [Number(expected)] : [200]));",
+                  "if (pm.response.code === 200) pm.test('Supported image type', () => pm.expect(pm.response.headers.get('Content-Type')).to.match(/^image\\/(png|jpeg)(?:;|$)/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/organizer/generations/{{copilot_generation_id}}/images/{{copilot_image_id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "organizer",
+                "generations",
+                "{{copilot_generation_id}}",
+                "images",
+                "{{copilot_image_id}}"
+              ]
+            },
+            "description": "Authenticated ORGANIZER requester only, with current ownership for bound Event context. Image bytes expire and are purged with the artifact."
+          },
+          "response": []
+        },
+        {
+          "name": "List AI settings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = pm.variables.get('copilot_expected_status');",
+                  "pm.test('Expected status', () => pm.expect(pm.response.code).to.be.oneOf(expected ? [Number(expected)] : [200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/ai",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "ai"
+              ]
+            },
+            "description": "ADMIN only."
+          },
+          "response": []
+        },
+        {
+          "name": "Update the daily banner limit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const expected = pm.variables.get('copilot_expected_status');",
+                  "pm.test('Expected status', () => pm.expect(pm.response.code).to.be.oneOf(expected ? [Number(expected)] : [200]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{Idempotency-Key}}"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"settingKey\": \"banner.dailyGenerationsPerOrganizer\",\n  \"settingValue\": \"6\",\n  \"valueType\": \"integer\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/admin/settings/ai",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "settings",
+                "ai"
+              ]
+            },
+            "description": "ADMIN only. The new limit applies from the next generation. The current day retains its usage count."
+          },
+          "response": []
+        }
+      ]
     }
   ]
 }

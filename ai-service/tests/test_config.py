@@ -32,3 +32,56 @@ def test_settings_reject_invalid_ports(
 
     with pytest.raises(ValueError, match="PORT must be an integer between 1 and 65535"):
         Settings.from_environment()
+
+
+def test_copilot_config_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "AI_COPILOT_GENERATION_OUTPUT_TOKENS", "AI_IMAGE_GOOGLE_ENABLED", "AI_IMAGE_GOOGLE_MODEL",
+        "AI_IMAGE_CF_ACCOUNT_ID", "AI_IMAGE_CF_API_TOKEN", "AI_IMAGE_CF_MODEL",
+        "AI_IMAGE_NEURON_DAILY_CAP", "AI_IMAGE_BANNER_ASPECT_RATIO",
+    ):
+        monkeypatch.setenv(name, "")
+
+    settings = Settings.from_environment()
+    assert settings.ai_copilot_generation_output_tokens == 3000
+    assert settings.ai_image_google_enabled is False
+    assert settings.ai_image_google_model == "gemini-3.1-flash-lite-image"
+    assert settings.ai_image_cf_account_id == ""
+    assert settings.ai_image_cf_api_token.reveal() == ""
+    assert settings.ai_image_cf_model == "@cf/black-forest-labs/flux-1-schnell"
+    assert settings.ai_image_neuron_daily_cap == 9900
+    assert settings.ai_image_banner_aspect_ratio == "16:9"
+
+
+def test_copilot_config_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    variables = {
+        "AI_COPILOT_GENERATION_OUTPUT_TOKENS": "2000",
+        "AI_IMAGE_GOOGLE_ENABLED": "true",
+        "AI_IMAGE_GOOGLE_MODEL": "google-model",
+        "AI_IMAGE_CF_ACCOUNT_ID": "account-id",
+        "AI_IMAGE_CF_API_TOKEN": "example-test-token",
+        "AI_IMAGE_CF_MODEL": "cloudflare-model",
+        "AI_IMAGE_NEURON_DAILY_CAP": "8500",
+        "AI_IMAGE_BANNER_ASPECT_RATIO": "4:3",
+    }
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+
+    settings = Settings.from_environment()
+    assert settings.ai_copilot_generation_output_tokens == 2000
+    assert settings.ai_image_google_enabled is True
+    assert settings.ai_image_google_model == "google-model"
+    assert settings.ai_image_cf_account_id == "account-id"
+    assert settings.ai_image_cf_api_token.reveal() == "example-test-token"
+    assert "example-test-token" not in repr(settings)
+    assert repr(settings.ai_image_cf_api_token) == "Secret('********')"
+    assert settings.ai_image_cf_model == "cloudflare-model"
+    assert settings.ai_image_neuron_daily_cap == 8500
+    assert settings.ai_image_banner_aspect_ratio == "4:3"
+
+
+@pytest.mark.parametrize("raw", ["0", "3001", "invalid"])
+def test_copilot_rejects_invalid_output_tokens(monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
+    monkeypatch.setenv("AI_COPILOT_GENERATION_OUTPUT_TOKENS", raw)
+    with pytest.raises(ValueError, match="Invalid AI_COPILOT_GENERATION_OUTPUT_TOKENS"):
+        Settings.from_environment()

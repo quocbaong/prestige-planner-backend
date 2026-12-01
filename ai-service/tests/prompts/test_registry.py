@@ -127,3 +127,32 @@ def test_prompt_repr_does_not_expose_text(prompt_dir):
     write_prompt(prompt_dir, "v1", "private prompt content")
     prompt = load_prompts(prompt_dir)[("system", "v1")]
     assert "private prompt content" not in repr(prompt)
+
+
+def test_copilot_family_registers_alongside_existing_chat_versions():
+    from app.copilot.schemas import TEXT_ARTIFACT_MODELS
+    from app.prompts.registry import PROMPTS_DIR, copilot_prompt_name
+
+    pool = FakePool()
+    registry = PromptRegistry(PostgresPromptRepository(pool), PROMPTS_DIR, {"chat": "v6"})
+    expected = {copilot_prompt_name(kind) for kind in TEXT_ARTIFACT_MODELS}
+    expected.add(copilot_prompt_name("BANNER"))
+    assert {name for name, version in pool.conn.rows if name.startswith("copilot.")} == expected
+    for name in expected:
+        prompt_id, prompt = registry.pin_for_run(name)
+        newest = max((v for n, v in pool.conn.rows if n == name), key=lambda v: int(v[1:]))
+        assert pool.conn.rows[name, newest]["id"] == prompt_id
+        assert prompt == registry.lookup(prompt_id, name=name)
+        with pytest.raises(KeyError):
+            registry.lookup(prompt_id, name="chat")
+    assert pool.conn.rows["chat", "v6"]["active"]
+    assert not pool.conn.rows["chat", "v1"]["active"]
+
+
+def test_copilot_prompt_files_use_lf():
+    from app.prompts.registry import COPILOT_PROMPTS_DIR
+
+    files = [path for path in COPILOT_PROMPTS_DIR.rglob("*")
+             if path.is_file() and path.suffix in {".md", ".txt"}]
+    assert len(list(COPILOT_PROMPTS_DIR.glob("*/v1.md"))) == 9
+    assert [path for path in files if b"\r" in path.read_bytes()] == []
