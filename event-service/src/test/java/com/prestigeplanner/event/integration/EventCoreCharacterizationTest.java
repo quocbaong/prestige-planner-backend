@@ -98,6 +98,7 @@ class EventCoreCharacterizationTest {
     private static final String PUBLISHED_MISSING = "Published event not found with id: ";
     private static final String DATES_REQUIRED = "Event must have valid start and end dates";
     private static final String START_BEFORE_END = "Start date must be before end date";
+    private static final String DEADLINE_AFTER_START = "Hạn đăng ký phải trước hoặc bằng thời gian bắt đầu sự kiện";
     private static final String TITLE_REQUIRED = "title is required";
     private static final String ONLY_DRAFT_SUBMIT = "Only DRAFT events can be submitted for approval";
     private static final String ALREADY_APPROVED = "Event is already approved";
@@ -137,6 +138,21 @@ class EventCoreCharacterizationTest {
 
         // An update is not held to this: there, an absent field means "leave the stored value alone",
         // so the same empty request is the no-op pinned by updateRefusesTheSamePayloadsAsCreate.
+    }
+
+    @Test
+    void createRequiresRegistrationDeadlineToBeAtOrBeforeStart() {
+        UUID owner = UUID.randomUUID();
+        Instant start = inHours(24);
+        Instant end = inHours(25);
+
+        CreateEventRequest afterStart = request("Late Deadline", start, end);
+        afterStart.setRegistrationDeadline(start.plusSeconds(1));
+        assertBadRequest(() -> management.create(owner, afterStart), DEADLINE_AFTER_START);
+
+        CreateEventRequest atStart = request("Deadline At Start", start, end);
+        atStart.setRegistrationDeadline(start);
+        assertThat(management.create(owner, atStart).getId()).isNotNull();
     }
 
     @Test
@@ -363,6 +379,44 @@ class EventCoreCharacterizationTest {
 
         UUID unknown = UUID.randomUUID();
         assertNotFound(() -> management.update(unknown, owner, cityOnly), EVENT_MISSING + unknown);
+    }
+
+    @Test
+    void updateRequiresEffectiveRegistrationDeadlineToBeAtOrBeforeEffectiveStart() {
+        UUID owner = UUID.randomUUID();
+        Instant start = inHours(24);
+        Instant end = inHours(25);
+        Instant deadline = inHours(23);
+        CreateEventRequest create = request("Deadline Update", start, end);
+        create.setRegistrationDeadline(deadline);
+        UUID id = management.create(owner, create).getId();
+
+        UpdateEventRequest afterStart = new UpdateEventRequest();
+        afterStart.setRegistrationDeadline(start.plusSeconds(1));
+        assertBadRequest(() -> management.update(id, owner, afterStart), DEADLINE_AFTER_START);
+
+        UpdateEventRequest atStart = new UpdateEventRequest();
+        atStart.setRegistrationDeadline(start);
+        management.update(id, owner, atStart);
+
+        // A null registrationDeadline is omitted by the coalesce update and keeps the stored value.
+        UpdateEventRequest clearAttempt = new UpdateEventRequest();
+        clearAttempt.setRegistrationDeadline(null);
+        assertThat(management.update(id, owner, clearAttempt).getRegistrationDeadline()).isEqualTo(start);
+    }
+
+    @Test
+    void updateCannotMoveStartBeforeStoredRegistrationDeadline() {
+        UUID owner = UUID.randomUUID();
+        Instant start = inHours(24);
+        Instant end = inHours(25);
+        CreateEventRequest create = request("Earlier Start", start, end);
+        create.setRegistrationDeadline(inHours(23));
+        UUID id = management.create(owner, create).getId();
+
+        UpdateEventRequest earlier = new UpdateEventRequest();
+        earlier.setStartDate(inHours(22));
+        assertBadRequest(() -> management.update(id, owner, earlier), DEADLINE_AFTER_START);
     }
 
     @Test

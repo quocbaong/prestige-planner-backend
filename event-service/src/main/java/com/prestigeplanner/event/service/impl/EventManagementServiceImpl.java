@@ -28,6 +28,7 @@ import static com.prestigeplanner.event.support.EventExceptions.bad;
 import static com.prestigeplanner.event.support.EventExceptions.conflict;
 import static com.prestigeplanner.event.support.EventExceptions.notFound;
 import static com.prestigeplanner.event.support.EventExceptions.validateDates;
+import static com.prestigeplanner.event.support.EventExceptions.validateRegistrationDeadline;
 import static com.prestigeplanner.event.support.EventExceptions.validatePayload;
 import static com.prestigeplanner.event.support.EventExceptions.validateRequired;
 
@@ -115,6 +116,7 @@ public class EventManagementServiceImpl implements EventManagementService {
         validateRequired(r);
         validatePayload(r);
         validateDates(r.getStartDate(), r.getEndDate());
+        validateRegistrationDeadline(r.getStartDate(), r.getRegistrationDeadline());
         String slug = slug(r.getTitle());
         UUID id = events.insertEvent(owner, r, slug);
         if (r.getOnlineConfig() != null && r.getOnlineConfig().getMeetingUrl() != null && !r.getOnlineConfig().getMeetingUrl().isBlank()) {
@@ -146,6 +148,9 @@ public class EventManagementServiceImpl implements EventManagementService {
         Instant start = r.getStartDate() == null ? current.getStartDate() : r.getStartDate();
         Instant end = r.getEndDate() == null ? current.getEndDate() : r.getEndDate();
         validateDates(start, end);
+        Instant registrationDeadline = r.getRegistrationDeadline() == null
+                ? current.getRegistrationDeadline() : r.getRegistrationDeadline();
+        validateRegistrationDeadline(start, registrationDeadline);
         // A title was given, so the slug is recomputed from it - and because the derivation is pure,
         // re-saving the title the event already has lands on the slug it already has. Null is the
         // only value that leaves the slug alone.

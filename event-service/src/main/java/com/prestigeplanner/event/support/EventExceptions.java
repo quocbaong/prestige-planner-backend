@@ -39,6 +39,13 @@ public final class EventExceptions {
         }
     }
 
+    /** A registration deadline may coincide with, but cannot follow, the event start. */
+    public static void validateRegistrationDeadline(Instant start, Instant registrationDeadline) {
+        if (registrationDeadline != null && registrationDeadline.isAfter(start)) {
+            throw bad("Hạn đăng ký phải trước hoặc bằng thời gian bắt đầu sự kiện");
+        }
+    }
+
     /**
      * Validates that the fields the {@code events} row cannot be written without are present. Only an
      * insert asks this: an update writes each column through {@code coalesce}, so an absent field there
