@@ -86,6 +86,8 @@ public interface ServiceBookingRepository extends JpaRepository<ServiceBooking, 
 
     List<ServiceBooking> findByOrganizerIdOrderByCreatedAtDesc(String organizerId);
 
+    List<ServiceBooking> findByOrganizerIdAndEventIdOrderByCreatedAtDesc(String organizerId, String eventId);
+
     List<ServiceBooking> findByVendorIdOrderByCreatedAtDesc(String vendorId);
 
     List<ServiceBooking> findByEventIdOrderByCreatedAtDesc(String eventId);
