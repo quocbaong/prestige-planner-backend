@@ -11,4 +11,8 @@ public interface ReviewService {
     ReviewResponse save(UUID user, ReviewRequest r);
 
     List<ReviewResponse> findByEvent(UUID eventId);
+
+    List<Map<String, Object>> summarizeOrganizerRatings();
+
+    List<Map<String, Object>> summarizeEventRatings();
 }
