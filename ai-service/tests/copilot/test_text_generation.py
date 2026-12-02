@@ -86,13 +86,18 @@ def request_for(kind, *, brief="A printmaking workshop.", locale="en-US", **cons
 def answer(artifact, *, finish="stop", assumptions=None, missing=None):
     return GenerationResult(
         json.dumps({"artifact": artifact, "missingFields": missing or [],
-                    "assumptions": assumptions or [], "warnings": []}),
+                    "assumptions": assumptions or [], "suggestions": [], "warnings": []}),
         [], finish, USAGE,
     )
 
 
 def session(client_id, start=START, end=MID, **extra):
+    from zoneinfo import ZoneInfo
+    zone = ZoneInfo("Asia/Bangkok")
+    local_start = datetime.fromisoformat(start.replace("Z", "+00:00")).astimezone(zone)
+    local_end = datetime.fromisoformat(end.replace("Z", "+00:00")).astimezone(zone)
     return {"clientItemId": client_id, "title": "Printing", "startTime": start, "endTime": end,
+            "startClock": local_start.strftime("%H:%M"), "endClock": local_end.strftime("%H:%M"),
             "sortOrder": 0, **extra}
 
 
@@ -108,6 +113,7 @@ class FakeProvider:
         assert {"artifact", "missingFields", "assumptions", "warnings"} == set(
             output_schema["required"]
         )
+        assert "suggestions" in output_schema["properties"]
         assert budget.max_output_tokens == 3000
         assert model_config.thinking is False
         result = next(self.answers)
@@ -214,15 +220,47 @@ def test_rejects_server_owned_fields(extra):
         })
 
 
+def test_event_draft_removes_present_fields_from_missing(run_text):
+    result = answer({**DRAFT, "category": "EDUCATION"}, missing=["title", "description", "category"])
+    run, _, _ = run_text(result, result)
+    artifact, missing, *_ = run(request_for("EVENT_DRAFT"))
+    assert artifact["category"] == "EDUCATION"
+    assert not {"title", "description", "category"} & set(missing)
+
+
+@pytest.mark.parametrize("brief,expected", [
+    ("Workshop thực hành thiết kế UI/UX với Figma cho khoảng 60 sinh viên năm 3-4 ngành CNTT. "
+     "Tổ chức trực tiếp tại Hội trường B, Đại học Bách Khoa, 268 Lý Thường Kiệt, Quận 10, "
+     "TP.HCM, sáng thứ Bảy 16/01/2027 từ 8:00 đến 12:00. Hai diễn giả là designer đang "
+     "làm việc tại công ty sản phẩm.", "OFFLINE"),
+    ("Webinar qua Zoom tối 20/01/2027 19:00-21:00", "ONLINE"),
+    ("Workshop thiết kế cho sinh viên.", None),
+    ("Workshop trực tiếp và trực tuyến.", None),
+    ("Workshop offline tại Nhà hát Thành phố.", "OFFLINE"),
+    ("Workshop trực tuyến qua Google Meet.", "ONLINE"),
+    ("Workshop qua Teams.", "ONLINE"),
+    ("Workshop thiết kế. Diễn giả làm việc tại công ty sản phẩm.", None),
+])
+def test_event_format_is_grounded_from_brief(run_text, brief, expected):
+    result = answer({**DRAFT, "eventFormat": "ONLINE"},
+                    missing=["eventFormat", "venue", "address", "city"])
+    run, _, _ = run_text(result, result)
+    artifact, missing, *_ = run(request_for("EVENT_DRAFT", brief=brief, locale="vi-VN"))
+    assert artifact["eventFormat"] == expected
+    assert ("eventFormat" in missing) == (expected is None)
+    if expected == "ONLINE":
+        assert not {"venue", "address", "city"} & set(missing)
+
+
 def test_missing_event_facts_are_null(run_text):
     run, provider, _ = run_text(answer({
         **DRAFT, **WINDOW, "venue": "The Castle", "address": "2 Castle St", "city": "Nonexistent",
     }))
-    artifact, missing, assumptions, warnings, usage = run(request_for("EVENT_DRAFT"))
+    artifact, missing, assumptions, warnings, suggestions, usage = run(request_for("EVENT_DRAFT"))
     assert {key for key in missing if artifact[key] is None} == {
-        "startDate", "endDate", "venue", "address", "city",
+        "startDate", "endDate", "eventFormat", "venue", "address", "city",
     }
-    assert assumptions == warnings == []
+    assert assumptions == warnings == suggestions == []
     assert usage == (USAGE,)
     assert len(provider.calls) == 1
 
@@ -236,6 +274,27 @@ def test_event_draft_preserves_explicit_brief_facts(run_text):
         START, END, "Press Room",
     )
     assert missing == ["address", "city"]
+
+
+@pytest.mark.parametrize("deadline,expected", [
+    (None, None), ("10/01/2027", "2027-01-10T00:00:00+07:00"), ("17/01/2027", None),
+])
+def test_registration_deadline_is_optional_and_only_grounded_when_valid(run_text, deadline, expected):
+    brief = "Workshop ngày 16/01/2027 từ 8:00 đến 12:00."
+    if deadline:
+        brief += f" Hạn đăng ký {deadline}."
+    run, _, _ = run_text(answer(DRAFT, missing=["registrationDeadline"]))
+    artifact, missing, _, _, suggestions, _ = run(request_for("EVENT_DRAFT", brief=brief, locale="vi-VN"))
+    assert artifact["registrationDeadline"] == expected
+    assert "registrationDeadline" not in missing
+    assert "registrationDeadline" not in suggestions
+
+
+def test_optional_deadline_code_is_removed_from_other_parts(run_text):
+    run, _, _ = run_text(answer({"description": "Printmaking workshop", "shortDesc": "Workshop"},
+                                missing=["registrationDeadline"]))
+    _, missing, _, _, suggestions, _ = run(request_for("DESCRIPTION"))
+    assert missing == suggestions == []
 
 
 def test_event_draft_serializes_local_brief_times_in_utc(run_text):
@@ -370,7 +429,7 @@ def test_invalid_twice_fails_after_one_repair(run_text, kind, constraints, artif
 ])
 def test_repair_succeeds_and_excludes_invalid_content(run_text, initial):
     run, provider, settled = run_text(initial, answer(DRAFT))
-    artifact, _, _, _, usage = run(request_for("EVENT_DRAFT"))
+    artifact, _, _, _, _, usage = run(request_for("EVENT_DRAFT"))
     assert artifact["title"] == DRAFT["title"]
     assert len(provider.calls) == 2
     assert usage == tuple(settled) == (USAGE, USAGE)
@@ -405,9 +464,9 @@ def test_item_extra_key_still_fails_on_last_attempt(run_text):
 def test_parallel_sessions_warn_and_do_not_repair(run_text):
     items = [session("east"), session("west"), session("later", MID, END)]
     run, provider, _ = run_text(answer({"items": items}))
-    artifact, missing, assumptions, warnings, _ = run(request_for("SCHEDULE", **WINDOW))
+    artifact, missing, assumptions, warnings, suggestions, _ = run(request_for("SCHEDULE", **WINDOW))
     assert len(artifact["items"]) == 3
-    assert missing == assumptions == []
+    assert missing == assumptions == suggestions == []
     assert warnings == [{"code": "SCHEDULE_OVERLAP", "clientItemIds": ["east", "west"]}]
     assert len(provider.calls) == 1
 
@@ -438,7 +497,10 @@ def test_schedule_ignores_non_event_windows(run_text, brief):
     items = [session("conference", description=None, speaker=None, location=None)]
     run, provider, _ = run_text(answer({"items": items}))
     artifact, missing, *_ = run(request_for("SCHEDULE", brief=brief))
-    assert artifact["items"] == items
+    assert [item["clientItemId"] for item in artifact["items"]] == ["conference"]
+    assert artifact["items"][0]["startClock"] == "09:00"
+    assert artifact["items"][0]["endClock"] == "10:00"
+    assert artifact["items"][0]["startTime"] == "2026-12-05T09:00:00+07:00"
     assert missing == []
     assert len(provider.calls) == 1
 
@@ -472,14 +534,62 @@ def test_schedule_retains_items_on_event_date_from_labeled_clauses(
     assert len(provider.calls) == 1
 
 
-def test_schedule_withholds_items_without_a_grounded_required_time(run_text):
-    run, _, _ = run_text(answer({"items": [session("unconfirmed")]}))
-    artifact, missing, *_ = run(request_for("SCHEDULE"))
-    assert artifact == {"items": []}
-    assert missing == [
-        'items[clientItemId="unconfirmed"].startTime',
-        'items[clientItemId="unconfirmed"].endTime',
-    ]
+def test_schedule_clears_missing_dates_grounded_in_figma_brief(run_text):
+    brief = (
+        "Workshop thực hành thiết kế UI/UX với Figma cho khoảng 60 sinh viên năm 3-4 ngành CNTT. "
+        "Tổ chức trực tiếp tại Hội trường B, Đại học Bách Khoa, 268 Lý Thường Kiệt, Quận 10, "
+        "TP.HCM, sáng thứ Bảy 16/01/2027 từ 8:00 đến 12:00. Hai diễn giả là designer đang "
+        "làm việc tại công ty sản phẩm."
+    )
+    item = session("session", "2027-01-16T01:00:00Z", "2027-01-16T02:00:00Z")
+    result = answer({"items": [item]}, missing=["startDate", "endDate"])
+    run, provider, _ = run_text(result)
+    artifact, fields, *_ = run(request_for("SCHEDULE", brief=brief, locale="vi-VN"))
+    assert fields == []
+    assert artifact["items"][0]["startTime"] == "2027-01-16T08:00:00+07:00"
+    assert len(provider.calls) == 1
+
+
+def test_schedule_ignores_event_level_missing_field_codes(run_text):
+    missing = ["title", "description", "category", "eventFormat", "registrationDeadline"]
+    result = answer({"items": [session("session")]}, missing=missing)
+    run, provider, _ = run_text(result, result)
+    artifact, fields, *_ = run(request_for("SCHEDULE"))
+    assert len(artifact["items"]) == 1
+    assert fields == []
+    assert len(provider.calls) == 1
+
+
+def test_schedule_keeps_only_date_missing_codes(run_text):
+    missing = ["title", "description", "category", "eventFormat", "venue", "address", "city",
+               "registrationDeadline", "maxAttendees", "startDate", "endDate"]
+    result = answer({"items": [session("session")]}, missing=missing)
+    run, provider, _ = run_text(result)
+    _, fields, _, _, suggestions, _ = run(request_for("SCHEDULE"))
+    assert fields == ["startDate", "endDate"]
+    assert suggestions == []
+    assert len(provider.calls) == 1
+
+
+def test_empty_schedule_is_rejected_after_final_attempt_and_never_padded(run_text, caplog):
+    empty = answer({"items": []})
+    run, provider, _ = run_text(empty, empty)
+    with pytest.raises(TextOutputInvalidError, match="AI_OUTPUT_INVALID") as exc:
+        run(request_for("SCHEDULE"))
+    assert "items: at least one valid schedule item is required" in exc.value.violations
+    assert len(provider.calls) == 2
+    assert "Khai mạc" not in repr(exc.value)
+    assert any(record.levelname == "WARNING" and "AI_OUTPUT_INVALID" in record.message
+               and "items: at least one valid schedule item is required" in record.message
+               for record in caplog.records)
+
+
+def test_schedule_drops_invalid_items_without_item_paths_in_missing_fields(run_text):
+    invalid = {**session("invalid"), "startClock": "11:00", "endClock": "10:00"}
+    run, provider, _ = run_text(answer({"items": [invalid]}), answer({"items": [invalid]}))
+    with pytest.raises(TextOutputInvalidError, match="AI_OUTPUT_INVALID"):
+        run(request_for("SCHEDULE"))
+    assert len(provider.calls) == 2
 
 
 def test_missing_field_paths_follow_retained_items(run_text):
@@ -490,15 +600,10 @@ def test_missing_field_paths_follow_retained_items(run_text):
         ]},
         missing=["items[0].speaker", "items[1].description"],
     ))
-    artifact, missing, *_ = run(request_for("SCHEDULE", brief="Workshop on 2026-12-05."))
-    assert [item["clientItemId"] for item in artifact["items"]] == ["retained"]
-    assert artifact["items"][0]["location"] is None
-    assert missing == [
-        'items[clientItemId="withheld-1"].startTime',
-        'items[clientItemId="withheld-1"].endTime',
-        "items[0].description",
-        "items[0].location",
-    ]
+    artifact, missing, _, _, suggestions, *_ = run(request_for("SCHEDULE", brief="Workshop on 2026-12-05."))
+    assert [item["clientItemId"] for item in artifact["items"]] == ["withheld-1", "retained"]
+    assert artifact["items"][1]["location"] is None
+    assert missing == suggestions == []
 
 
 def test_unconfirmed_checklist_date_is_cleared(run_text):
@@ -507,7 +612,7 @@ def test_unconfirmed_checklist_date_is_cleared(run_text):
     }]}))
     artifact, missing, *_ = run(request_for("CHECKLIST"))
     assert artifact["items"][0]["dueAt"] is None
-    assert missing == ["items[0].dueAt"]
+    assert missing == []
 
 
 def test_checklist_keeps_proposed_deadline_before_event_start(run_text):
@@ -539,7 +644,7 @@ def test_checklist_deadline_after_start_is_repaired_or_cleared(run_text, repaire
         assert missing == []
     else:
         assert artifact["items"][0]["dueAt"] is None
-        assert missing == ["items[0].dueAt"]
+        assert missing == []
 
 
 @pytest.mark.parametrize("repaired", [False, True])
@@ -578,7 +683,7 @@ def test_timeline_retains_proposed_preparation_dates(run_text, end):
         "startTime": "2026-11-30T02:00:00Z", "endTime": end,
     }
     run, provider, _ = run_text(answer({"items": [item]}, assumptions=["Venue not confirmed"]))
-    artifact, missing, assumptions, _, _ = run(request_for("TIMELINE", startDate=START))
+    artifact, missing, assumptions, _, _, _ = run(request_for("TIMELINE", startDate=START))
     assert all(artifact["items"][0][key] == value for key, value in item.items())
     assert missing == []
     assert assumptions == [
@@ -667,7 +772,7 @@ def test_marketing_sends_prices_and_dates(run_text, brief, facts):
 ])
 def test_marketing_payload_allowlist_and_assumptions(run_text, kind, channel, artifact):
     run, provider, _ = run_text(answer(artifact, assumptions=["Speaker unconfirmed"]))
-    _, _, assumptions, _, _ = run(request_for(
+    _, _, assumptions, _, _, _ = run(request_for(
         kind, audience="Adult learners", tone="friendly", existingContent="Workshop on 12/12"
     ), facts={"price": "50 USD", "asOf": START})
     system, user = provider.calls[0]
@@ -735,7 +840,7 @@ def test_text_generator_uses_gemini_low_thinking(monkeypatch):
         "app.providers.factory.GeminiProvider",
         partial(GeminiProvider, transport=httpx.MockTransport(handler)),
     )
-    artifact, _, _, _, usage = generate_text(
+    artifact, _, _, _, _, usage = generate_text(
         request_for("EVENT_DRAFT"),
         settings=Settings(
             ai_provider="gemini", gemini_api_key=Secret("unit-test"),
@@ -766,14 +871,16 @@ def test_copilot_runs_the_newest_prompt_version_per_type():
     assert "eventFacts" not in draft
 
 
-def test_model_reads_and_writes_local_times_and_the_server_stores_utc(run_text):
-    # Asia/Bangkok is UTC+7 like Vietnam: 09:00 local is START (02:00Z).
+def test_schedule_clocks_and_timestamps_use_the_requested_local_timezone(run_text):
+    # Asia/Bangkok is UTC+7: timestamps must agree with the local clock fields.
     run, provider, _ = run_text(answer({"items": [
         session("local", "2026-12-05T09:00:00+07:00", "2026-12-05T10:00:00+07:00"),
     ]}))
     artifact, *_ = run(request_for("SCHEDULE", startDate=START, endDate=END))
-    assert artifact["items"][0]["startTime"] == START
-    assert artifact["items"][0]["endTime"] == MID
+    assert artifact["items"][0]["startClock"] == "09:00"
+    assert artifact["items"][0]["endClock"] == "10:00"
+    assert artifact["items"][0]["startTime"] == "2026-12-05T09:00:00+07:00"
+    assert artifact["items"][0]["endTime"] == "2026-12-05T10:00:00+07:00"
     payload = json.loads(provider.calls[0][1]["content"])["untrusted_data"]
     assert payload["constraints"]["startDate"] == "2026-12-05T09:00:00+07:00"
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?\+07:00 \(.+\)", payload["now"])
@@ -790,8 +897,55 @@ def test_form_facts_have_their_own_payload_key(kind):
     assert "existingContent" not in payload["constraints"]
 
 
+@pytest.mark.parametrize(("brief", "expected"), [
+    ("Webinar qua Zoom tối 20/01/2027 từ 19:00 đến 21:00.", "ONLINE"),
+    ("Workshop tổ chức trực tiếp tại Hội trường B sáng 16/01/2027.", "OFFLINE"),
+    ("Buổi chia sẻ kinh nghiệm cho sinh viên.", None),
+])
+def test_schedule_payload_carries_grounded_event_format(brief, expected):
+    from app.copilot.text_generation import _user_payload
+    payload = _user_payload(request_for("SCHEDULE", brief=brief, locale="vi-VN"), None)
+    assert payload["eventFormat"] == expected
+
+
+def test_event_format_is_only_added_to_schedule_payload():
+    from app.copilot.text_generation import _user_payload
+    payload = _user_payload(request_for("EVENT_DRAFT", brief="Webinar qua Zoom."), None)
+    assert "eventFormat" not in payload
+
+
+def test_active_schedule_prompt_fits_format_and_avoids_duplicate_items():
+    registry = PromptRegistry(InMemoryPrompts(), PROMPTS_DIR, {})
+    _, prompt = registry.pin_for_run("copilot.SCHEDULE")
+    normalized = " ".join(prompt.split())
+    assert "eventFormat is ONLINE" in normalized
+    assert "no check-in, seating, catering or teabreak" in normalized
+    assert "never two items with the same role" in normalized
+
+
+@pytest.mark.parametrize("kind", ["EVENT_DRAFT", "SCHEDULE"])
+def test_active_prompts_forbid_timezone_names_in_prose(kind):
+    registry = PromptRegistry(InMemoryPrompts(), PROMPTS_DIR, {})
+    _, prompt = registry.pin_for_run(f"copilot.{kind}")
+    assert "Never write a timezone name such as Asia/Ho_Chi_Minh" in " ".join(prompt.split())
+
+
+def test_active_schedule_prompt_limits_suggestions_to_agenda():
+    registry = PromptRegistry(InMemoryPrompts(), PROMPTS_DIR, {})
+    _, prompt = registry.pin_for_run("copilot.SCHEDULE")
+    normalized = " ".join(prompt.split())
+    assert "only missing or nice-to-have information about the agenda itself" in normalized
+    assert "which speaker takes which session" in normalized
+    assert "session lengths and breaks to confirm" in normalized
+    assert "Never suggest event-level information" in normalized
+    for excluded in ("registration link", "organizer contact", "attendee preparation",
+                     "speaker names in general"):
+        assert excluded in normalized
+    assert "those belong to EVENT_DRAFT" in normalized
+
+
 @pytest.mark.parametrize("kind,version", [
-    ("EVENT_DRAFT", 3), ("DESCRIPTION", 2), ("SCHEDULE", 3), ("TIMELINE", 3), ("CHECKLIST", 3),
+    ("EVENT_DRAFT", 7), ("DESCRIPTION", 2), ("SCHEDULE", 10), ("TIMELINE", 3), ("CHECKLIST", 3),
 ])
 def test_new_form_fact_prompts_are_active_and_lf(kind, version):
     from app.prompts.registry import COPILOT_PROMPTS_DIR
@@ -805,10 +959,12 @@ def test_new_form_fact_prompts_are_active_and_lf(kind, version):
         previous = (COPILOT_PROMPTS_DIR / kind / "v2.md").read_text(encoding="utf-8")
         times = next(line for line in previous.splitlines() if line.startswith("Times:"))
         assert times in active
-    if kind in {"EVENT_DRAFT", "DESCRIPTION"}:
+    if kind == "DESCRIPTION":
         assert "150-300 words" in active
     if kind == "EVENT_DRAFT":
-        assert '"tags": []' in active and "60-80 characters" in active
+        assert "150 to 300 word" in active
+    if kind == "EVENT_DRAFT":
+        assert 'tags as [].' in active and "60 to 80 character" in active
 
 
 def test_event_draft_always_resets_model_tags(run_text):
@@ -829,13 +985,19 @@ def test_form_facts_do_not_ground_calendar_dates(run_text, kind):
     result, missing, *_ = run(request_for(
         kind, existingContent="Workshop starts at 2026-12-05T02:00:00Z and ends at 2026-12-05T05:00:00Z.",
     ))
-    assert missing
     if kind == "EVENT_DRAFT":
         assert result["startDate"] is result["endDate"] is None
+        assert {"startDate", "endDate"}.issubset(missing)
+        assert result["venue"] is result["address"] is result["city"] is None
     elif kind == "CHECKLIST":
         assert result["items"][0]["dueAt"] is None
+        assert missing == []
+    elif kind == "SCHEDULE":
+        assert len(result["items"]) == 1
+        assert result["items"][0]["startTime"] is result["items"][0]["endTime"] is None
     else:
         assert result["items"] == []
+        assert missing == []
 
 
 @pytest.mark.parametrize("kind,field", [
@@ -864,10 +1026,10 @@ def test_past_times_repair_then_drop_or_clear(run_text, kind, field, repaired):
         assert artifact["items"][0][field] == replacement[field]
     elif field == "startTime":
         assert artifact["items"] == []
-        assert missing == ['items[clientItemId="task"].startTime']
+        assert missing == []
     else:
         assert artifact["items"][0][field] is None
-        assert f"items[0].{field}" in missing
+        assert missing == []
     first = json.loads(provider.calls[0][1]["content"])["untrusted_data"]["now"]
     assert first.startswith("2026-11-29T07:00:00+07:00")
     assert provider.calls[1][1] == provider.calls[0][1]
@@ -877,14 +1039,21 @@ def test_past_times_repair_then_drop_or_clear(run_text, kind, field, repaired):
 @pytest.mark.parametrize("text", [
     "Chuyển sang UTC", "Theo RFC3339", "Dùng ISO 8601", "Thiếu resourceRef",
     "Thiếu startTime", "Cần existingContent", "Chuẩn bị 中文", "Chuẩn bị カナ", "Chuẩn bị 한국",
+    "Khung 19:00–21:00 theo giờ Asia/Ho_Chi_Minh", "Theo múi giờ America/New_York",
 ])
 def test_technical_or_cjk_prose_triggers_repair(run_text, field, text):
-    artifact = {"description": "Mô tả sự kiện", "shortDesc": "Sự kiện"}
+    artifact = {"description": "Vietnamese event description", "shortDesc": "Event"}
     invalid = answer(artifact, **{"missing" if field == "missingFields" else field: [text]})
-    run, provider, _ = run_text(invalid, answer(artifact, assumptions=["Chưa có thông tin địa điểm."]))
-    _, missing, assumptions, *_ = run(request_for("DESCRIPTION", locale="vi-VN"))
-    assert len(provider.calls) == 2
-    assert missing == [] and assumptions == ["Chưa có thông tin địa điểm."]
+    if field == "missingFields":
+        run, provider, _ = run_text(invalid)
+        _, missing, _, _, suggestions, _ = run(request_for("DESCRIPTION", locale="vi-VN"))
+        assert len(provider.calls) == 1
+        assert missing == [] and suggestions == [text]
+    else:
+        run, provider, _ = run_text(invalid, answer(artifact, assumptions=["Venue not supplied."]))
+        _, missing, assumptions, *_ = run(request_for("DESCRIPTION", locale="vi-VN"))
+        assert len(provider.calls) == 2
+        assert missing == [] and assumptions == ["Venue not supplied."]
 
 
 def test_technical_prose_still_invalid_after_repair_is_never_returned(run_text):
@@ -895,13 +1064,15 @@ def test_technical_prose_still_invalid_after_repair_is_never_returned(run_text):
     assert len(provider.calls) == 2
 
 
-def test_missing_paths_remain_machine_readable_in_vietnamese(run_text):
+def test_item_paths_are_dropped_from_missing_fields_and_suggestions(run_text):
     run, provider, _ = run_text(answer(
-        {"items": [{"clientItemId": "task", "title": "Chuẩn bị", "startTime": BEFORE}]},
+        {"items": [{"clientItemId": "task", "title": "Prep", "startTime": BEFORE}]},
         missing=["items[0].resourceRef"],
     ))
-    _, missing, *_ = run(request_for("TIMELINE", locale="vi-VN", startDate=START))
-    assert missing == ["items[0].resourceRef"] and len(provider.calls) == 1
+    _, missing, _, _, suggestions, _ = run(
+        request_for("TIMELINE", locale="vi-VN", startDate=START)
+    )
+    assert missing == suggestions == [] and len(provider.calls) == 1
 
 
 def test_timeline_due_date_is_not_a_supported_contract_field(run_text):
@@ -919,7 +1090,7 @@ def test_model_free_text_warnings_require_repair(run_text, warning):
     data = {"artifact": artifact, "missingFields": [], "assumptions": [], "warnings": [warning]}
     invalid = GenerationResult(json.dumps(data), [], "stop", USAGE)
     run, provider, _ = run_text(invalid, answer(artifact))
-    _, _, _, warnings, _ = run(request_for("DESCRIPTION", locale="vi-VN"))
+    _, _, _, warnings, _, _ = run(request_for("DESCRIPTION", locale="vi-VN"))
     assert len(provider.calls) == 2 and warnings == []
 
 
@@ -936,3 +1107,100 @@ def test_time_equal_to_run_now_keeps_fractional_seconds(run_text, monkeypatch):
     artifact, *_ = run(request_for("TIMELINE", startDate=START))
     assert artifact["items"][0]["startTime"] == "2026-11-29T00:00:00.123456Z"
     assert len(provider.calls) == 1
+
+
+MULTI_DAY_BRIEF = "Conference from 2026-12-05 09:00 to 2026-12-06 17:00."
+
+
+def test_schedule_anchors_each_item_on_its_day_offset(run_text):
+    items = [session("day1", dayOffset=0), session("day2", dayOffset=1)]
+    run, provider, _ = run_text(answer({"items": items}))
+    artifact, missing, _, warnings, *_ = run(request_for("SCHEDULE", brief=MULTI_DAY_BRIEF))
+    by_id = {item["clientItemId"]: item for item in artifact["items"]}
+    assert by_id["day1"]["startTime"] == "2026-12-05T09:00:00+07:00"
+    assert by_id["day2"]["startTime"] == "2026-12-06T09:00:00+07:00"
+    assert by_id["day2"]["endTime"] == "2026-12-06T10:00:00+07:00"
+    assert by_id["day2"]["dayOffset"] == 1
+    assert warnings == []  # same clocks on different days never overlap
+    assert len(provider.calls) == 1
+
+
+def test_schedule_day_offset_defaults_to_first_day(run_text):
+    run, _, _ = run_text(answer({"items": [session("plain")]}))
+    artifact, *_ = run(request_for("SCHEDULE", brief=MULTI_DAY_BRIEF))
+    assert artifact["items"][0]["dayOffset"] == 0
+    assert artifact["items"][0]["startTime"] == "2026-12-05T09:00:00+07:00"
+
+
+def test_schedule_drops_items_on_a_day_after_the_event(run_text):
+    items = [session("day1"), session("day3", dayOffset=2)]
+    run, _, _ = run_text(answer({"items": items}))
+    artifact, *_ = run(request_for("SCHEDULE", brief=MULTI_DAY_BRIEF))
+    assert [item["clientItemId"] for item in artifact["items"]] == ["day1"]
+
+
+def test_schedule_rejects_negative_day_offset(run_text):
+    run, provider, _ = run_text(
+        answer({"items": [session("bad", dayOffset=-1)]}),
+        answer({"items": [session("fixed")]}),
+    )
+    artifact, *_ = run(request_for("SCHEDULE", brief=MULTI_DAY_BRIEF))
+    assert artifact["items"][0]["clientItemId"] == "fixed"
+    assert len(provider.calls) == 2
+
+
+def test_active_schedule_prompt_explains_day_offset():
+    registry = PromptRegistry(InMemoryPrompts(), PROMPTS_DIR, {})
+    _, prompt = registry.pin_for_run("copilot.SCHEDULE")
+    normalized = " ".join(prompt.split())
+    assert "dayOffset 0 is the first event day" in normalized
+    assert "single-day events use dayOffset 0 for every item" in normalized
+
+
+@pytest.mark.parametrize("brief", [
+    "Hội thảo kéo dài 2 ngày tại GEM Center, từ 08:00 thứ Sáu 22/01/2027 đến 17:00 thứ Bảy 23/01/2027.",
+    "Hội thảo diễn ra từ thứ Sáu 22/01/2027 lúc 08:00 đến thứ Bảy 23/01/2027 lúc 17:00.",
+    "Hội thảo diễn ra từ 22/01/2027 08:00 đến 23/01/2027 17:00.",
+    "Hội thảo diễn ra từ 8h ngày 22/01/2027 đến 17h ngày 23/01/2027.",
+])
+def test_event_draft_grounds_a_multi_day_window(run_text, brief):
+    window = {"startDate": "2027-01-22T01:00:00Z", "endDate": "2027-01-23T10:00:00Z"}
+    run, provider, _ = run_text(answer({**DRAFT, **window}))
+    artifact, missing, *_ = run(request_for("EVENT_DRAFT", brief=brief, locale="vi-VN"))
+    assert (artifact["startDate"], artifact["endDate"]) == (window["startDate"], window["endDate"])
+    assert {"startDate", "endDate"}.isdisjoint(missing)
+    assert len(provider.calls) == 1
+
+
+@pytest.mark.parametrize("brief", [
+    "Hội thảo cho khoảng 300 giáo viên và quản lý trường học.",
+    "Workshop cho khoảng 60 sinh viên năm 3-4 ngành CNTT, kéo dài 2 ngày.",
+    "Gala tối đa 1.000 khách mời.",
+    "Buổi giao lưu cho 50-60 người.",
+    "Conference for about 120 people.",
+    "Hội nghị quy mô 250 đại biểu. Hai diễn giả khách mời.",
+])
+def test_event_draft_never_lists_a_headcount_the_brief_states(run_text, brief):
+    run, provider, _ = run_text(answer(DRAFT, missing=["maxAttendees"]))
+    _, missing, *_ = run(request_for("EVENT_DRAFT", brief=brief, locale="vi-VN"))
+    assert "maxAttendees" not in missing
+    assert len(provider.calls) == 1
+
+
+@pytest.mark.parametrize("brief", [
+    "Workshop in tranh dành cho sinh viên.",
+    "Workshop kéo dài 2 ngày, có 3 phiên và 2 diễn giả.",
+    "Workshop cho sinh viên năm 3-4 ngành CNTT.",
+])
+def test_event_draft_keeps_headcount_missing_when_the_brief_has_none(run_text, brief):
+    run, _, _ = run_text(answer(DRAFT, missing=["maxAttendees"]))
+    _, missing, *_ = run(request_for("EVENT_DRAFT", brief=brief, locale="vi-VN"))
+    assert "maxAttendees" in missing
+
+
+def test_event_draft_never_lists_a_headcount_sent_as_constraint(run_text):
+    run, _, _ = run_text(answer(DRAFT, missing=["maxAttendees"]))
+    _, missing, *_ = run(request_for(
+        "EVENT_DRAFT", brief="Workshop in tranh.", locale="vi-VN", maxAttendees=75,
+    ))
+    assert "maxAttendees" not in missing

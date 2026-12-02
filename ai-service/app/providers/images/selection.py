@@ -14,7 +14,7 @@ from app.providers.images.base import (
     ProviderName,
 )
 from app.providers.images.cloudflare import CloudflareImageProvider
-from app.providers.images.google import GoogleImageProvider
+from app.providers.images.openai import OpenAIImageProvider
 from app.usage.pricing import BudgetUnavailable
 
 RunAttempt = Callable[
@@ -24,11 +24,15 @@ RunAttempt = Callable[
 
 
 def choose(settings: Settings) -> tuple[ProviderName, ...]:
-    return ("google", "cloudflare") if settings.ai_image_google_enabled else ("cloudflare",)
+    # A missing key means Cloudflare alone, never a failed OpenAI call on every banner.
+    if settings.ai_image_openai_enabled and settings.openai_api_key.reveal().strip():
+        return ("openai", "cloudflare")
+    return ("cloudflare",)
 
 
 async def generate_images(
-    settings: Settings, client: httpx.AsyncClient, prompt: str, count: int, deadline: datetime,
+    settings: Settings, client: httpx.AsyncClient,
+    prompt: str | list[str] | dict[ProviderName, list[str]], count: int, deadline: datetime,
     *, run_attempt: RunAttempt,
 ) -> ImageResult:
     """The caller's run_attempt reserves the whole batch, then settles its result or error."""
@@ -36,9 +40,9 @@ async def generate_images(
         raise BudgetUnavailable("AI_BUDGET_UNAVAILABLE")
     for name in choose(settings):
         timeout = settings.ai_image_request_timeout_seconds
-        if name == "google":
-            provider = GoogleImageProvider(client, api_key=settings.gemini_api_key, timeout=timeout)
-            model = settings.ai_image_google_model
+        if name == "openai":
+            provider = OpenAIImageProvider(client, api_key=settings.openai_api_key, timeout=timeout)
+            model = settings.ai_image_openai_model
         else:
             provider = CloudflareImageProvider(
                 client, account_id=settings.ai_image_cf_account_id,
@@ -47,12 +51,14 @@ async def generate_images(
             model = settings.ai_image_cf_model
         generate = partial(
             provider.generate_images,
-            prompt, count, settings.ai_image_banner_aspect_ratio, deadline,
+            # Only OpenAI renders lettering, so each provider may get its own prompts.
+            prompt[name] if isinstance(prompt, dict) else prompt,
+            count, settings.ai_image_banner_aspect_ratio, deadline,
         )
         try:
             result = await run_attempt(name, model, generate)
         except (ImageTransientError, BudgetUnavailable):
-            if name == "google":
+            if name == "openai":
                 continue
             raise
         if not result.images:

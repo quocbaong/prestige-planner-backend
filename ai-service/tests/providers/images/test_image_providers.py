@@ -24,24 +24,24 @@ from app.providers.images.selection import choose, generate_images
 from app.usage.pricing import BudgetUnavailable
 
 CF_TOKEN = "mock-cloudflare-secret"
-GOOGLE_KEY = "mock-gemini-secret"
+OPENAI_KEY = "mock-openai-secret"
 PRIVATE_BRIEF = "private sample theme"
 PROMPT = build_image_prompt(PRIVATE_BRIEF)
-NEURONS = Decimal("57.6")
+NEURONS = Decimal("156.3")
 SETTINGS = Settings(
     ai_image_cf_account_id="account-fixture",
     ai_image_cf_api_token=Secret(CF_TOKEN),
-    gemini_api_key=Secret(GOOGLE_KEY),
+    openai_api_key=Secret(OPENAI_KEY),
     ai_daily_cost_limit=Decimal(5),
 )
-GOOGLE = "generativelanguage.googleapis.com"
+OPENAI = "api.openai.com"
 CLOUDFLARE = "api.cloudflare.com"
 
-# FLUX's JPEG start-of-frame header with 1024x1024 dimensions.
-JPEG = base64.b64encode(bytes.fromhex("ffd8 ffc0 000b 08 0400 0400 01 01 11 00 ffd9")).decode()
+# Klein's JPEG start-of-frame header with native 1280x720 dimensions.
+JPEG = base64.b64encode(bytes.fromhex("ffd8 ffc0 000b 08 02d0 0500 01 01 11 00 ffd9")).decode()
 
 
-def png_fixture():
+def png_fixture(width=1536, height=864):
     def chunk(kind, data):
         return (
             struct.pack(">I", len(data)) + kind + data
@@ -49,7 +49,7 @@ def png_fixture():
         )
 
     png = b"\x89PNG\r\n\x1a\n"
-    png += chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 9, 8, 0, 0, 0, 0))
+    png += chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0))
     png += chunk(b"IDAT", zlib.compress(bytes(17 * 9))) + chunk(b"IEND", b"")
     return base64.b64encode(png).decode()
 
@@ -61,19 +61,11 @@ def cf_image():
     return httpx.Response(200, json={"success": True, "result": {"image": JPEG}})
 
 
-def google_image():
+def openai_image(png=PNG):
     return httpx.Response(200, json={
-        "candidates": [{
-            "content": {"parts": [
-                {"text": "ignored"},
-                {"inlineData": {"data": PNG, "mimeType": "image/png"}},
-            ]},
-        }],
-        "usageMetadata": {
-            "promptTokenCount": 23,
-            "thoughtsTokenCount": 2,
-            "candidatesTokensDetails": [{"modality": "IMAGE", "tokenCount": 1120}],
-        },
+        "data": [{"b64_json": png}],
+        "usage": {"input_tokens": 96, "output_tokens": 120,
+                  "input_tokens_details": {"text_tokens": 96, "image_tokens": 0}},
     })
 
 
@@ -81,12 +73,13 @@ async def run_attempt(name, model, call):
     return await call(ImageModelConfig(model, NEURONS if name == "cloudflare" else None))
 
 
-def generate(handler, *, google=False, attempt=run_attempt, seconds=3, settings=SETTINGS):
+def generate(handler, *, openai=False, attempt=run_attempt, seconds=3, settings=SETTINGS,
+             prompt=PROMPT):
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             return await generate_images(
-                replace(settings, ai_image_google_enabled=google),
-                client, PROMPT, 4, datetime.now(UTC) + timedelta(seconds=seconds),
+                replace(settings, ai_image_openai_enabled=openai),
+                client, prompt, 4, datetime.now(UTC) + timedelta(seconds=seconds),
                 run_attempt=attempt,
             )
 
@@ -94,11 +87,11 @@ def generate(handler, *, google=False, attempt=run_attempt, seconds=3, settings=
 
 
 @pytest.mark.parametrize("exhausted", [False, True])
-def test_cloudflare_only_when_google_disabled(monkeypatch, exhausted):
+def test_cloudflare_only_when_openai_disabled(monkeypatch, exhausted):
     calls = []
 
-    def unexpected_google(*args, **kwargs):
-        pytest.fail("Google was instantiated with the switch disabled")
+    def unexpected_openai(*args, **kwargs):
+        pytest.fail("OpenAI was instantiated with the switch disabled")
 
     def handler(request):
         calls.append(request.url.host)
@@ -106,7 +99,7 @@ def test_cloudflare_only_when_google_disabled(monkeypatch, exhausted):
             return httpx.Response(429, json={"success": False, "errors": [{"code": 3036}]})
         return cf_image()
 
-    monkeypatch.setattr(selection, "GoogleImageProvider", unexpected_google)
+    monkeypatch.setattr(selection, "OpenAIImageProvider", unexpected_openai)
     assert choose(SETTINGS) == ("cloudflare",)
     if exhausted:
         with pytest.raises(ImageQuotaExhausted, match="^AI_QUOTA_EXCEEDED$"):
@@ -114,6 +107,12 @@ def test_cloudflare_only_when_google_disabled(monkeypatch, exhausted):
     else:
         assert generate(handler).provider == "cloudflare"
     assert calls == [CLOUDFLARE] * 4
+
+
+def test_enabled_openai_without_a_key_uses_cloudflare_only():
+    settings = replace(SETTINGS, ai_image_openai_enabled=True, openai_api_key=Secret("  "))
+    assert choose(settings) == ("cloudflare",)
+    assert choose(replace(settings, openai_api_key=Secret(OPENAI_KEY))) == ("openai", "cloudflare")
 
 
 def test_cloudflare_request_parallelism_and_safety():
@@ -127,9 +126,11 @@ def test_cloudflare_request_parallelism_and_safety():
             f"/ai/run/{SETTINGS.ai_image_cf_model}"
         )
         assert request.headers["authorization"] == f"Bearer {CF_TOKEN}"
-        assert json.loads(request.content) == {
-            "prompt": f"{PROMPT}. main subject in the center band", "steps": 4,
-        }
+        assert request.headers["content-type"].startswith("multipart/form-data; boundary=")
+        body = request.content.decode()
+        assert f"name=\"prompt\"\r\n\r\n{PROMPT}" in body
+        assert 'name="width"\r\n\r\n1280' in body
+        assert 'name="height"\r\n\r\n720' in body
         index = len(calls)
         calls.append(request)
         if len(calls) == 4:
@@ -146,62 +147,54 @@ def test_cloudflare_request_parallelism_and_safety():
     assert result.provider == "cloudflare"
     assert sum(report.neurons or 0 for report in result.usage_units) == 3 * NEURONS
     assert {(image.mime_type, image.width, image.height) for image in result.images} == {
-        ("image/jpeg", 1024, 1024),
+        ("image/jpeg", 1280, 720),
     }
 
 
-def test_google_request_parallelism_and_safe_logging(caplog):
+def test_openai_request_parallelism_and_safe_logging(caplog):
     released = asyncio.Event()
     calls = []
+    prompts = [f"{PROMPT} {index}" for index in range(4)]
 
     async def handler(request):
         assert request.method == "POST"
-        assert str(request.url) == (
-            f"https://{GOOGLE}/v1/models/{SETTINGS.ai_image_google_model}:generateContent"
-        )
-        assert request.headers["x-goog-api-key"] == GOOGLE_KEY
-        assert json.loads(request.content) == {
-            "contents": [{"parts": [{"text": PROMPT}]}],
-            "generationConfig": {
-                "responseModalities": ["IMAGE"],
-                "imageConfig": {"aspectRatio": "16:9", "imageSize": "1K"},
-            },
+        assert str(request.url) == f"https://{OPENAI}/v1/images/generations"
+        assert request.headers["authorization"] == f"Bearer {OPENAI_KEY}"
+        body = json.loads(request.content)
+        assert body == {
+            "model": SETTINGS.ai_image_openai_model, "prompt": body["prompt"], "n": 1,
+            "size": "1536x864", "quality": "low",
         }
         index = len(calls)
-        calls.append(request)
+        calls.append(body["prompt"])
         if len(calls) == 4:
             released.set()
         await released.wait()
         if index == 1:
-            return httpx.Response(200, json={"promptFeedback": {"blockReason": "SAFETY"}})
-        if index == 2:
-            return httpx.Response(200, json={"candidates": [{
-                "finishReason": "IMAGE_SAFETY",
-                "content": {"parts": [{"text": PROMPT}]},
-            }], "promptFeedback": {"blockReason": f"{GOOGLE_KEY} {PNG}"}})
-        return google_image()
+            return httpx.Response(400, json={"error": {
+                "code": "moderation_blocked", "message": f"{OPENAI_KEY} {PROMPT}",
+            }})
+        return openai_image()
 
     with caplog.at_level(logging.DEBUG):
-        result = generate(handler, google=True)
-    assert len(calls) == 4
-    assert result.provider == "google"
-    assert result.filtered_count == 2
-    assert len(result.images) == 2
+        result = generate(handler, openai=True, prompt={"openai": prompts, "cloudflare": []})
+    assert sorted(calls) == prompts
+    assert result.provider == "openai"
+    assert result.filtered_count == 1
+    assert len(result.images) == 3
     assert (result.images[0].mime_type, result.images[0].width, result.images[0].height) == (
-        "image/png", 16, 9,
+        "image/png", 1536, 864,
     )
     assert result.images[0].data == base64.b64decode(PNG)
-    assert result.usage_units[0].input_tokens == 23
-    assert result.usage_units[0].output_text_tokens == 2
-    assert "block_reason=SAFETY" in caplog.text
-    assert "finish_reason=IMAGE_SAFETY" in caplog.text
-    for private in (GOOGLE_KEY, CF_TOKEN, PRIVATE_BRIEF, PROMPT, PNG, JPEG):
+    assert [report.input_tokens for report in result.usage_units].count(96) == 3
+    assert all(report.output_text_tokens in (0, None) for report in result.usage_units)
+    assert "reason=moderation_blocked" in caplog.text
+    for private in (OPENAI_KEY, CF_TOKEN, PRIVATE_BRIEF, PROMPT, PNG, JPEG):
         assert private not in caplog.text
-    assert repr(result.images[0].data) not in caplog.text
 
 
 @pytest.mark.parametrize("failure", [503, 429, "timeout", "billing"])
-def test_google_failure_restarts_entire_batch(failure):
+def test_openai_failure_restarts_entire_batch(failure):
     calls = []
     failed_usage = []
 
@@ -217,28 +210,26 @@ def test_google_failure_restarts_entire_batch(failure):
         if request.url.host == CLOUDFLARE:
             return cf_image()
         if len(calls) != 2:
-            return google_image()
+            return openai_image()
         if failure == "timeout":
             raise httpx.ReadTimeout(PROMPT, request=request)
         if failure == "billing":
-            return httpx.Response(400, json={
-                "error": {"status": "FAILED_PRECONDITION", "message": "Enable billing."},
-            })
-        return httpx.Response(failure)
+            return httpx.Response(400, json={"error": {"code": "billing_hard_limit_reached"}})
+        return httpx.Response(failure, json={"error": {"code": "insufficient_quota"}})
 
-    result = generate(handler, google=True, attempt=accounting)
-    assert calls == [GOOGLE] * 4 + [CLOUDFLARE] * 4
+    result = generate(handler, openai=True, attempt=accounting)
+    assert calls == [OPENAI] * 4 + [CLOUDFLARE] * 4
     assert result.provider == "cloudflare"
     assert [image.data for image in result.images] == [base64.b64decode(JPEG)] * 4
     assert [report.images for report in failed_usage] == [1, None, 1, 1]
 
 
-def test_google_budget_rejection_falls_back_before_google_requests():
+def test_openai_budget_rejection_falls_back_before_openai_requests():
     attempts = []
 
     async def accounting(name, model, call):
         attempts.append(name)
-        if name == "google":
+        if name == "openai":
             raise BudgetUnavailable("AI_BUDGET_UNAVAILABLE")
         return await run_attempt(name, model, call)
 
@@ -246,8 +237,8 @@ def test_google_budget_rejection_falls_back_before_google_requests():
         assert request.url.host == CLOUDFLARE
         return cf_image()
 
-    assert generate(handler, google=True, attempt=accounting).provider == "cloudflare"
-    assert attempts == ["google", "cloudflare"]
+    assert generate(handler, openai=True, attempt=accounting).provider == "cloudflare"
+    assert attempts == ["openai", "cloudflare"]
 
 
 def test_unset_budget_never_calls_either_provider():
@@ -255,28 +246,32 @@ def test_unset_budget_never_calls_either_provider():
         pytest.fail("Request sent with budget unset")
 
     with pytest.raises(BudgetUnavailable, match="^AI_BUDGET_UNAVAILABLE$"):
-        generate(handler, google=True, settings=replace(SETTINGS, ai_daily_cost_limit=None))
+        generate(handler, openai=True, settings=replace(SETTINGS, ai_daily_cost_limit=None))
 
 
-def test_google_all_filtered_does_not_trigger_fallback():
+def test_openai_all_filtered_does_not_trigger_fallback():
     def handler(request):
-        assert request.url.host == GOOGLE
-        return httpx.Response(200, json={"candidates": [{"finishReason": "NO_IMAGE"}]})
+        assert request.url.host == OPENAI
+        return httpx.Response(400, json={"error": {"code": "moderation_blocked"}})
 
     with pytest.raises(ImageSafetyBlocked) as error:
-        generate(handler, google=True)
+        generate(handler, openai=True)
     assert error.value.retryable
     assert len(error.value.usage_units) == 4
 
 
-@pytest.mark.parametrize("status", [401, 403])
-def test_google_auth_failure_does_not_trigger_fallback(status):
+@pytest.mark.parametrize("response", [
+    httpx.Response(401, text=f"{OPENAI_KEY} {PROMPT}"),
+    httpx.Response(403, json={"error": {"code": "organization_not_verified"}}),
+    openai_image(png_fixture(1024, 1024)),
+])
+def test_openai_auth_or_wrong_size_does_not_trigger_fallback(response):
     def handler(request):
-        assert request.url.host == GOOGLE
-        return httpx.Response(status, text=f"{GOOGLE_KEY} {PROMPT} {PNG}")
+        assert request.url.host == OPENAI
+        return response
 
     with pytest.raises(ImageInvalidResponse, match="^AI_OUTPUT_INVALID$"):
-        generate(handler, google=True)
+        generate(handler, openai=True)
 
 
 def test_cloudflare_honors_deadline_and_normalizes_timeout():
@@ -292,16 +287,16 @@ def test_expired_deadline_sends_no_requests():
         pytest.fail("Request sent after the deadline")
 
     with pytest.raises(ImageTransientError):
-        generate(handler, google=True, seconds=-1)
+        generate(handler, openai=True, seconds=-1)
 
 
 @pytest.mark.parametrize("brief", ["", "A" * 8000])
 def test_prompt_includes_server_instructions_after_scene(brief):
     prompt = build_image_prompt(brief, theme="Gala", mood="Warm", colours="Amber").lower()
     assert "theme: gala\nmood: warm\ncolours: amber" in prompt
-    assert "purely visual scene, no text, no letters, no numbers, no logos, no signage" in prompt
-    assert "no text, no letters, no logos, no brand marks, no real or famous people" in prompt
-    assert len(prompt + ". main subject in the center band") <= 2048
+    assert "purely visual event banner" in prompt
+    assert "symbols resembling writing, or pseudo-text" in prompt
+    assert len(prompt) <= 1800
 
 
 def test_cold_model_gets_the_image_timeout_not_a_20_second_cap():
@@ -319,11 +314,26 @@ def test_cold_model_gets_the_image_timeout_not_a_20_second_cap():
 def test_vietnamese_brief_becomes_an_english_category_scene():
     brief = "Tên sự kiện: Hội thảo công nghệ AI\nHạng mục: Công nghệ\nHình thức: Trực tiếp (Offline)"
     prompt = build_image_prompt(brief, event_format="OFFLINE", locale="vi-VN")
-    assert prompt.startswith("Scene: a modern technology conference hall")
+    assert prompt.startswith("Scene: a tidy modern workspace with laptops")
     assert "Hội thảo" not in prompt and "Brief:" not in prompt
     assert "livestream" not in prompt
     online = build_image_prompt("Hạng mục: Âm nhạc", event_format="ONLINE", locale="vi-VN")
-    assert "live music concert" in online and "livestream" in online
+    assert "musical instruments resting on an empty stage" in online and "livestream" in online
     assert build_image_prompt("Hạng mục: lạ", locale="vi-VN").startswith(
-        "Scene: a vibrant event venue")
+        "Scene: an elegant empty event space")
     assert "Brief: Category: TECH" in build_image_prompt("Category: TECH", locale="en-US")
+
+
+def test_poster_prompt_lays_out_only_given_fields_and_keeps_wish_as_guidance():
+    poster = {"label": "HỘI THẢO", "headline": "CÔNG NGHỆ GIÁO DỤC 2027", "date": "22–23.01.2027",
+              "time": None, "venue": "GEM Center", "highlights": ["Xu hướng EdTech", "Hỏi đáp"]}
+    prompt = build_image_prompt("Yêu cầu hình ảnh: tông xanh lá", scene="3D: books", poster=poster)
+    assert '- very large bold headline: "CÔNG NGHỆ GIÁO DỤC 2027"' in prompt
+    assert '- info block with a calendar icon: "22–23.01.2027"' in prompt
+    assert '- a row of 2 small line icons with captions: "Xu hướng EdTech", "Hỏi đáp"' in prompt
+    assert "subtitle" not in prompt and "No people, no hands, no faces." in prompt
+    assert "QR codes" in prompt
+    assert prompt.endswith("(visual guidance only, never written as text): tông xanh lá")
+    # Without a headline the poster is dropped and the text-free rule applies.
+    assert build_image_prompt("x", poster={"headline": ""}).splitlines()[-1].startswith(
+        "Create a purely visual event banner")

@@ -11,5 +11,6 @@
   "warnings": [],
   "formRevision": 2,
   "errorCode": "AI_OUTPUT_INVALID",
-  "retryable": true
+  "retryable": true,
+  "suggestions": []
 }

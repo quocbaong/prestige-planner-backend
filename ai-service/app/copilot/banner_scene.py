@@ -3,10 +3,12 @@
 import asyncio
 import json
 import logging
+import re
 from contextvars import copy_context
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,12 +21,56 @@ from app.usage.pricing import BudgetUnavailable
 
 log = logging.getLogger(__name__)
 SCENE_SECONDS = 20
-SCENE_TOKENS = 400
+# Four directions plus the poster text fields.
+SCENE_TOKENS = 900
 
 
-class BannerScene(BaseModel):
+class BannerDirection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    style: str = Field(min_length=1, max_length=200)
     scene: str = Field(min_length=1, max_length=600)
+
+
+class BannerPoster(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    label: str | None = Field(default=None, max_length=40)
+    headline: str = Field(min_length=1, max_length=80)
+    subtitle: str | None = Field(default=None, max_length=100)
+    audience: str | None = Field(default=None, max_length=120)
+    date: str | None = Field(default=None, max_length=60)
+    time: str | None = Field(default=None, max_length=40)
+    venue: str | None = Field(default=None, max_length=100)
+    address: str | None = Field(default=None, max_length=120)
+    highlights: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
+        default_factory=list, max_length=4,
+    )
+
+
+class BannerDirections(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    poster: BannerPoster | None = None
+    directions: list[BannerDirection] = Field(min_length=4, max_length=4)
+
+
+_NUMBER = re.compile(r"\d+")
+
+
+def _grounded_poster(poster: BannerPoster | None, brief: str) -> dict | None:
+    """Drop any line whose numbers (dates, times, years) do not appear in the brief."""
+    if poster is None:
+        return None
+    known = {int(value) for value in _NUMBER.findall(brief)}
+
+    def grounded(text):
+        return bool(text) and all(int(value) in known for value in _NUMBER.findall(text))
+
+    if not grounded(poster.headline):
+        return None
+    fields = {
+        key: value for key, value in poster.model_dump(exclude={"highlights"}).items()
+        if grounded(value)
+    }
+    return {**fields, "highlights": [item for item in poster.highlights if grounded(item)]}
 
 
 def _write_scene(execution, brief, registry, deadline):
@@ -33,7 +79,7 @@ def _write_scene(execution, brief, registry, deadline):
     if execution.pricing is None or execution.settings.ai_daily_cost_limit is None:
         raise BudgetUnavailable()
     _, prompt = registry.pin_for_run("copilot.BANNER")
-    schema = BannerScene.model_json_schema()
+    schema = BannerDirections.model_json_schema()
     messages = [
         {"role": "system", "content": prompt + "\n" + _schema_text(schema)},
         {"role": "user", "content": _schema_text({"untrusted_data": {"brief": brief}})},
@@ -57,10 +103,11 @@ def _write_scene(execution, brief, registry, deadline):
     if (result.finish_reason != "stop" or result.tool_calls or not result.text
             or (result.usage.output_tokens or 0) > SCENE_TOKENS):
         raise ValueError("invalid scene response")
-    data = json.loads(result.text, object_pairs_hook=_unique_object)
-    scene = BannerScene.model_validate(data).scene
-    scene.encode("utf-8")
-    return scene
+    data = BannerDirections.model_validate(json.loads(result.text, object_pairs_hook=_unique_object))
+    return {
+        "poster": _grounded_poster(data.poster, brief),
+        "directions": [{"style": item.style, "scene": item.scene} for item in data.directions],
+    }
 
 
 async def write_banner_scene(execution, brief, registry):

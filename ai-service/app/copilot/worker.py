@@ -424,7 +424,7 @@ class Execution:
                     generate_text, request, settings=self.settings, registry=registry,
                     pricing=self.pricing, deadline=self.deadline, call_with_budget=self.call_text,
                 )
-                artifact, missing, assumptions, warnings, _ = await (
+                artifact, missing, assumptions, warnings, suggestions, _ = await (
                     asyncio.get_running_loop().run_in_executor(
                         self.text_executor, copy_context().run, generate,
                     )
@@ -433,6 +433,7 @@ class Execution:
                 result = {
                     "artifact": artifact, "missingFields": missing,
                     "assumptions": assumptions, "warnings": warnings,
+                    "suggestions": suggestions,
                 }
             await asyncio.to_thread(
                 finish, self.job, self.deadline, result=result, provider=provider,

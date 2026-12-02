@@ -151,7 +151,7 @@ def test_expiry_releases_only_unused_admission_once_on_its_original_utc_day(
     cipher, monkeypatch, status, started, expected,
 ):
     generation_id = uuid4()
-    hold = NeuronReservation(date(2026, 11, 28), Decimal("230.4"), Decimal(9900))
+    hold = NeuronReservation(date(2026, 11, 28), Decimal("625.2"), Decimal(9900))
     encrypted = cipher.encrypt(generation_id, {"_neuronReservation": {
         "day": str(hold.day), "amount": str(hold.amount), "cap": str(hold.cap),
     }})
@@ -163,3 +163,24 @@ def test_expiry_releases_only_unused_admission_once_on_its_original_utc_day(
     assert repo.purge_expired() == 0
     assert released == ([hold] if expected else [])
     assert "RETURNING candidates.id, candidates.type, candidates.status" in connection.statements[0][0]
+
+
+@pytest.mark.parametrize("blob", ["rotated-key", b"corrupt", b"\x01" + b"\x00" * 40])
+def test_expiry_purges_even_when_an_admission_hold_no_longer_decrypts(cipher, monkeypatch, caplog, blob):
+    generation_id = uuid4()
+    if blob == "rotated-key":
+        # Written before AI_RESULT_ENCRYPTION_KEY changed: a valid payload under another key.
+        blob = ResultCipher(bytes(range(1, 33))).encrypt(generation_id, {"_neuronReservation": {
+            "day": "2026-11-28", "amount": "625.2", "cap": "9900",
+        }})
+    connection = FakeConnection([(generation_id, "BANNER", "QUEUED", None, blob)], 1, [])
+    released = []
+    monkeypatch.setattr("app.usage.images.release_neurons", lambda conn, value: released.append(value))
+    repo = GenerationRepository(connection, cipher)
+    with caplog.at_level("WARNING"):
+        assert repo.purge_expired() == 1
+    assert released == []
+    assert connection.statements[1] == (
+        "DELETE FROM generation_images WHERE generation_id = ANY(%s)", ([generation_id],)
+    )
+    assert str(generation_id) in caplog.text and "decrypt" in caplog.text

@@ -1,6 +1,7 @@
 """Generate one validated text artifact through a worker-owned budgeted provider call."""
 
 import json
+import logging
 import re
 import unicodedata
 from collections.abc import Callable
@@ -21,13 +22,15 @@ from app.copilot.schemas import (
     MarketingRequest,
     ModelOutput,
 )
-from app.copilot.validation import validate_artifact
+from app.copilot.validation import _event_format, validate_artifact
 from app.orchestration.executor import choose_provider, estimate_input_tokens, model_for
 from app.prompts.registry import PromptRegistry, copilot_prompt_name
 from app.providers.base import GenerationBudget, GenerationResult, ModelConfig, Usage
 from app.providers.errors import OutputInvalidError, PermanentProviderError, TransientProviderError
 from app.providers.factory import get_inference_provider
 from app.usage.pricing import BudgetUnavailable, Price, Pricing
+
+log = logging.getLogger(__name__)
 
 _EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+")
 _PHONE = re.compile(r"(?<!\d)\+?\(?\d(?:[\s()./\-‐‑‒–—−]*\d){6,}(?!\d)")
@@ -189,7 +192,7 @@ def _user_payload(request: GenerationRequest, facts: dict | None, *, now: dateti
     zone = ZoneInfo(request.timezone)
     constraints = request.constraints.model_dump(mode="json", exclude_none=True)
     form_facts = constraints.pop("existingContent", None)
-    return {
+    payload = {
         "brief": request.brief,
         "locale": request.locale,
         "timezone": request.timezone,
@@ -198,6 +201,10 @@ def _user_payload(request: GenerationRequest, facts: dict | None, *, now: dateti
         "formFacts": form_facts,
         "constraints": _map_strings(constraints, partial(_to_local, zone=zone)),
     }
+    if request.type == "SCHEDULE":
+        # The same server-side grounding EVENT_DRAFT uses, so the agenda fits online/in-person.
+        payload["eventFormat"] = _event_format(request.brief)
+    return payload
 
 
 def _schema_text(schema: dict) -> str:
@@ -345,7 +352,7 @@ def generate_text(
                 envelope = output.model_dump(mode="json")
                 return (
                     envelope["artifact"], envelope["missingFields"], envelope["assumptions"],
-                    envelope["warnings"], tuple(attempt_usage),
+                    envelope["warnings"], envelope["suggestions"], tuple(attempt_usage),
                 )
 
         if attempt < repairs:
@@ -358,4 +365,11 @@ def generate_text(
                 },
             ]
 
+    # Schema error details can include model-provided values or keys; keep logs content-free.
+    safe_violations = [
+        "Output does not match the required JSON schema"
+        if violation.startswith("Output does not match the required JSON schema") else violation
+        for violation in violations
+    ]
+    log.warning("Text generation AI_OUTPUT_INVALID: %s", safe_violations)
     raise TextOutputInvalidError(violations, attempt_usage)

@@ -11,7 +11,7 @@ from typing import Literal, Protocol
 import httpx
 from app.providers.errors import ProviderError
 
-ProviderName = Literal["cloudflare", "google"]
+ProviderName = Literal["cloudflare", "openai"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +80,7 @@ class ImageInvalidResponse(ImageError):
 
 async def post(
     client: httpx.AsyncClient, url: str, *, deadline: datetime, timeout: float,
-    headers: dict[str, str], body: dict,
+    headers: dict[str, str], body: dict, multipart: bool = False,
 ) -> httpx.Response:
     # A cold FLUX model can take about a minute on its first call, so no fixed 20 s cap here.
     remaining = min(timeout, (deadline - datetime.now(UTC)).total_seconds())
@@ -89,7 +89,9 @@ async def post(
     try:
         async with asyncio.timeout(remaining):
             return await client.post(
-                url, headers=headers, json=body, timeout=remaining, follow_redirects=False,
+                url, headers=headers,
+                files={key: (None, str(value)) for key, value in body.items()} if multipart else None,
+                json=None if multipart else body, timeout=remaining, follow_redirects=False,
             )
     except (TimeoutError, httpx.RequestError):
         raise ImageTransientError() from None
