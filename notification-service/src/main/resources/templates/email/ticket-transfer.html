@@ -77,9 +77,10 @@
                                     <td style="padding:4px 12px 4px 0;color:#888;width:100px">Thời gian</td>
                                     <td style="padding:4px 0;font-weight:500;color:#333" th:text="${startDate}">01/01/2026</td>
                                 </tr>
-                                <tr th:if="${venue != null && !venue.isBlank()}">
+                                <tr th:if="${isOnline || (venue != null && !venue.isBlank())}">
                                     <td style="padding:4px 12px 4px 0;color:#888;width:100px">Địa điểm</td>
-                                    <td style="padding:4px 0;font-weight:500;color:#333" th:text="${venue + (address != null && !address.isBlank() ? ' - ' + address : '')}">Địa chỉ</td>
+                                    <td style="padding:4px 0;font-weight:500;color:#333"
+                                        th:text="${isOnline ? 'Sự kiện trực tuyến (Online)' : (venue + (address != null && !address.isBlank() ? ' - ' + address : ''))}">Địa chỉ</td>
                                 </tr>
                                 <tr>
                                     <td style="padding:4px 12px 4px 0;color:#888">Mã vé</td>
