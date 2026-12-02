@@ -314,11 +314,26 @@ def test_cold_model_gets_the_image_timeout_not_a_20_second_cap():
 def test_vietnamese_brief_becomes_an_english_category_scene():
     brief = "Tên sự kiện: Hội thảo công nghệ AI\nHạng mục: Công nghệ\nHình thức: Trực tiếp (Offline)"
     prompt = build_image_prompt(brief, event_format="OFFLINE", locale="vi-VN")
-    assert prompt.startswith("Scene: abstract blue and violet geometric forms")
+    assert prompt.startswith("Scene: a tidy modern workspace with laptops")
     assert "Hội thảo" not in prompt and "Brief:" not in prompt
     assert "livestream" not in prompt
     online = build_image_prompt("Hạng mục: Âm nhạc", event_format="ONLINE", locale="vi-VN")
-    assert "sculptural musical instruments" in online and "livestream" in online
+    assert "musical instruments resting on an empty stage" in online and "livestream" in online
     assert build_image_prompt("Hạng mục: lạ", locale="vi-VN").startswith(
-        "Scene: an elegant abstract event space")
+        "Scene: an elegant empty event space")
     assert "Brief: Category: TECH" in build_image_prompt("Category: TECH", locale="en-US")
+
+
+def test_poster_prompt_lays_out_only_given_fields_and_keeps_wish_as_guidance():
+    poster = {"label": "HỘI THẢO", "headline": "CÔNG NGHỆ GIÁO DỤC 2027", "date": "22–23.01.2027",
+              "time": None, "venue": "GEM Center", "highlights": ["Xu hướng EdTech", "Hỏi đáp"]}
+    prompt = build_image_prompt("Yêu cầu hình ảnh: tông xanh lá", scene="3D: books", poster=poster)
+    assert '- very large bold headline: "CÔNG NGHỆ GIÁO DỤC 2027"' in prompt
+    assert '- info block with a calendar icon: "22–23.01.2027"' in prompt
+    assert '- a row of 2 small line icons with captions: "Xu hướng EdTech", "Hỏi đáp"' in prompt
+    assert "subtitle" not in prompt and "No people, no hands, no faces." in prompt
+    assert "QR codes" in prompt
+    assert prompt.endswith("(visual guidance only, never written as text): tông xanh lá")
+    # Without a headline the poster is dropped and the text-free rule applies.
+    assert build_image_prompt("x", poster={"headline": ""}).splitlines()[-1].startswith(
+        "Create a purely visual event banner")

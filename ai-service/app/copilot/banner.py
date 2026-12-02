@@ -18,7 +18,7 @@ from app.providers.images.base import (
     ImageSafetyBlocked,
     ImageTransientError,
 )
-from app.providers.images.prompt import build_image_prompt
+from app.providers.images.prompt import _DEFAULT_SCENE, _SCENES, build_image_prompt, event_category
 from app.usage.images import IMAGES_PER_GENERATION, commit_neurons, set_exhausted
 from app.usage.pricing import BudgetUnavailable
 
@@ -64,26 +64,24 @@ async def generate_banner(execution, request, client, *, registry=None):
     scene = await write_banner_scene(execution, request.brief, registry) or {}
     directions = scene.get("directions")
     if not directions:
-        directions = [
-            {"style": style, "scene": scene} for style, scene in (
-                ("3D illustration", "layered sculptural forms with soft dimensional lighting"),
-                ("abstract graphic", "bold geometric shapes and flowing color fields"),
-                ("editorial image", "a carefully composed visual still life related to the event"),
-                ("minimal", "a restrained composition with generous clean space and one focal form"),
-            )
-        ]
-    def build(**lettering):
+        # Without the scene writer every image is a text-free view of the category scene.
+        setting = _SCENES.get(event_category(request.brief), _DEFAULT_SCENE)
+        directions = [{"style": style, "scene": setting} for style in (
+            "3D illustration", "natural photograph", "soft watercolour illustration",
+            "minimal still life",
+        )]
+    poster = scene.get("poster")
+
+    def build(lettered):
         return [build_image_prompt(
             request.brief, mood=request.constraints.tone,
             event_format=request.constraints.eventFormat, locale=request.locale,
-            scene=f"{item['style']}: {item['scene']}", **lettering,
-        ) for item in directions]
+            scene=f"{item['style']}: {item['scene']}",
+            poster=poster if lettered and index < 2 else None,
+        ) for index, item in enumerate(directions)]
 
-    # Cloudflare's model garbles lettering, so only the OpenAI prompts carry the title.
-    prompts = {
-        "openai": build(headline=scene.get("headline"), subline=scene.get("subline")),
-        "cloudflare": build(),
-    }
+    # Images 1-2 are text posters, 3-4 standalone pictures; Cloudflare garbles letters, so never text.
+    prompts = {"openai": build(True), "cloudflare": build(False)}
     input_tokens = sum(estimate_input_tokens([{"content": prompt}]) for prompt in prompts["openai"])
 
     async def attempt(name, model, invoke):

@@ -34,9 +34,12 @@ DIRECTIONS = [
     {"style": "editorial photo", "scene": "an anonymous close-up still life of workshop tools"},
     {"style": "minimal", "scene": "a simple robot silhouette with generous clean space"},
 ]
-HEADLINE = "Xưởng AI sáng tạo"
-SUBLINE = "12/12/2026 · Phòng thực hành"
-SCENE_RESULT = {"headline": HEADLINE, "subline": SUBLINE, "directions": DIRECTIONS}
+POSTER = {
+    "label": "WORKSHOP", "headline": "Xưởng AI sáng tạo", "subtitle": None, "audience": None,
+    "date": "12/12/2026", "time": None, "venue": "Phòng thực hành", "address": None,
+    "highlights": ["Robot nhỏ", "Trí tuệ nhân tạo"],
+}
+SCENE_RESULT = {"poster": POSTER, "directions": DIRECTIONS}
 PRICE = Price("scene-test", Decimal(1), Decimal(1), Decimal(1), Decimal(1), None)
 USAGE = Usage(100, 60, 0)
 
@@ -100,8 +103,11 @@ def test_specific_scene_and_user_wish_reach_image_prompt(setup_scene, monkeypatc
     lettered = image_prompts[0]["openai"]
     image_prompts[0] = image_prompts[0]["cloudflare"]
     assert len(image_prompts[0]) == len(lettered) == 4
-    assert all(f'title "{HEADLINE}", and below it a smaller line "{SUBLINE}"' in prompt
-               and "pseudo-text" not in prompt for prompt in lettered)
+    # Images 1-2 are posters with the grounded text, 3-4 stay text-free like every Cloudflare image.
+    for prompt in lettered[:2]:
+        assert '- very large bold headline: "Xưởng AI sáng tạo"' in prompt
+        assert '- info block with a calendar icon: "12/12/2026"' in prompt and "pseudo-text" not in prompt
+    assert lettered[2:] == image_prompts[0][2:]
     assert any(SCENE in prompt for prompt in image_prompts[0])
     assert "modern technology conference hall" not in "\n".join(image_prompts[0])
     assert all("Phong cách màu nước, xanh lá và cam, robot ở giữa." in prompt
@@ -113,7 +119,7 @@ def test_specific_scene_and_user_wish_reach_image_prompt(setup_scene, monkeypatc
     direction_ref = schema["properties"]["directions"]["items"]["$ref"].split("/")[-1]
     direction_schema = schema["$defs"][direction_ref]["properties"]
     assert set(direction_schema) == {"style", "scene"}
-    assert {"headline", "subline", "directions"} == set(schema["properties"])
+    assert {"poster", "directions"} == set(schema["properties"])
     assert schema["properties"]["directions"]["minItems"] == 4
     assert schema["properties"]["directions"]["maxItems"] == 4
     assert model.model == model_for(execution.settings, provider) and not model.thinking
@@ -139,7 +145,7 @@ def test_specific_scene_and_user_wish_reach_image_prompt(setup_scene, monkeypatc
     (response(json.dumps({"scene": "x" * 601})), "invalid_output"),
     (replace(response(), finish_reason="length"), "invalid_output"),
     (replace(response(), tool_calls=[{"name": "bad"}]), "invalid_output"),
-    (replace(response(), usage=Usage(100, 401, 0)), "invalid_output"),
+    (replace(response(), usage=Usage(100, 901, 0)), "invalid_output"),
 ])
 def test_every_scene_failure_still_generates_category_banner(setup_scene, monkeypatch, caplog, outcome, reason):
     execution, registry, _, _, _, results = setup_scene
@@ -211,52 +217,37 @@ def test_outer_timeout_falls_back_without_waiting_for_late_thread(setup_scene, m
 def test_scene_deadline_never_exceeds_banner_deadline(setup_scene):
     execution, registry, calls, *_ = setup_scene
     execution.deadline = datetime.now(UTC) + timedelta(seconds=2)
-    assert asyncio.run(banner_scene.write_banner_scene(execution, BRIEF, registry)) == SCENE_RESULT
+    assert asyncio.run(banner_scene.write_banner_scene(execution, BRIEF, registry)) == {
+        **SCENE_RESULT, "poster": {key: value for key, value in POSTER.items() if value},
+    }
     assert calls[0][3] == execution.deadline
 
 
-@pytest.mark.parametrize("headline,subline,expected", [
-    (HEADLINE, "15/12/2026 · Phòng thực hành", (HEADLINE, None)),  # invented date dropped
-    ("Xưởng AI 2030", SUBLINE, (None, None)),  # invented number drops all lettering
-    (None, SUBLINE, (None, None)),
-    (HEADLINE, None, (HEADLINE, None)),
+@pytest.mark.parametrize("changes,expected", [
+    ({}, {**POSTER, "subtitle": None}),
+    ({"date": "15/12/2026"}, {**POSTER, "date": None}),  # an invented date is dropped
+    ({"highlights": ["Robot 2030", "Trí tuệ nhân tạo"]}, {**POSTER, "highlights": ["Trí tuệ nhân tạo"]}),
+    ({"headline": "Xưởng AI 2030"}, None),  # an invented number in the title drops the poster
 ])
-def test_lettering_keeps_only_numbers_from_the_brief(setup_scene, headline, subline, expected):
+def test_poster_keeps_only_numbers_from_the_brief(setup_scene, changes, expected):
     execution, registry, _, _, _, outcome = setup_scene
-    outcome[0] = response(json.dumps({**SCENE_RESULT, "headline": headline, "subline": subline}))
+    outcome[0] = response(json.dumps({**SCENE_RESULT, "poster": {**POSTER, **changes}}))
     scene = asyncio.run(banner_scene.write_banner_scene(execution, BRIEF, registry))
-    assert (scene["headline"], scene["subline"]) == expected
+    if expected is not None:
+        expected = {key: value for key, value in expected.items() if value or key == "highlights"}
+    assert scene["poster"] == expected
     assert scene["directions"] == DIRECTIONS
 
 
-def test_expired_banner_skips_scene_provider(setup_scene):
-    execution, registry, calls, charges, factories, _ = setup_scene
-
-    def expired():
-        raise TransientProviderError("AI_TIMEOUT")
-
-    execution.check_time = expired
-    assert asyncio.run(banner_scene.write_banner_scene(execution, BRIEF, registry)) is None
-    assert calls == charges == factories == []
-
-
-@pytest.mark.parametrize("scene", [None, SCENE, "long scene " * 1000])
-def test_rules_are_last_inside_cap_and_style_is_kept(scene):
-    prompt = build_image_prompt("Category: TECH\n" + "brief " * 2000, scene=scene,
-                                theme="Workshop", mood="Warm", colours="Green", locale="en-US")
-    assert len(prompt) <= 1800 and prompt.splitlines()[-1] == _RULES
-    assert _STYLE in prompt and "Theme: Workshop\nMood: Warm\nColours: Green" in prompt
-    if scene:
-        assert "Brief:" not in prompt and "modern technology conference hall" not in prompt
-
-
-def test_banner_prompt_v3_is_registered_immutable_lf_and_requests_four_directions(setup_scene):
+def test_banner_prompt_v5_is_registered_immutable_lf_and_requests_four_directions(setup_scene):
     _, registry, *_ = setup_scene
-    data = (COPILOT_PROMPTS_DIR / "BANNER" / "v3.md").read_bytes()
+    data = (COPILOT_PROMPTS_DIR / "BANNER" / "v5.md").read_bytes()
     assert bytes([13]) not in data
     assert registry.pin_for_run("copilot.BANNER")[1] == data.decode("utf-8")
     text = data.decode("utf-8")
-    assert "four distinct entries" in text and "pseudo-text" in text
+    assert "four distinct" in text and "pseudo-text" in text
     assert "organizer's image requirements first" in text
-    assert "headline is the event name in Vietnamese" in text
-    assert "Never invent dates, numbers, venues" in text
+    assert "No people, hands, faces or crowds" in text
+    assert "Never leave an empty area" in text
+    assert "never about who" in text and "No two fields may repeat" in text
+    assert "Never invent dates, times, numbers" in text

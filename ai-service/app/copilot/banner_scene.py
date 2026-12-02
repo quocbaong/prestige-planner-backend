@@ -8,6 +8,7 @@ from contextvars import copy_context
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -20,7 +21,8 @@ from app.usage.pricing import BudgetUnavailable
 
 log = logging.getLogger(__name__)
 SCENE_SECONDS = 20
-SCENE_TOKENS = 400
+# Four directions plus the poster text fields.
+SCENE_TOKENS = 900
 
 
 class BannerDirection(BaseModel):
@@ -29,22 +31,46 @@ class BannerDirection(BaseModel):
     scene: str = Field(min_length=1, max_length=600)
 
 
-class BannerDirections(BaseModel):
+class BannerPoster(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-    headline: str | None = Field(default=None, max_length=80)
-    subline: str | None = Field(default=None, max_length=100)
+    label: str | None = Field(default=None, max_length=40)
+    headline: str = Field(min_length=1, max_length=80)
+    subtitle: str | None = Field(default=None, max_length=100)
+    audience: str | None = Field(default=None, max_length=120)
+    date: str | None = Field(default=None, max_length=60)
+    time: str | None = Field(default=None, max_length=40)
+    venue: str | None = Field(default=None, max_length=100)
+    address: str | None = Field(default=None, max_length=120)
+    highlights: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
+        default_factory=list, max_length=4,
+    )
+
+
+class BannerDirections(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    poster: BannerPoster | None = None
     directions: list[BannerDirection] = Field(min_length=4, max_length=4)
 
 
 _NUMBER = re.compile(r"\d+")
 
 
-def _grounded(text: str | None, brief: str) -> str | None:
-    """Keep lettering only when every number in it (dates, years) appears in the brief."""
-    if not text:
+def _grounded_poster(poster: BannerPoster | None, brief: str) -> dict | None:
+    """Drop any line whose numbers (dates, times, years) do not appear in the brief."""
+    if poster is None:
         return None
     known = {int(value) for value in _NUMBER.findall(brief)}
-    return text if all(int(value) in known for value in _NUMBER.findall(text)) else None
+
+    def grounded(text):
+        return bool(text) and all(int(value) in known for value in _NUMBER.findall(text))
+
+    if not grounded(poster.headline):
+        return None
+    fields = {
+        key: value for key, value in poster.model_dump(exclude={"highlights"}).items()
+        if grounded(value)
+    }
+    return {**fields, "highlights": [item for item in poster.highlights if grounded(item)]}
 
 
 def _write_scene(execution, brief, registry, deadline):
@@ -78,10 +104,8 @@ def _write_scene(execution, brief, registry, deadline):
             or (result.usage.output_tokens or 0) > SCENE_TOKENS):
         raise ValueError("invalid scene response")
     data = BannerDirections.model_validate(json.loads(result.text, object_pairs_hook=_unique_object))
-    headline = _grounded(data.headline, brief)
     return {
-        "headline": headline,
-        "subline": _grounded(data.subline, brief) if headline else None,
+        "poster": _grounded_poster(data.poster, brief),
         "directions": [{"style": item.style, "scene": item.scene} for item in data.directions],
     }
 
