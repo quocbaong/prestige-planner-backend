@@ -5,6 +5,7 @@ import com.prestigeplanner.event.client.TicketCatalogSnapshot;
 import com.prestigeplanner.event.dto.request.*;
 import com.prestigeplanner.event.entity.*;
 import com.prestigeplanner.event.kafka.event.KafkaEventEnvelope;
+import com.prestigeplanner.event.support.EventExceptions;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -86,9 +87,14 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     @Transactional
     public UUID insertEvent(UUID owner, CreateEventRequest request, String slug) {
         UUID id = UUID.randomUUID();
+        boolean isOnline = EventExceptions.isOnlinePayload(request);
+        String eventFormat = isOnline ? "ONLINE" : "OFFLINE";
+        String venue = blankToNull(request.getVenue());
+        String address = blankToNull(request.getAddress());
+        String city = blankToNull(request.getCity());
         events.insertEvent(
                 id, owner, request.getTitle(), slug, request.getDescription(), request.getShortDesc(),
-                category(request.getCategory()), request.getVenue(), request.getAddress(), request.getCity(),
+                category(request.getCategory()), venue, address, city, eventFormat,
                 request.getLatitude(), request.getLongitude(), timezone(request.getTimezone()),
                 request.getStartDate(), request.getEndDate(), request.getRegistrationDeadline(),
                 request.getMaxAttendees(), pgArray(request.getTags()), request.getBannerUrl(), request.getThumbnailUrl());
@@ -99,13 +105,21 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     @Override
     @Transactional
     public int updateEvent(UUID id, UpdateEventRequest request, String slug) {
+        String eventFormat = request.getEventFormat() != null && !request.getEventFormat().isBlank()
+                ? request.getEventFormat().trim().toUpperCase(Locale.ROOT)
+                : null;
         return events.updateEvent(
                 id, request.getTitle(), slug, request.getDescription(), request.getShortDesc(),
                 nullableCategory(request.getCategory()), request.getVenue(), request.getAddress(), request.getCity(),
+                eventFormat,
                 request.getLatitude(), request.getLongitude(), request.getTimezone(), request.getStartDate(),
                 request.getEndDate(), request.getRegistrationDeadline(), request.getMaxAttendees(),
                 nullablePgArray(request.getTags()), request.getBannerUrl(), request.getThumbnailUrl(),
                 request.getExpectedVersion());
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     @Override

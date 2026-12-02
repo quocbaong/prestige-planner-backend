@@ -147,6 +147,7 @@ public class EventResponseMapper {
         x.setTicketTypes(b.getTicketTypes());
         x.setRevenue(b.getRevenue());
         x.setIsOnline(b.getIsOnline());
+        x.setEventFormat(b.getEventFormat());
         x.setOnlinePlatform(b.getOnlinePlatform());
         x.setOrganizer(new OrganizerResponse());
         x.getOrganizer().setId(e.getOrganizerId());
@@ -207,10 +208,12 @@ public class EventResponseMapper {
         x.setMaxAttendees(e.getMaxAttendees());
         x.setPublishedAt(e.getPublishedAt());
         x.setCreatedAt(e.getCreatedAt());
-        boolean isOnline = (e.getTags() != null && (e.getTags().contains("ONLINE") || e.getTags().contains("VIRTUAL")))
+        boolean isOnline = "ONLINE".equalsIgnoreCase(e.getEventFormat())
+                || (e.getTags() != null && (e.getTags().contains("ONLINE") || e.getTags().contains("VIRTUAL")))
                 || (e.getVenue() != null && e.getVenue().toLowerCase().contains("trực tuyến"))
                 || (e.getCity() != null && "online".equalsIgnoreCase(e.getCity()));
         x.setIsOnline(isOnline);
+        x.setEventFormat(isOnline ? "ONLINE" : "OFFLINE");
         // Overwritten by applyTicketTotals; set here so a caller that never reaches that line still
         // sees a number rather than null.
         x.setRevenue(BigDecimal.ZERO);

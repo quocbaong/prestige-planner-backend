@@ -22,5 +22,6 @@ public class EventSummaryResponse {
     private BigDecimal minPrice, maxPrice;
     private List<TicketTypeResponse> ticketTypes;
     private Boolean isOnline;
+    private String eventFormat;
     private String onlinePlatform;
 }

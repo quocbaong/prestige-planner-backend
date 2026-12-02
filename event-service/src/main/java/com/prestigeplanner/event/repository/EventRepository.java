@@ -78,12 +78,12 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
     @Query(value = """
             insert into events(
                 id, organizer_id, title, slug, description, short_desc, category,
-                venue, address, city, latitude, longitude, timezone, start_date,
+                venue, address, city, event_format, latitude, longitude, timezone, start_date,
                 end_date, registration_deadline, max_attendees, tags, banner_url,
                 thumbnail_url)
             values(
                 :id, :owner, :title, :slug, :description, :shortDesc,
-                cast(:category as event_category), :venue, :address, :city,
+                cast(:category as event_category), :venue, :address, :city, :eventFormat,
                 :latitude, :longitude, :timezone, :startDate, :endDate,
                 :registrationDeadline, :maxAttendees, cast(:tags as text[]),
                 :bannerUrl, :thumbnailUrl)
@@ -99,6 +99,7 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
             @Param("venue") String venue,
             @Param("address") String address,
             @Param("city") String city,
+            @Param("eventFormat") String eventFormat,
             @Param("latitude") Double latitude,
             @Param("longitude") Double longitude,
             @Param("timezone") String timezone,
@@ -122,6 +123,7 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
                 venue = coalesce(:venue, venue),
                 address = coalesce(:address, address),
                 city = coalesce(:city, city),
+                event_format = coalesce(:eventFormat, event_format),
                 latitude = coalesce(:latitude, latitude),
                 longitude = coalesce(:longitude, longitude),
                 timezone = coalesce(:timezone, timezone),
@@ -147,6 +149,7 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
             @Param("venue") String venue,
             @Param("address") String address,
             @Param("city") String city,
+            @Param("eventFormat") String eventFormat,
             @Param("latitude") Double latitude,
             @Param("longitude") Double longitude,
             @Param("timezone") String timezone,
