@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from app.api import public_generations
-from app.config import Settings
+from app.config import Secret, Settings
 from app.copilot import service
 from app.core.errors import AiError
 from app.main import create_app
@@ -42,6 +42,7 @@ class Repository:
         self.keys = {}
         self.banner_slots = set()
         self.text_slots = set()
+        self.slot_owner = {}
         self.limit = 5
         self.can_reserve = True
         self.reservations = []
@@ -89,12 +90,15 @@ class Repository:
     def execute(self, sql, params=()):
         if sql == "SELECT now()":
             return SimpleNamespace(fetchone=lambda: (self.now,))
-        assert "ai_banner_quota" in sql
-        return SimpleNamespace(fetchone=lambda: (len(self.banner_slots),))
+        slots = self.text_slots if "ai_copilot_text_quota" in sql else self.banner_slots
+        assert "ai_copilot_text_quota" in sql or "ai_banner_quota" in sql
+        used = sum(self.slot_owner.get(slot) == params[0] for slot in slots)
+        return SimpleNamespace(fetchone=lambda: (used,))
 
     def charge_banner(self, conn, generation_id, actor, limit, *, now):
         assert len(self.banner_slots) < limit
         self.banner_slots.add(generation_id)
+        self.slot_owner[generation_id] = actor
         return Decision(True)
 
     def mark_banner_charged(self, generation_id):
@@ -111,6 +115,7 @@ class Repository:
 
     def charge_text(self, conn, generation_id, actor, settings, *, now):
         self.text_slots.add(generation_id)
+        self.slot_owner[generation_id] = actor
         return Decision(True)
 
     def lock_and_find(self, conn, actor, operation, key, digest):
@@ -207,6 +212,27 @@ def test_role_feature_key_and_payload_size(api):
     assert not repo.rows
 
 
+def test_quota_reports_todays_usage_per_requester_and_live_banner_limit(api):
+    client, repo, _, identity = api
+    fresh = client.get(PATH + "/quota")
+    assert fresh.status_code == 200 and fresh.headers["Cache-Control"] == "private, no-store"
+    body = fresh.json()
+    assert body["text"] == {"used": 0, "limit": 30, "remaining": 30}
+    assert body["banner"] == {"used": 0, "limit": 5, "remaining": 5}
+    assert body["resetAt"].endswith("T17:00:00Z")
+    assert client.command("text-1", DRAFT).status_code == 202
+    assert client.command("banner-1", BANNER).status_code == 202
+    repo.limit = 3
+    body = client.get(PATH + "/quota").json()
+    assert body["text"] == {"used": 1, "limit": 30, "remaining": 29}
+    assert body["banner"] == {"used": 1, "limit": 3, "remaining": 2}
+    identity.principal = Principal("bob", "ORGANIZER")
+    body = client.get(PATH + "/quota").json()
+    assert body["text"]["used"] == body["banner"]["used"] == 0
+    identity.principal = Principal("bob", "ATTENDEE")
+    assert client.get(PATH + "/quota").status_code == 403
+
+
 def test_banner_limits_reload_and_neuron_denials_create_no_job(api):
     client, repo, _, _ = api
     for index in range(5):
@@ -228,17 +254,17 @@ def test_banner_limits_reload_and_neuron_denials_create_no_job(api):
     repo.can_reserve = True
     assert client.command("banner-six", BANNER).status_code == 202
     assert len(repo.rows) == len(repo.banner_slots) == 6
-    assert repo.reservations[-1].amount == Decimal("230.4")
+    assert repo.reservations[-1].amount == Decimal("625.2")
     payload, hold = service.split_job_input(next(iter(repo.inputs.values())))
     assert payload == BANNER | {"constraints": {}}
     assert hold == repo.reservations[0]
 
 
-def test_google_enabled_defers_neuron_reservation_to_worker(api):
+def test_openai_enabled_defers_neuron_reservation_to_worker(api):
     client, repo, _, _ = api
     app = client.app
     app.dependency_overrides[public_generations.service]().settings = replace(
-        app.state.settings, ai_image_google_enabled=True,
+        app.state.settings, ai_image_openai_enabled=True, openai_api_key=Secret("test-openai-key"),
     )
     repo.can_reserve = False
     assert client.command("banner", BANNER).status_code == 202

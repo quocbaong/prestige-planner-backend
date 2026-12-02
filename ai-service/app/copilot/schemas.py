@@ -182,12 +182,14 @@ class DescriptionArtifact(ClosedModel):
 class EventDraftArtifact(DescriptionArtifact):
     title: Annotated[Nonblank, Field(max_length=TITLE_LIMIT)]
     category: Nonblank | None = None
+    eventFormat: Literal["OFFLINE", "ONLINE"] | None = None
     tags: list[Nonblank]
     venue: Venue | None = None
     address: Nonblank | None = None
     city: City | None = None
     startDate: Timestamp | None = None
     endDate: Timestamp | None = None
+    registrationDeadline: Timestamp | None = None
     timezone: Timezone
 
 
@@ -200,8 +202,12 @@ class ScheduleItem(ArtifactItem):
     description: str | None = None
     speaker: str | None = None
     location: str | None = None
-    startTime: Timestamp
-    endTime: Timestamp
+    startClock: Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+    endClock: Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+    # Which event day the clocks belong to: 0 is the first day. Bounded by the 30-item cap.
+    dayOffset: Annotated[int, Field(ge=0, le=29, strict=True)] = 0
+    startTime: Timestamp | None = None
+    endTime: Timestamp | None = None
     sortOrder: int
 
 
@@ -246,7 +252,7 @@ class BannerImage(ClosedModel):
 class BannerArtifact(ClosedModel):
     images: Annotated[list[BannerImage], Field(min_length=1, max_length=4)]
     aiGenerated: Literal[True]
-    provider: Literal["cloudflare", "google"]
+    provider: Literal["cloudflare", "openai"]
 
 
 class MarketingEmailArtifact(ClosedModel):
@@ -288,6 +294,7 @@ GenerationWarning = Annotated[
 class ArtifactEnvelope[Artifact: ClosedModel](ClosedModel):
     artifact: Artifact
     missingFields: list[Nonblank]
+    suggestions: Annotated[list[Nonblank], Field(max_length=5)] = Field(default_factory=list)
     assumptions: list[Nonblank]
     warnings: list[GenerationWarning]
 

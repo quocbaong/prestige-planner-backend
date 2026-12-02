@@ -11,5 +11,6 @@
   "warnings": [],
   "formRevision": 2,
   "errorCode": "AI_CANCELLED",
-  "retryable": false
+  "retryable": false,
+  "suggestions": []
 }

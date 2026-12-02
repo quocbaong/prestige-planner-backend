@@ -15,7 +15,7 @@ from app.usage.pricing import BudgetUnavailable, Price
 
 NOW = datetime(2026, 11, 30, 0, 0, 1, tzinfo=UTC)
 CAP = Decimal(9900)
-NEURONS = Decimal("57.6")
+NEURONS = Decimal("156.3")
 PRICE = Price("test-price", Decimal(1), Decimal(1), Decimal(1), Decimal(1), None)
 
 
@@ -323,7 +323,7 @@ def test_admission_hold_reuse_and_utc_rollover(job_store, old_day, started):
     assert conn.committed_marker == (NOW - timedelta(seconds=2) if started else NOW)
 
 
-def test_google_selected_after_admission_releases_unused_cloudflare_hold(job_store):
+def test_openai_selected_after_admission_releases_unused_cloudflare_hold(job_store):
     store, conn = job_store
     hold = images.NeuronReservation(NOW.date(), NEURONS * 4, CAP)
     conn.neurons[hold.day] = (Decimal(0), hold.amount)

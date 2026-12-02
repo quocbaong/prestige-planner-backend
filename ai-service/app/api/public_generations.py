@@ -103,6 +103,14 @@ async def create(body: GenerationRequest, principal: Organizer, domain: Service,
     return await command_response(domain, actor, domain.create, key, payload, status=202)
 
 
+# Declared before "/{generation_id}" so "quota" is never parsed as a generation id.
+@router.get("/quota")
+async def quota(principal: Organizer, domain: Service, request: Request):
+    enabled(request)
+    body = await run_in_threadpool(domain.quota, principal.userId)
+    return JSONResponse(body, headers=dict(_PRIVATE))
+
+
 @router.get("/{generation_id}")
 async def get(generation_id: UUID, principal: Organizer, domain: Service, events: Events):
     actor = principal.userId

@@ -9,6 +9,7 @@
     "title": "Xưởng in thủ công",
     "description": "Khám phá kỹ thuật in thủ công qua phần thực hành cùng nhóm.",
     "shortDesc": "Buổi thực hành in thủ công.",
+    "eventFormat": null,
     "tags": [
       "in thủ công"
     ],
@@ -17,9 +18,11 @@
     "city": null,
     "startDate": null,
     "endDate": null,
-    "timezone": "Asia/Ho_Chi_Minh"
+    "timezone": "Asia/Ho_Chi_Minh",
+    "registrationDeadline": null
   },
   "missingFields": [
+    "eventFormat",
     "venue",
     "address",
     "city",
@@ -30,5 +33,6 @@
   "warnings": [],
   "formRevision": 2,
   "errorCode": null,
-  "retryable": false
+  "retryable": false,
+  "suggestions": []
 }

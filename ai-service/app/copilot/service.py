@@ -14,6 +14,7 @@ from app.core.errors import AiError
 from app.orchestration.crypto import EncryptionKeyError, ResultCipher
 from app.persistence.db import create_pool, serializable, transaction
 from app.persistence.repositories.idempotency import lock_and_find, record, request_hash
+from app.providers.images import selection
 from app.usage.budget import _lock
 from app.usage.images import (
     IMAGES_PER_GENERATION,
@@ -106,6 +107,21 @@ class PublicGenerationRepository(GenerationRepository):
         ).fetchone()
 
 
+def _banner_used(conn, actor, day) -> int:
+    return conn.execute(
+        "SELECT count(*) FROM ai_banner_quota "
+        "WHERE requester_ref = %s AND day = %s AND state = 'CHARGED'",
+        (actor, day),
+    ).fetchone()[0]
+
+
+def _text_used(conn, actor, day) -> int:
+    return conn.execute(
+        "SELECT count(*) FROM ai_copilot_text_quota WHERE requester_ref = %s AND day = %s",
+        (actor, day),
+    ).fetchone()[0]
+
+
 class GenerationService:
     def __init__(self, settings):
         self.settings = settings
@@ -143,6 +159,22 @@ class GenerationService:
     def _unexpired(row):
         if row["expires_at"] <= datetime.now(UTC):
             expired()
+
+    def quota(self, actor):
+        """Today's per-requester Copilot usage, counted exactly as the chargers count it."""
+        def read(repo):
+            conn = repo.connection
+            now = conn.execute("SELECT now()").fetchone()[0].astimezone(UTC)
+            day = quota_day(now)
+            usage = {}
+            for kind, used, limit in (
+                ("text", _text_used(conn, actor, day), self.settings.ai_quota_daily),
+                ("banner", _banner_used(conn, actor, day), get_banner_daily_limit(conn)),
+            ):
+                usage[kind] = {"used": used, "limit": limit, "remaining": max(0, limit - used)}
+            return {"day": day.isoformat(),
+                    "resetAt": next_quota_day(now).isoformat().replace("+00:00", "Z"), **usage}
+        return self._run(read)
 
     def metadata(self, actor, generation_id):
         return self._run(lambda repo: self._owned(repo.get(generation_id), actor))
@@ -195,14 +227,10 @@ class GenerationService:
         banner = payload["type"] == "BANNER"
         if banner:
             limit = get_banner_daily_limit(conn)
-            used = conn.execute(
-                "SELECT count(*) FROM ai_banner_quota "
-                "WHERE requester_ref = %s AND day = %s AND state = 'CHARGED'",
-                (actor, quota_day(now)),
-            ).fetchone()[0]
+            used = _banner_used(conn, actor, quota_day(now))
             if used >= limit:
                 raise QuotaExceeded(quota_denial("BANNER_DAILY_LIMIT", next_quota_day(now), now))
-            if not self.settings.ai_image_google_enabled:
+            if selection.choose(self.settings)[0] == "cloudflare":
                 payload = self._hold_neurons(conn, payload, now)
         else:
             decision = charge_text(conn, generation_id, actor, self.settings, now=now)

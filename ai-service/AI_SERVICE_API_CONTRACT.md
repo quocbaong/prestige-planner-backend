@@ -134,6 +134,7 @@ Scope `EVENT_OWNER_ONLY` submit do owner, server auto-approve theo exemption đ�
 | Endpoint | Input | Success |
 |---|---|---|
 | `POST /api/v1/ai/organizer/generations` | key; `{type,brief,locale,timezone,eventId?,constraints?,formRevision?}` | 202 Generation, ORGANIZER; brief 1–8000 chars; constraints schema allowlist |
+| `GET /api/v1/ai/organizer/generations/quota` | ORGANIZER; không body | 200 `{day,resetAt,text:{used,limit,remaining},banner:{used,limit,remaining}}`, `Cache-Control: private, no-store`; đếm theo requester trong ngày giờ Việt Nam đúng như bộ trừ lượt (banner chỉ tính `CHARGED`, limit banner đọc từ cài đặt Admin); 503 `AI_DISABLED` khi tắt Copilot |
 | `GET /api/v1/ai/organizer/generations/{id}` | requester + current owner check nếu có eventId | 200 Generation, không trả expired/private result khi mất quyền |
 | `POST /api/v1/ai/organizer/generations/{id}/cancel` | key; `{expectedVersion}` | 200 Generation; CAS, terminal success không bị cancel giả |
 | `POST /api/v1/ai/organizer/generations/{id}/retry` | key; `{expectedVersion}` | 202 Generation ID mới `retryOf`; chỉ lỗi retryable, giữ brief/context references hợp lệ |
@@ -147,7 +148,7 @@ type enum EVENT_DRAFT/DESCRIPTION/SCHEDULE/TIMELINE/CHECKLIST/BANNER/MARKETING_E
 | SCHEDULE | `{items:[{clientItemId,title,description?,speaker?,location?,startTime,endTime,sortOrder}]}`; tối đa 30 items |
 | TIMELINE | `{items:[{clientItemId,title,description?,startTime,endTime?,resourceRef?}]}`; lưu qua `POST /timelines`: `dueDate = endTime ?? startTime`, status `PENDING`, progress 0 (chốt 2026-11-29) |
 | CHECKLIST | `{items:[{clientItemId,title,dueAt?,assigneeSuggestion?,category}]}`; không tự tạo task giao người; lưu qua `POST /checklist-items`: `dueDate = dueAt`, `note = category`, `assigneeSuggestion` chỉ hiện ở preview, không lưu (chốt 2026-11-29) |
-| BANNER | `{images:[{imageId,url,expiresAt,width,height,mimeType}],aiGenerated:true,provider:"cloudflare"|"google"}`; tối đa 4 ảnh, ít hơn kèm warning `SAFETY_FILTERED`; `url` chỉ requester đọc, hết hạn cùng artifact (24h). Không có chữ trong ảnh; Web không ghép chữ, upload nguyên ảnh đã chọn qua API banner của Event Service khi lưu (Business Spec §9.1, quyết định 2026-11-30). Quota riêng theo setting `banner.dailyGenerationsPerOrganizer` (mặc định 5) generation BANNER/Organizer/ngày → 429 `AI_QUOTA_EXCEEDED` kèm reset time; hết neuron Cloudflare toàn hệ thống → 429 `AI_QUOTA_EXCEEDED` (scope hệ thống) kèm reset time, không trừ lượt Organizer. Admin settings (cùng pattern `/api/v1/admin/settings/{event,payment,security,branding,notification}`): `GET /api/v1/admin/settings/ai` → `[{settingKey,settingValue,valueType}]`; `POST /api/v1/admin/settings/ai` body `{settingKey:"banner.dailyGenerationsPerOrganizer",settingValue:"5",valueType:"integer"}` → 200; key lạ/giá trị ngoài 1–10 → 422 `AI_INPUT_INVALID`; không phải ADMIN → 403 `AI_FEATURE_FORBIDDEN`. Lưu ở bảng `ai_settings(setting_key PK, setting_value, value_type, updated_at, updated_by)` trong DB ai-service; gateway route `/api/v1/admin/settings/ai` → ai-service |
+| BANNER | `{images:[{imageId,url,expiresAt,width,height,mimeType}],aiGenerated:true,provider:"cloudflare"|"openai"}`; tối đa 4 ảnh, ít hơn kèm warning `SAFETY_FILTERED`; `url` chỉ requester đọc, hết hạn cùng artifact (24h). Ảnh `openai` có chữ do model vẽ (tên sự kiện + một dòng ngày/địa điểm, prompt BANNER v3 trích từ brief, số nào không có trong brief thì bỏ dòng đó); ảnh `cloudflare` (dự phòng) không có chữ vì model vẽ chữ méo (quyết định 2026-12-02); Web không ghép chữ, upload nguyên ảnh đã chọn qua API banner của Event Service khi lưu (Business Spec §9.1, quyết định 2026-11-30). Quota riêng theo setting `banner.dailyGenerationsPerOrganizer` (mặc định 5) generation BANNER/Organizer/ngày → 429 `AI_QUOTA_EXCEEDED` kèm reset time; hết neuron Cloudflare toàn hệ thống → 429 `AI_QUOTA_EXCEEDED` (scope hệ thống) kèm reset time, không trừ lượt Organizer. Admin settings (cùng pattern `/api/v1/admin/settings/{event,payment,security,branding,notification}`): `GET /api/v1/admin/settings/ai` → `[{settingKey,settingValue,valueType}]`; `POST /api/v1/admin/settings/ai` body `{settingKey:"banner.dailyGenerationsPerOrganizer",settingValue:"5",valueType:"integer"}` → 200; key lạ/giá trị ngoài 1–10 → 422 `AI_INPUT_INVALID`; không phải ADMIN → 403 `AI_FEATURE_FORBIDDEN`. Lưu ở bảng `ai_settings(setting_key PK, setting_value, value_type, updated_at, updated_by)` trong DB ai-service; gateway route `/api/v1/admin/settings/ai` → ai-service |
 | MARKETING_EMAIL | `{subject,preheader?,bodyText}` |
 | MARKETING_SOCIAL / ANNOUNCEMENT | `{headline?,bodyText}` |
 
@@ -311,7 +312,37 @@ ACL recheck khi đọc lịch sử/citation cần tránh chỉ lọc UI: nếu s
 
 ## 12. Provider adapter, cost và cấu hình triển khai
 
-Interface logic: `generate(messages,tools,outputSchema,deadline,budget,modelConfig)`, `embed(texts,embeddingConfig)`, `generateImages(prompt,count,aspectRatio,deadline,budget,imageModelConfig)` và normalized usage/error. Image provider (cập nhật 2026-11-29): hai adapter — `cloudflare` mặc định (Workers AI `@cf/black-forest-labs/flux-1-schnell`, `steps=4`, 1 ảnh vuông 1024×1024/lần → 4 lời gọi song song; config `AI_IMAGE_CF_ACCOUNT_ID`, `AI_IMAGE_CF_API_TOKEN` chỉ ở env VPS; usage = neuron, đo 57,6/ảnh) và `google` (`gemini-3.1-flash-lite-image` qua **chung** Gemini API key hiện tại, project bật billing; `POST /v1/models/{model}:generateContent` với `responseModalities:["IMAGE"]`, `imageConfig:{aspectRatio:"16:9",imageSize:"1K"}`, 1 ảnh/lời gọi → 4 lời gọi song song, ảnh ở `candidates[0].content.parts[].inlineData`, không có phần ảnh = bị lọc; config `AI_IMAGE_GOOGLE_MODEL` mặc định `gemini-3.1-flash-lite-image`; Imagen 4 Fast đã ngừng 17/08/2026). Công tắc `AI_IMAGE_GOOGLE_ENABLED` (mặc định false): true → thử Google trước, lỗi tạm thời hoặc hết `AI_DAILY_COST_LIMIT` → chạy lại cả generation bằng Cloudflare; false → chỉ Cloudflare, không bao giờ gọi Google. Mỗi generation chỉ một provider; usage tính theo số ảnh trả về, giá trong pricing config theo provider. Chỉ implement một provider inference ở MVP; embedding adapter có thể khác. Không giả định OpenAI-compatible đồng nghĩa mọi parameter/strict-schema/streaming semantics giống nhau.
+Interface logic: `generate(messages,tools,outputSchema,deadline,budget,modelConfig)`, `embed(texts,embeddingConfig)`, `generateImages(prompt,count,aspectRatio,deadline,budget,imageModelConfig)` và normalized usage/error. Image provider (cập nhật 2026-12-02): hai adapter — `openai` mặc định (`POST https://api.openai.com/v1/images/generations`, model `AI_IMAGE_OPENAI_MODEL` mặc định `gpt-image-2`, `size:"1536x864"` (16:9 gốc, không cắt), `quality:"low"` cố định, 1 ảnh/lời gọi → 4 lời gọi song song, ảnh ở `data[0].b64_json`, `moderation_blocked` = bị lọc; key `OPENAI_API_KEY` chỉ ở env; đo thật 02/12: 120 token ảnh ≈ 0,0036 USD/ảnh, pricing để 0,005 USD/ảnh cho dư) và `cloudflare` dự phòng (Workers AI `@cf/black-forest-labs/flux-2-klein-4b`, 1280×720, usage = neuron). Công tắc `AI_IMAGE_OPENAI_ENABLED` (compose mặc định true): true và có key → thử OpenAI trước, lỗi tạm thời (5xx/408/429/timeout, `insufficient_quota`, `billing_hard_limit_reached`) hoặc hết `AI_DAILY_COST_LIMIT` → chạy lại cả generation bằng Cloudflare; 401/403/ảnh sai kích thước → lỗi, không chuyển (lỗi cấu hình phải lộ ra); false hoặc thiếu key → chỉ Cloudflare. Adapter ảnh Google (Gemini image) đã gỡ 2026-12-02. Mỗi generation chỉ một provider; usage tính theo số ảnh trả về, giá trong pricing config theo provider. Chỉ implement một provider inference ở MVP; embedding adapter có thể khác. Không giả định OpenAI-compatible đồng nghĩa mọi parameter/strict-schema/streaming semantics giống nhau.
+
+## Organizer free-text generation schema update (2026-12-02)
+
+`EVENT_DRAFT.artifact` adds `registrationDeadline: Timestamp | null`. It is grounded only from an
+explicit registration deadline in the brief, and must be no later than `startDate`; otherwise it
+is null. This optional field is never included in `missingFields`.
+
+`SCHEDULE.artifact.items[]` now requires `startClock` and `endClock` as local `HH:MM` strings.
+`startTime` and `endTime` are nullable timestamps and are populated only when the event date is
+grounded. Every item is checked against the grounded event window or the brief's clock range.
+When the brief supplies no hours, the service proposes an agenda window and reports one assumption.
+The service drops invalid items and never emits item paths in `missingFields`.
+Each item also carries `dayOffset` (integer 0–29, default 0): the event day its clocks belong to,
+0 being the first day. With a grounded start the service anchors `startTime`/`endTime` on
+start day + `dayOffset`; items that land after the event end are dropped like any other
+out-of-window item. Single-day events use 0 for every item.
+
+Every generation envelope now includes `suggestions: string[]` (maximum five, deduplicated per
+part). `missingFields` contains only these codes: `title`, `description`, `category`,
+`eventFormat`, `venue`, `address`, `city`, `startDate`, `endDate`,
+`maxAttendees`. Suggestions hold short prose for useful optional details.
+
+`EVENT_DRAFT.artifact.eventFormat` is `"OFFLINE"`, `"ONLINE"`, or `null`. It is derived from
+explicit format or venue wording in the brief; conflicting or unclear wording yields `null` and
+adds `eventFormat` to `missingFields`. Online events do not report `venue`, `address`, or `city`
+as missing. Populated artifact fields are removed from `missingFields`.
+
+Cloudflare banners use `@cf/black-forest-labs/flux-2-klein-4b` and request native 1280x720 JPEGs.
+One scene-writing call returns four distinct art directions; each image request receives its own
+direction. Gemini fallback continues to request `16:9`.
 
 Ứng viên DeepSeek: model ID/version và khả năng tool/JSON ghi ở bản 1.0 là thông tin khảo sát cần xác minh lại bằng tài liệu nhà cung cấp và spike trước tích hợp; không coi model ID hoặc quota là cam kết sẵn có. Thinking phải cấu hình explicit theo feature và benchmark; provider mặc định thinking không phải mặc định sản phẩm. JSON mode vẫn phải validate schema/domain và xử lý output rỗng/cắt. Không gửi temperature/top_p tùy tiện nếu provider bỏ qua trong mode đang dùng. Chọn Chat Completions hoặc Responses cho adapter bằng spike nhỏ và contract test; chưa chốt là “chỉ đổi base URL”.
 

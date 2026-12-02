@@ -28,12 +28,21 @@ BRIEF = (
     "Yêu cầu hình ảnh: Phong cách màu nước, xanh lá và cam, robot ở giữa."
 )
 SCENE = "A watercolour workshop with laptops showing abstract shapes and small robots, green and orange tones, a central robot framed by soft light."
+DIRECTIONS = [
+    {"style": "3D illustration", "scene": SCENE},
+    {"style": "abstract graphic", "scene": "geometric shapes and flowing green and orange fields"},
+    {"style": "editorial photo", "scene": "an anonymous close-up still life of workshop tools"},
+    {"style": "minimal", "scene": "a simple robot silhouette with generous clean space"},
+]
+HEADLINE = "Xưởng AI sáng tạo"
+SUBLINE = "12/12/2026 · Phòng thực hành"
+SCENE_RESULT = {"headline": HEADLINE, "subline": SUBLINE, "directions": DIRECTIONS}
 PRICE = Price("scene-test", Decimal(1), Decimal(1), Decimal(1), Decimal(1), None)
 USAGE = Usage(100, 60, 0)
 
 
 def response(text=None, **kwargs):
-    return GenerationResult(text if text is not None else json.dumps({"scene": SCENE}),
+    return GenerationResult(text if text is not None else json.dumps(SCENE_RESULT),
                             [], "stop", USAGE, **kwargs)
 
 
@@ -82,24 +91,37 @@ def test_specific_scene_and_user_wish_reach_image_prompt(setup_scene, monkeypatc
     async def images(settings, client, prompt, count, deadline, **kwargs):
         image_prompts.append(prompt)
         assert calls  # The text step precedes the image call.
-        return ImageResult([Image(b"image", "image/jpeg", 1024, 1024)], 3, "cloudflare", ())
+        return ImageResult([Image(b"image", "image/jpeg", 1280, 720)], 3, "cloudflare", ())
 
     monkeypatch.setattr(banner.selection, "generate_images", images)
     request = GENERATION_REQUEST.validate_python({"type": "BANNER", "brief": BRIEF, "locale": "vi-VN", "timezone": "Asia/Ho_Chi_Minh"})
     result, _, _ = asyncio.run(banner.generate_banner(execution, request, None, registry=registry))
     assert result["artifact"]["provider"] == "cloudflare"
-    assert SCENE in image_prompts[0] and "modern technology conference hall" not in image_prompts[0]
+    lettered = image_prompts[0]["openai"]
+    image_prompts[0] = image_prompts[0]["cloudflare"]
+    assert len(image_prompts[0]) == len(lettered) == 4
+    assert all(f'title "{HEADLINE}", and below it a smaller line "{SUBLINE}"' in prompt
+               and "pseudo-text" not in prompt for prompt in lettered)
+    assert any(SCENE in prompt for prompt in image_prompts[0])
+    assert "modern technology conference hall" not in "\n".join(image_prompts[0])
+    assert all("Phong cách màu nước, xanh lá và cam, robot ở giữa." in prompt
+               for prompt in image_prompts[0])
     messages, tools, schema, deadline, budget, model = calls[0]
     assert json.loads(messages[1]["content"])["untrusted_data"]["brief"] == BRIEF
     assert BRIEF not in messages[0]["content"]
     assert tools is None and schema["additionalProperties"] is False
-    assert schema["properties"]["scene"]["maxLength"] == 600
+    direction_ref = schema["properties"]["directions"]["items"]["$ref"].split("/")[-1]
+    direction_schema = schema["$defs"][direction_ref]["properties"]
+    assert set(direction_schema) == {"style", "scene"}
+    assert {"headline", "subline", "directions"} == set(schema["properties"])
+    assert schema["properties"]["directions"]["minItems"] == 4
+    assert schema["properties"]["directions"]["maxItems"] == 4
     assert model.model == model_for(execution.settings, provider) and not model.thinking
     assert budget.max_output_tokens == banner_scene.SCENE_TOKENS
     assert charges[0][0] == PRICE and charges[0][1] > 0
     assert 0 < (deadline - datetime.now(UTC)).total_seconds() <= 20
     assert factories[0].ai_provider_timeout_seconds <= 20
-    assert image_prompts[0].splitlines()[-1] == _RULES
+    assert all(prompt.splitlines()[-1] == _RULES for prompt in image_prompts[0])
 
 
 @pytest.mark.parametrize("outcome,reason", [
@@ -126,13 +148,17 @@ def test_every_scene_failure_still_generates_category_banner(setup_scene, monkey
 
     async def images(settings, client, prompt, *args, **kwargs):
         prompts.append(prompt)
-        return ImageResult([Image(b"image", "image/jpeg", 1024, 1024)], 3, "cloudflare", ())
+        return ImageResult([Image(b"image", "image/jpeg", 1280, 720)], 3, "cloudflare", ())
 
     monkeypatch.setattr(banner.selection, "generate_images", images)
     request = GENERATION_REQUEST.validate_python({"type": "BANNER", "brief": BRIEF, "locale": "vi-VN", "timezone": "Asia/Ho_Chi_Minh"})
     with caplog.at_level(logging.INFO):
         asyncio.run(banner.generate_banner(execution, request, None, registry=registry))
-    assert prompts[0].startswith("Scene: a modern technology conference hall")
+    # Without a scene there is no grounded title, so OpenAI also gets the text-free rule.
+    assert all(prompt.splitlines()[-1] == _RULES for prompt in prompts[0]["openai"])
+    prompts[0] = prompts[0]["cloudflare"]
+    assert len(prompts[0]) == 4
+    assert prompts[0][0].startswith("Scene: 3D illustration:")
     assert f"reason={reason}" in caplog.text
     assert BRIEF not in caplog.text and "private provider content" not in caplog.text
 
@@ -185,8 +211,22 @@ def test_outer_timeout_falls_back_without_waiting_for_late_thread(setup_scene, m
 def test_scene_deadline_never_exceeds_banner_deadline(setup_scene):
     execution, registry, calls, *_ = setup_scene
     execution.deadline = datetime.now(UTC) + timedelta(seconds=2)
-    assert asyncio.run(banner_scene.write_banner_scene(execution, BRIEF, registry)) == SCENE
+    assert asyncio.run(banner_scene.write_banner_scene(execution, BRIEF, registry)) == SCENE_RESULT
     assert calls[0][3] == execution.deadline
+
+
+@pytest.mark.parametrize("headline,subline,expected", [
+    (HEADLINE, "15/12/2026 · Phòng thực hành", (HEADLINE, None)),  # invented date dropped
+    ("Xưởng AI 2030", SUBLINE, (None, None)),  # invented number drops all lettering
+    (None, SUBLINE, (None, None)),
+    (HEADLINE, None, (HEADLINE, None)),
+])
+def test_lettering_keeps_only_numbers_from_the_brief(setup_scene, headline, subline, expected):
+    execution, registry, _, _, _, outcome = setup_scene
+    outcome[0] = response(json.dumps({**SCENE_RESULT, "headline": headline, "subline": subline}))
+    scene = asyncio.run(banner_scene.write_banner_scene(execution, BRIEF, registry))
+    assert (scene["headline"], scene["subline"]) == expected
+    assert scene["directions"] == DIRECTIONS
 
 
 def test_expired_banner_skips_scene_provider(setup_scene):
@@ -210,11 +250,13 @@ def test_rules_are_last_inside_cap_and_style_is_kept(scene):
         assert "Brief:" not in prompt and "modern technology conference hall" not in prompt
 
 
-def test_banner_prompt_is_registered_immutable_lf_and_contains_mandatory_rules(setup_scene):
+def test_banner_prompt_v3_is_registered_immutable_lf_and_requests_four_directions(setup_scene):
     _, registry, *_ = setup_scene
-    data = (COPILOT_PROMPTS_DIR / "BANNER" / "v1.md").read_bytes()
-    assert b"\r" not in data
+    data = (COPILOT_PROMPTS_DIR / "BANNER" / "v3.md").read_bytes()
+    assert bytes([13]) not in data
     assert registry.pin_for_run("copilot.BANNER")[1] == data.decode("utf-8")
     text = data.decode("utf-8")
-    assert "Yêu cầu hình ảnh" in text and "takes priority" in text
-    assert "No text, letters, numbers, logos, signage, brand marks, real or famous people" in text
+    assert "four distinct entries" in text and "pseudo-text" in text
+    assert "organizer's image requirements first" in text
+    assert "headline is the event name in Vietnamese" in text
+    assert "Never invent dates, numbers, venues" in text

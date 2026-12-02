@@ -3,6 +3,7 @@
 Commit claims and provider start markers before making provider calls.
 """
 
+import logging
 from typing import Any
 from uuid import UUID
 
@@ -11,6 +12,8 @@ from psycopg.rows import dict_row
 
 from app.core.errors import AiError
 from app.orchestration.crypto import ResultCipher
+
+logger = logging.getLogger(__name__)
 
 _METADATA = """
     id, requester_ref, event_id, type, status, version, form_revision, source_revision,
@@ -245,7 +248,15 @@ class GenerationRepository:
             for generation_id, kind, status, started, encrypted_input in rows:
                 if (kind == "BANNER" and status in {"QUEUED", "RUNNING"}
                         and started is None and encrypted_input):
-                    _, hold = split_job_input(self.cipher.decrypt(generation_id, encrypted_input))
+                    try:
+                        payload = self.cipher.decrypt(generation_id, encrypted_input)
+                    except ValueError:
+                        # A rotated key or a damaged row must never block every later purge.
+                        # The hold then stays counted as spent, the conservative side.
+                        logger.warning("Expired generation %s: admission hold did not decrypt; "
+                                       "purging without releasing it", generation_id)
+                        continue
+                    _, hold = split_job_input(payload)
                     if hold is not None:
                         release_neurons(self.connection, hold)
             if rows:

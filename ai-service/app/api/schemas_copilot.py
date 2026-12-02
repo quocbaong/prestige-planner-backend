@@ -43,6 +43,7 @@ def generation_response(row: dict, result: dict | None) -> dict:
         "expiresAt": expires_at,
         "artifact": artifact,
         "missingFields": result["missingFields"] if result else [],
+        "suggestions": result.get("suggestions", []) if result else [],
         "assumptions": result["assumptions"] if result else [],
         "warnings": result["warnings"] if result else [],
         "sourceRevision": row["source_revision"],

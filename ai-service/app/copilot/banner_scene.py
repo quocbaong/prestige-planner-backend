@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 from contextvars import copy_context
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -22,9 +23,28 @@ SCENE_SECONDS = 20
 SCENE_TOKENS = 400
 
 
-class BannerScene(BaseModel):
+class BannerDirection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    style: str = Field(min_length=1, max_length=200)
     scene: str = Field(min_length=1, max_length=600)
+
+
+class BannerDirections(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    headline: str | None = Field(default=None, max_length=80)
+    subline: str | None = Field(default=None, max_length=100)
+    directions: list[BannerDirection] = Field(min_length=4, max_length=4)
+
+
+_NUMBER = re.compile(r"\d+")
+
+
+def _grounded(text: str | None, brief: str) -> str | None:
+    """Keep lettering only when every number in it (dates, years) appears in the brief."""
+    if not text:
+        return None
+    known = {int(value) for value in _NUMBER.findall(brief)}
+    return text if all(int(value) in known for value in _NUMBER.findall(text)) else None
 
 
 def _write_scene(execution, brief, registry, deadline):
@@ -33,7 +53,7 @@ def _write_scene(execution, brief, registry, deadline):
     if execution.pricing is None or execution.settings.ai_daily_cost_limit is None:
         raise BudgetUnavailable()
     _, prompt = registry.pin_for_run("copilot.BANNER")
-    schema = BannerScene.model_json_schema()
+    schema = BannerDirections.model_json_schema()
     messages = [
         {"role": "system", "content": prompt + "\n" + _schema_text(schema)},
         {"role": "user", "content": _schema_text({"untrusted_data": {"brief": brief}})},
@@ -57,10 +77,13 @@ def _write_scene(execution, brief, registry, deadline):
     if (result.finish_reason != "stop" or result.tool_calls or not result.text
             or (result.usage.output_tokens or 0) > SCENE_TOKENS):
         raise ValueError("invalid scene response")
-    data = json.loads(result.text, object_pairs_hook=_unique_object)
-    scene = BannerScene.model_validate(data).scene
-    scene.encode("utf-8")
-    return scene
+    data = BannerDirections.model_validate(json.loads(result.text, object_pairs_hook=_unique_object))
+    headline = _grounded(data.headline, brief)
+    return {
+        "headline": headline,
+        "subline": _grounded(data.subline, brief) if headline else None,
+        "directions": [{"style": item.style, "scene": item.scene} for item in data.directions],
+    }
 
 
 async def write_banner_scene(execution, brief, registry):

@@ -18,7 +18,7 @@ DAY = date(2026, 11, 29)
 RESET = datetime(2026, 11, 30, tzinfo=UTC)
 # Banner limits reset at midnight in Vietnam; the neuron budget keeps Cloudflare's UTC day.
 BANNER_RESET = datetime(2026, 11, 29, 17, tzinfo=UTC)
-AMOUNT = Decimal("57.6") * 4
+AMOUNT = Decimal("156.3") * 4
 
 
 class Result:
@@ -91,13 +91,13 @@ def test_neuron_admission_and_partial_settlement():
     assert rejected.code == "AI_QUOTA_EXCEEDED"
     assert rejected.reset_at == RESET
     assert rejected.reservation is None
-    db.neurons[DAY] = (Decimal("9600"), 0)
+    db.neurons[DAY] = (Decimal("9200"), 0)
     allowed = reserve_neurons(db, day=DAY, amount=AMOUNT)
     assert allowed.allowed
-    assert db.neurons[DAY] == (Decimal("9600"), AMOUNT)
+    assert db.neurons[DAY] == (Decimal("9200"), AMOUNT)
     assert not reserve_neurons(db, day=DAY, amount=AMOUNT).allowed
     commit_neurons(db, allowed.reservation, 2)
-    assert db.neurons[DAY] == (Decimal("9715.2"), 0)
+    assert db.neurons[DAY] == (Decimal("9512.6"), 0)
     assert db.locks == 4
 
 

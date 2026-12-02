@@ -49,11 +49,11 @@ class Settings:
     ai_personal_tools_enabled: bool = False
     ai_copilot_enabled: bool = False
     ai_copilot_generation_output_tokens: int = 3000
-    ai_image_google_enabled: bool = False
-    ai_image_google_model: str = "gemini-3.1-flash-lite-image"
+    ai_image_openai_enabled: bool = False
+    ai_image_openai_model: str = "gpt-image-2"
     ai_image_cf_account_id: str = ""
     ai_image_cf_api_token: Secret = field(default_factory=Secret)
-    ai_image_cf_model: str = "@cf/black-forest-labs/flux-1-schnell"
+    ai_image_cf_model: str = "@cf/black-forest-labs/flux-2-klein-4b"
     ai_image_neuron_daily_cap: int = 9900
     ai_image_banner_aspect_ratio: str = "16:9"
     ai_image_request_timeout_seconds: int = 90
@@ -72,6 +72,7 @@ class Settings:
     embedding_dimensions: int = 768
     deepseek_api_key: Secret = field(default_factory=Secret)
     gemini_api_key: Secret = field(default_factory=Secret)
+    openai_api_key: Secret = field(default_factory=Secret)
     ai_db_host: str = ""
     ai_db_port: int = 5432
     ai_db_name: str = ""
@@ -116,6 +117,10 @@ class Settings:
     ai_metadata_retention_days: int = 90
     ai_purge_target_hours: int = 24
     ai_log_redaction_enabled: bool = True
+
+    def __post_init__(self):
+        if self.ai_image_cf_model != "@cf/black-forest-labs/flux-2-klein-4b":
+            raise ValueError("Unsupported AI_IMAGE_CF_MODEL")
 
     @classmethod
     def from_environment(cls) -> "Settings":

@@ -11,7 +11,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from app.api import public_generations
-from app.config import Settings
+from app.config import Secret, Settings
 from app.copilot import purge, service, text_generation, worker
 from app.copilot.banner import selection
 from app.core.errors import register_error_handlers
@@ -28,13 +28,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 CAP = Decimal(9900)
-NEURONS = Decimal("57.6")
-IMAGE = Image(b"draft", "image/jpeg", 1024, 1024)
+NEURONS = Decimal("156.3")
+IMAGE = Image(b"draft", "image/jpeg", 1280, 720)
 BRIEF = {
     "type": "BANNER", "brief": "An evening festival", "locale": "en-US",
     "timezone": "UTC",
 }
-GOOGLE_PRICE = Price("test", Decimal("0.25"), None, Decimal("1.50"), None, None,
+OPENAI_PRICE = Price("test", Decimal("0.25"), None, Decimal("1.50"), None, None,
                      image=Decimal("0.0336"))
 CF_PRICE = Price("test", None, None, None, None, None, image=Decimal(0),
                  neurons_per_image=NEURONS)
@@ -119,14 +119,14 @@ class FakeRepository:
 @pytest.fixture
 def execution(monkeypatch):
     """Use the real finish transaction and the API's existing cancel decision."""
-    def make(repo, *, google=False, max_retries=0, limit=Decimal(5)):
+    def make(repo, *, openai=False, max_retries=0, limit=Decimal(5)):
         repo.daily_limit = limit
         settings = Settings(
-            ai_daily_cost_limit=limit, ai_image_google_enabled=google,
+            ai_daily_cost_limit=limit, ai_image_openai_enabled=openai, openai_api_key=Secret("test-openai-key"),
             ai_max_transient_retries=max_retries,
         )
         price = SimpleNamespace(resolve=lambda name, *_a, **_k: {
-            "google": GOOGLE_PRICE, "cloudflare": CF_PRICE, "deepseek": TEXT_PRICE,
+            "openai": OPENAI_PRICE, "cloudflare": CF_PRICE, "deepseek": TEXT_PRICE,
         }[name])
 
         class FinishConnection:
@@ -177,7 +177,7 @@ def execution(monkeypatch):
     return make
 
 
-def install_providers(monkeypatch, repo, *, google=None, cloudflare=None, on_call=None):
+def install_providers(monkeypatch, repo, *, openai=None, cloudflare=None, on_call=None):
     calls = []
 
     def fake(name, response):
@@ -188,7 +188,8 @@ def install_providers(monkeypatch, repo, *, google=None, cloudflare=None, on_cal
             async def generate_images(self, prompt, count, aspect, deadline, model):
                 assert repo.row["provider_call_started_at"] is not None
                 assert count == 4 and aspect == "16:9"
-                assert "no text" in prompt and BRIEF["brief"] in prompt
+                assert len(prompt) == 4 and len(set(prompt)) == 4
+                assert all("pseudo-text" in image_prompt for image_prompt in prompt)
                 calls.append(name)
                 if on_call is not None:
                     on_call()
@@ -203,7 +204,7 @@ def install_providers(monkeypatch, repo, *, google=None, cloudflare=None, on_cal
 
         return Provider
 
-    monkeypatch.setattr(selection, "GoogleImageProvider", fake("google", google))
+    monkeypatch.setattr(selection, "OpenAIImageProvider", fake("openai", openai))
     monkeypatch.setattr(selection, "CloudflareImageProvider", fake("cloudflare", cloudflare))
     return calls
 
@@ -267,18 +268,18 @@ def test_cloudflare_exhaustion_discards_images_at_cap(monkeypatch, execution):
     assert repo.neurons == CAP and repo.quota == "REFUNDED" and not repo.images
 
 
-def test_google_503_falls_back_for_entire_batch(execution):
+def test_openai_503_falls_back_for_entire_batch(execution):
     repo = FakeRepository(admitted=False)
-    run, _ = execution(repo, google=True, max_retries=2)
+    run, _ = execution(repo, openai=True, max_retries=2)
     calls = []
 
     async def send(request):
-        if request.url.host == "generativelanguage.googleapis.com":
-            calls.append("google")
+        if request.url.host == "api.openai.com":
+            calls.append("openai")
             return httpx.Response(503)
         calls.append("cloudflare")
-        # Minimal JPEG header with a 1024x1024 start-of-frame segment.
-        encoded = "/9j/wAALCAQABAABAREA"
+        # Minimal JPEG markers with a 1280x720 start-of-frame segment.
+        encoded = "/9j/wAALCALQBQABAREA"
         return httpx.Response(200, json={"success": True, "result": {"image": encoded}})
 
     async def run_generation():
@@ -286,18 +287,18 @@ def test_google_503_falls_back_for_entire_batch(execution):
             await run.execute(None, client)
 
     asyncio.run(run_generation())
-    assert calls == ["google"] * 4 + ["cloudflare"] * 4
+    assert calls == ["openai"] * 4 + ["cloudflare"] * 4
     assert repo.row["status"] == "SUCCEEDED"
     assert repo.result["artifact"]["provider"] == "cloudflare" and len(repo.images) == 4
     assert [(price, cost) for price, cost, _ in repo.usage] == [
-        (GOOGLE_PRICE, None), (CF_PRICE, Decimal(0)),
+        (OPENAI_PRICE, None), (CF_PRICE, Decimal(0)),
     ]
 
 
 @pytest.mark.parametrize("limit", [Decimal("0.01"), None])
-def test_google_budget_fallback_requires_configured_daily_limit(monkeypatch, execution, limit):
+def test_openai_budget_fallback_requires_configured_daily_limit(monkeypatch, execution, limit):
     repo = FakeRepository(admitted=False)
-    run, _ = execution(repo, google=True, limit=limit)
+    run, _ = execution(repo, openai=True, limit=limit)
     calls = install_providers(monkeypatch, repo, cloudflare=4)
     asyncio.run(run.execute(None, None))
     if limit is None:
@@ -309,23 +310,23 @@ def test_google_budget_fallback_requires_configured_daily_limit(monkeypatch, exe
 
 
 @pytest.mark.parametrize("already_saved", [False, True])
-def test_cancel_during_google_call_discards_results_but_settles_usage(
+def test_cancel_during_openai_call_discards_results_but_settles_usage(
     monkeypatch, execution, already_saved,
 ):
     repo = FakeRepository(admitted=False)
-    run, domain = execution(repo, google=True)
+    run, domain = execution(repo, openai=True)
 
     def cancel():
         if already_saved:
             repo.images.append({"id": uuid4()})
         domain.cancel("organizer", "cancel-key", repo.row["id"], repo.row["version"])
 
-    calls = install_providers(monkeypatch, repo, google=4, on_call=cancel)
+    calls = install_providers(monkeypatch, repo, openai=4, on_call=cancel)
     asyncio.run(run.execute(None, None))
-    assert calls == ["google"] and repo.row["status"] == "CANCELLED"
+    assert calls == ["openai"] and repo.row["status"] == "CANCELLED"
     assert repo.result is None and not repo.images and repo.payload is None
     assert repo.quota == ("CHARGED" if already_saved else "REFUNDED")
-    assert repo.usage[0][1] == GOOGLE_PRICE.image_cost(4) + GOOGLE_PRICE.cost(input_tokens=400)
+    assert repo.usage[0][1] == OPENAI_PRICE.image_cost(4) + OPENAI_PRICE.cost(input_tokens=400)
 
 
 def test_cancel_during_cloudflare_call_keeps_neurons_counted(monkeypatch, execution):

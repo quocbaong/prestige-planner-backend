@@ -11,24 +11,24 @@
         "imageId": "00000000-0000-4000-8000-000000000101",
         "url": "/api/v1/ai/organizer/generations/00000000-0000-4000-8000-000000000006/images/00000000-0000-4000-8000-000000000101",
         "expiresAt": "2026-11-30T08:00:00Z",
-        "width": 1024,
-        "height": 1024,
+        "width": 1280,
+        "height": 720,
         "mimeType": "image/png"
       },
       {
         "imageId": "00000000-0000-4000-8000-000000000102",
         "url": "/api/v1/ai/organizer/generations/00000000-0000-4000-8000-000000000006/images/00000000-0000-4000-8000-000000000102",
         "expiresAt": "2026-11-30T08:00:00Z",
-        "width": 1024,
-        "height": 1024,
+        "width": 1280,
+        "height": 720,
         "mimeType": "image/png"
       },
       {
         "imageId": "00000000-0000-4000-8000-000000000103",
         "url": "/api/v1/ai/organizer/generations/00000000-0000-4000-8000-000000000006/images/00000000-0000-4000-8000-000000000103",
         "expiresAt": "2026-11-30T08:00:00Z",
-        "width": 1024,
-        "height": 1024,
+        "width": 1280,
+        "height": 720,
         "mimeType": "image/png"
       }
     ],
@@ -44,5 +44,6 @@
   ],
   "formRevision": 2,
   "errorCode": null,
-  "retryable": false
+  "retryable": false,
+  "suggestions": []
 }

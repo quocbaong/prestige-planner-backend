@@ -592,11 +592,12 @@ services:
       AI_PERSONAL_TOOLS_ENABLED: ${AI_PERSONAL_TOOLS_ENABLED:-false}
       AI_COPILOT_ENABLED: ${AI_COPILOT_ENABLED:-false}
       AI_COPILOT_GENERATION_OUTPUT_TOKENS: ${AI_COPILOT_GENERATION_OUTPUT_TOKENS:-}
-      AI_IMAGE_GOOGLE_ENABLED: ${AI_IMAGE_GOOGLE_ENABLED:-}
-      AI_IMAGE_GOOGLE_MODEL: ${AI_IMAGE_GOOGLE_MODEL:-gemini-3.1-flash-lite-image}
+      # OpenAI draws the banner (low quality, with the title); Cloudflare is the fallback.
+      AI_IMAGE_OPENAI_ENABLED: ${AI_IMAGE_OPENAI_ENABLED:-true}
+      AI_IMAGE_OPENAI_MODEL: ${AI_IMAGE_OPENAI_MODEL:-gpt-image-2}
       AI_IMAGE_CF_ACCOUNT_ID: ${AI_IMAGE_CF_ACCOUNT_ID:-}
       AI_IMAGE_CF_API_TOKEN: ${AI_IMAGE_CF_API_TOKEN:-}
-      AI_IMAGE_CF_MODEL: ${AI_IMAGE_CF_MODEL:-}
+      AI_IMAGE_CF_MODEL: ${AI_IMAGE_CF_MODEL:-@cf/black-forest-labs/flux-2-klein-4b}
       AI_IMAGE_NEURON_DAILY_CAP: ${AI_IMAGE_NEURON_DAILY_CAP:-}
       AI_IMAGE_BANNER_ASPECT_RATIO: ${AI_IMAGE_BANNER_ASPECT_RATIO:-}
       # AI database (ai-postgres, separate instance; names must match the ai-postgres service).
@@ -629,6 +630,7 @@ services:
       GEMINI_EMBEDDING_DIM: ${GEMINI_EMBEDDING_DIM:-}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       AI_PROMPT_ACTIVE: ${AI_PROMPT_ACTIVE:-system:v1,chat:v8,chat_tools:v4}
       # Execution, budget and quota (empty = code default; production cost limits are set by the operator).
       AI_WORKER_CONCURRENCY: ${AI_WORKER_CONCURRENCY:-}

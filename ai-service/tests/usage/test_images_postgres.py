@@ -23,7 +23,7 @@ from psycopg_pool import ConnectionPool
 
 DAY = date(2026, 11, 29)
 NOW = datetime(2026, 11, 29, 23, 59, tzinfo=UTC)
-AMOUNT = Decimal("230.4")
+AMOUNT = Decimal("625.2")
 
 
 @pytest.fixture
@@ -45,7 +45,7 @@ def image_db():
 
 def test_concurrent_neuron_holds_and_exhaustion(image_db):
     admin, pool = image_db
-    admin.execute("INSERT INTO ai_image_neuron_usage (day, used) VALUES (%s, 9600)", (DAY,))
+    admin.execute("INSERT INTO ai_image_neuron_usage (day, used) VALUES (%s, 9000)", (DAY,))
     barrier = Barrier(2)
 
     def attempt():
@@ -61,7 +61,7 @@ def test_concurrent_neuron_holds_and_exhaustion(image_db):
     serializable(pool, lambda conn: commit_neurons(conn, hold, 1))
     assert admin.execute(
         "SELECT used, reserved FROM ai_image_neuron_usage WHERE day = %s", (DAY,)
-    ).fetchone() == (Decimal("9657.6"), 0)
+    ).fetchone() == (Decimal("9156.3"), 0)
     admission = serializable(pool, lambda conn: reserve_neurons(conn, day=DAY, amount=AMOUNT))
     assert admission.allowed
     serializable(pool, lambda conn: set_exhausted(conn, DAY))
