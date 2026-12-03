@@ -1,0 +1,20 @@
+name: PR checks
+
+# Cheap checks that catch, at review time, mistakes that otherwise only show up on the server.
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  migrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Two branches that each add "the next" Flyway version merge without a conflict, and the
+      # service then refuses to start ("Found more than one migration with version N").
+      - name: Check Flyway migration versions
+        run: sh scripts/check-migrations.sh

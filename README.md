@@ -82,7 +82,9 @@ IMAGE_TAG=<full commit sha> sh ./scripts/deploy.sh   # pull that commit's images
 BUILD_LOCAL=1 sh ./scripts/deploy.sh                 # fallback: build on the server
 ```
 
-The script backs up the databases first, retags the images `:deployed` (what `docker-compose.prod.yml` runs when `IMAGE_TAG` is unset), waits until every service is ready, records the tag in `.deployed-tag`, and prunes unused images older than 7 days.
+The script backs up the databases first, starts the commit's images, waits until every service is ready, and only then retags them `:deployed` (what `docker-compose.prod.yml` runs when `IMAGE_TAG` is unset), records the tag in `.deployed-tag`, and prunes unused images older than 7 days. If the new version does not become ready, it prints the failing services' logs and starts the version in `.deployed-tag` again (set `AUTO_ROLLBACK=0` to stop that); the deploy still fails, and database migrations the new version already applied are not undone — restore from the pre-deploy backup if needed.
+
+Before images are built, the workflow runs `scripts/check-migrations.sh`, which fails when one service has two Flyway migrations with the same version; the **PR checks** workflow runs it on every pull request too.
 
 The production override removes host access to PostgreSQL, Kafka UI, and other data services. Gateway binds to `127.0.0.1:8080`; terminate HTTPS with Caddy, Nginx, or the cloud load balancer and proxy to that address. Open only ports 22, 80, and 443 in the VPS firewall or EC2 security group. Restrict SSH to trusted source addresses.
 

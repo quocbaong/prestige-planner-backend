@@ -49,6 +49,12 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
           echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      # Two Flyway migrations with one version merge cleanly but stop the service on the server.
+      - if: steps.tag.outputs.build == 'true'
+        uses: actions/checkout@v7
+      - if: steps.tag.outputs.build == 'true'
+        name: Check Flyway migration versions
+        run: sh scripts/check-migrations.sh
 
   build:
     needs: resolve
