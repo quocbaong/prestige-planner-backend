@@ -18,6 +18,7 @@ import com.prestigeplanner.event.dto.response.*;
 import com.prestigeplanner.event.service.AdminEventService;
 import com.prestigeplanner.event.service.EventManagementService;
 import com.prestigeplanner.event.service.EventQueryService;
+import com.prestigeplanner.event.service.ReviewService;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +46,7 @@ class EventSecurityWebTest {
     @MockBean EventQueryService queries;
     @MockBean EventManagementService management;
     @MockBean AdminEventService admin;
+    @MockBean ReviewService reviews;
 
     @Test
     void publicEventsDoNotRequireAuthentication() throws Exception {

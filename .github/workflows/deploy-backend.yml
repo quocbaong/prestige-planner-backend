@@ -49,6 +49,12 @@ jobs:
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
           echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      # Two Flyway migrations with one version merge cleanly but stop the service on the server.
+      - if: steps.tag.outputs.build == 'true'
+        uses: actions/checkout@v7
+      - if: steps.tag.outputs.build == 'true'
+        name: Check Flyway migration versions
+        run: sh scripts/check-migrations.sh
 
   build:
     needs: resolve
@@ -132,17 +138,34 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      # A deploy keeps running on the server when the connection drops, so a re-run must not
+      # overwrite its scripts while it is still going.
       - name: Copy compose files and scripts
         env:
           TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
         run: |
           tar -czf - docker-compose.yml docker-compose.prod.yml init-databases.sh scripts \
             | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$TARGET" \
-                "mkdir -p '$APP_DIR' && tar -xzf - -C '$APP_DIR'"
+                "mkdir -p '$APP_DIR' && cd '$APP_DIR' &&
+                 if [ -f .deploy.lock ] && ! flock -n .deploy.lock true; then
+                   echo 'A deploy is still running on the server; wait for it (see .deploy-logs/).' >&2; exit 1
+                 fi && tar -xzf - -C '$APP_DIR'"
+      # DEPLOY_DETACH: the deploy runs in its own session on the server and rolls back by itself if
+      # the new version does not come up, even when this connection is lost; here we only follow it.
       - name: Deploy
         env:
           TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
           TAG: ${{ needs.resolve.outputs.tag }}
         run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$TARGET" \
+            "cd '$APP_DIR' && DEPLOY_DETACH=1 IMAGE_TAG='$TAG' sh scripts/deploy.sh"
+      - name: Show what is live after a failure
+        if: failure()
+        env:
+          TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$TARGET" \
-            "cd '$APP_DIR' && IMAGE_TAG='$TAG' sh scripts/deploy.sh"
+            "cd '$APP_DIR' && echo \"Live version: \$(cat .deployed-tag 2>/dev/null || echo unknown)\" &&
+             latest=\$(ls -1t .deploy-logs/*.log 2>/dev/null | head -1) &&
+             if [ -n \"\$latest\" ]; then echo \"== tail of \$latest\"; tail -n 60 \"\$latest\"; fi" || true

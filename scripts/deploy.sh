@@ -19,6 +19,40 @@ if grep -q '^[^#]*__FILL_ME__' .env; then
   exit 2
 fi
 
+# DEPLOY_DETACH=1 (what CI uses): run the deploy in its own session, so it still finishes - and
+# rolls back if it has to - when the SSH connection that started it drops. This shell only
+# streams the log and returns the deploy's exit code. Logs stay in .deploy-logs/ (last 20 kept).
+if [ "${DEPLOY_DETACH:-0}" = 1 ]; then
+  mkdir -p .deploy-logs
+  run=".deploy-logs/$(date -u +%Y%m%dT%H%M%SZ)"
+  : > "$run.log"
+  DEPLOY_DETACH=0 setsid nohup sh -c 'sh scripts/deploy.sh; echo $? > "$1"' sh "$run.status" \
+    >> "$run.log" 2>&1 < /dev/null &
+  echo "== Deploy started in the background; log: $(pwd)/$run.log"
+  # Print whatever the log gained since the last call.
+  shown=0
+  show_new() {
+    size=$(wc -c < "$run.log")
+    if [ "$size" -gt "$shown" ]; then
+      tail -c "+$((shown + 1))" "$run.log" | head -c "$((size - shown))"
+      shown=$size
+    fi
+  }
+  # Pull + backup + start + rollback can each take up to the ready timeout; past that, stop waiting.
+  give_up=$(( $(date +%s) + 3 * ${READY_TIMEOUT_SECONDS:-600} + 1800 ))
+  while [ ! -s "$run.status" ]; do
+    show_new
+    if [ "$(date +%s)" -ge "$give_up" ]; then
+      echo "Stopped waiting; the deploy may still be running. Check $run.log and .deployed-tag." >&2
+      exit 4
+    fi
+    sleep 5
+  done
+  show_new
+  ls -1t .deploy-logs/*.log 2>/dev/null | tail -n +21 | while read -r old; do rm -f "$old" "${old%.log}.status"; done
+  exit "$(cat "$run.status")"
+fi
+
 # One deploy at a time on this server, whatever started it.
 if command -v flock >/dev/null 2>&1; then
   exec 9>.deploy.lock
@@ -41,49 +75,92 @@ else
   esac
 fi
 
+# The version that is live now; a failed switch goes back to it (AUTO_ROLLBACK=0 turns that off).
+previous="$(cat .deployed-tag 2>/dev/null || true)"
+
 echo "== Checking configuration"
 IMAGE_TAG="$tag" $compose config --quiet
 
+# Images keep their own tag until the switch has worked. ":deployed" is moved only at the end,
+# so a failed deploy never leaves it pointing at a broken version.
 if [ "${BUILD_LOCAL:-0}" = 1 ]; then
   echo "== Building images on this server"
-  $compose build --pull
+  IMAGE_TAG="$tag" $compose build --pull
 else
   echo "== Pulling images for $tag"
   IMAGE_TAG="$tag" $compose pull --quiet
-  for image in $(IMAGE_TAG="$tag" $compose config --images | grep ":$tag\$" | sort -u); do
-    docker tag "$image" "${image%:"$tag"}:deployed"
-  done
 fi
 
 # A new version may migrate the databases on start, so keep a way back. The first deploy has
 # nothing to back up yet.
+backup_dir=""
 if [ -n "$($compose ps -q --status running core-postgres)" ]; then
   echo "== Backing up before the switch"
-  sh scripts/backup-databases.sh "$backup_root/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)"
+  backup_dir="$backup_root/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)"
+  sh scripts/backup-databases.sh "$backup_dir"
 fi
 
-echo "== Starting $tag"
-$compose up -d --no-build --remove-orphans
+# Starts one version. "up" itself fails when a service it waits on never turns healthy.
+start() {
+  echo "== Starting $1"
+  IMAGE_TAG="$1" $compose up -d --no-build --remove-orphans
+}
 
-echo "== Waiting for every service to be ready (up to ${ready_timeout}s)"
-deadline=$(( $(date +%s) + ready_timeout ))
-while :; do
-  # One-shot jobs such as ai-migrate end as "exited"; only a non-zero exit counts against them.
-  pending="$($compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' | awk -F'|' '
+# Lists the services that are not ready. One-shot jobs such as ai-migrate end as "exited";
+# only a non-zero exit counts against them.
+unready() {
+  $compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' | awk -F'|' '
     $2 == "running" && ($3 == "" || $3 == "healthy") { next }
     $2 == "exited" && $4 == "0" { next }
-    { printf "%s(%s%s) ", $1, $2, ($3 == "" ? "" : "/" $3) }')"
-  if [ -z "$pending" ] && sh scripts/health-check.sh >/dev/null 2>&1; then
-    break
-  fi
-  if [ "$(date +%s)" -ge "$deadline" ]; then
-    echo "Deploy of $tag is not healthy after ${ready_timeout}s: ${pending:-gateway readiness failed}" >&2
-    $compose ps -a >&2
-    exit 1
-  fi
-  sleep 10
-done
+    { printf "%s ", $1 }'
+}
 
+# Waits until every service and the gateway are ready.
+wait_ready() {
+  echo "== Waiting for every service to be ready (up to ${ready_timeout}s)"
+  deadline=$(( $(date +%s) + ready_timeout ))
+  while :; do
+    if [ -z "$(unready)" ] && sh scripts/health-check.sh >/dev/null 2>&1; then
+      return 0
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      return 1
+    fi
+    sleep 10
+  done
+}
+
+# Prints what failed: the state of every container and the end of each unready service's log.
+report_failure() {
+  pending="$(unready)"
+  echo "Deploy of $1 failed. Not ready: ${pending:-gateway readiness}" >&2
+  $compose ps -a >&2
+  for service in $pending; do
+    echo "---- last log lines of $service" >&2
+    $compose logs --no-color --tail 40 "$service" >&2 || true
+  done
+}
+
+if ! { start "$tag" && wait_ready; }; then
+  report_failure "$tag"
+  if [ "${AUTO_ROLLBACK:-1}" = 1 ] && [ -n "$previous" ] && [ "$previous" != "$tag" ]; then
+    echo "== Rolling back to $previous" >&2
+    if start "$previous" && wait_ready; then
+      echo "Rolled back to $previous; $tag is NOT deployed." >&2
+      echo "Only the code went back. Migrations that $tag applied stay in the databases;" >&2
+      echo "the backup taken before the switch is ${backup_dir:-missing (first deploy)}." >&2
+      exit 1
+    fi
+    report_failure "$previous"
+    echo "Rollback to $previous failed as well; the server needs a fix by hand." >&2
+    exit 3
+  fi
+  exit 1
+fi
+
+for image in $(IMAGE_TAG="$tag" $compose config --images | grep ":$tag\$" | sort -u); do
+  docker tag "$image" "${image%:"$tag"}:deployed"
+done
 echo "$tag" > .deployed-tag
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $tag" >> .deploy-history
 

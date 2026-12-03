@@ -1,8 +1,9 @@
 name: prestige-planner
 
 # Images come from GHCR, built by .github/workflows/deploy-backend.yml. scripts/deploy.sh pulls
-# one commit's images and retags them ":deployed", so a plain "docker compose" run on the server
-# always means the version that is live. BUILD_LOCAL=1 scripts/deploy.sh builds that tag instead.
+# one commit's images and, once they are all ready, retags them ":deployed", so a plain
+# "docker compose" run on the server always means the version that is live.
+# BUILD_LOCAL=1 scripts/deploy.sh builds that tag instead.
 
 # Caps, not reservations: idle use was 320-470 MiB per Spring service. Heap is held to 60% so
 # metaspace, threads and buffers fit under the limit; a JVM that still runs out exits and the
