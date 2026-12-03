@@ -19,6 +19,40 @@ if grep -q '^[^#]*__FILL_ME__' .env; then
   exit 2
 fi
 
+# DEPLOY_DETACH=1 (what CI uses): run the deploy in its own session, so it still finishes - and
+# rolls back if it has to - when the SSH connection that started it drops. This shell only
+# streams the log and returns the deploy's exit code. Logs stay in .deploy-logs/ (last 20 kept).
+if [ "${DEPLOY_DETACH:-0}" = 1 ]; then
+  mkdir -p .deploy-logs
+  run=".deploy-logs/$(date -u +%Y%m%dT%H%M%SZ)"
+  : > "$run.log"
+  DEPLOY_DETACH=0 setsid nohup sh -c 'sh scripts/deploy.sh; echo $? > "$1"' sh "$run.status" \
+    >> "$run.log" 2>&1 < /dev/null &
+  echo "== Deploy started in the background; log: $(pwd)/$run.log"
+  # Print whatever the log gained since the last call.
+  shown=0
+  show_new() {
+    size=$(wc -c < "$run.log")
+    if [ "$size" -gt "$shown" ]; then
+      tail -c "+$((shown + 1))" "$run.log" | head -c "$((size - shown))"
+      shown=$size
+    fi
+  }
+  # Pull + backup + start + rollback can each take up to the ready timeout; past that, stop waiting.
+  give_up=$(( $(date +%s) + 3 * ${READY_TIMEOUT_SECONDS:-600} + 1800 ))
+  while [ ! -s "$run.status" ]; do
+    show_new
+    if [ "$(date +%s)" -ge "$give_up" ]; then
+      echo "Stopped waiting; the deploy may still be running. Check $run.log and .deployed-tag." >&2
+      exit 4
+    fi
+    sleep 5
+  done
+  show_new
+  ls -1t .deploy-logs/*.log 2>/dev/null | tail -n +21 | while read -r old; do rm -f "$old" "${old%.log}.status"; done
+  exit "$(cat "$run.status")"
+fi
+
 # One deploy at a time on this server, whatever started it.
 if command -v flock >/dev/null 2>&1; then
   exec 9>.deploy.lock
