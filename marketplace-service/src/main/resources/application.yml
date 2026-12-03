@@ -1,6 +1,11 @@
 spring:
   application:
     name: marketplace-service
+  servlet:
+    # Service images are capped at 5MB in ServiceMediaController; Spring's 1MB default would cut them off first.
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   datasource:
     url: ${MARKETPLACE_DATABASE_URL:jdbc:postgresql://localhost:55432/marketplace_db}
     username: ${MARKETPLACE_DB_USER:core_owner}
