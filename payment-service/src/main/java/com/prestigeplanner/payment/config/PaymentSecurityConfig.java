@@ -39,7 +39,7 @@ public class PaymentSecurityConfig {
         return http.csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health/**").permitAll()
+                        .requestMatchers("/actuator/health/**", "/actuator/prometheus").permitAll()
                         .requestMatchers("/api/v1/internal/**").permitAll()
                         // The gateway holds no JWT; it proves itself with a signature over the body, which
                         // is checked (and can only be checked) by the provider adapter itself.

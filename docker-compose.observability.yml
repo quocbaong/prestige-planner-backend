@@ -6,14 +6,20 @@ x-default-logging: &default-logging
     options:
       max-size: "10m"
       max-file: "3"
+  # Locally the stack stays down after a Docker restart; scripts/deploy.sh sets unless-stopped so it
+  # comes back with the server. The caps keep a runaway Loki or Prometheus off the application's RAM.
+  restart: "${MONITORING_RESTART_POLICY:-no}"
 
 services:
   prometheus:
     <<: *default-logging
+    mem_limit: 512m
     image: prom/prometheus:v2.54.1
     volumes:
       - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      # Named, so metrics survive the container being recreated (default retention: 15 days).
+      - prometheusdata:/prometheus
     ports: ["127.0.0.1:9090:9090"]
     networks: [prestige-net]
     healthcheck:
@@ -24,6 +30,7 @@ services:
 
   kafka-exporter:
     <<: *default-logging
+    mem_limit: 128m
     image: danielqsj/kafka-exporter:v1.8.0
     command: ["--kafka.server=kafka:9092"]
     depends_on:
@@ -32,6 +39,7 @@ services:
 
   core-postgres-exporter:
     <<: *default-logging
+    mem_limit: 128m
     image: prometheuscommunity/postgres-exporter:v0.15.0
     environment:
       DATA_SOURCE_NAME: postgresql://core_owner:${CORE_DB_PASSWORD:-local-core-only}@core-postgres:5432/postgres?sslmode=disable
@@ -41,6 +49,7 @@ services:
 
   payment-postgres-exporter:
     <<: *default-logging
+    mem_limit: 128m
     image: prometheuscommunity/postgres-exporter:v0.15.0
     environment:
       DATA_SOURCE_NAME: postgresql://payment_owner:${PAYMENT_DB_PASSWORD:-local-payment-only}@payment-postgres:5432/payment_db?sslmode=disable
@@ -50,13 +59,17 @@ services:
 
   loki:
     <<: *default-logging
+    mem_limit: 512m
     image: grafana/loki:3.1.1
     command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      - lokidata:/loki
     ports: ["127.0.0.1:3100:3100"]
     networks: [prestige-net]
 
   promtail:
     <<: *default-logging
+    mem_limit: 128m
     image: grafana/promtail:3.1.1
     command: -config.file=/etc/promtail/config.yml
     volumes:
@@ -69,6 +82,7 @@ services:
 
   tempo:
     <<: *default-logging
+    mem_limit: 768m
     image: grafana/tempo:2.6.1
     command: ["-config.file=/etc/tempo.yml"]
     volumes:
@@ -79,6 +93,7 @@ services:
 
   otel-collector:
     <<: *default-logging
+    mem_limit: 256m
     image: otel/opentelemetry-collector-contrib:0.106.1
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     volumes:
@@ -89,6 +104,7 @@ services:
 
   grafana:
     <<: *default-logging
+    mem_limit: 256m
     image: grafana/grafana:11.1.4
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
@@ -106,5 +122,7 @@ services:
     networks: [prestige-net]
 
 volumes:
+  prometheusdata:
+  lokidata:
   tempodata:
   grafanadata:

@@ -144,7 +144,8 @@ jobs:
         env:
           TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
         run: |
-          tar -czf - docker-compose.yml docker-compose.prod.yml init-databases.sh scripts \
+          tar -czf - docker-compose.yml docker-compose.prod.yml docker-compose.observability.yml \
+              init-databases.sh scripts observability \
             | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$TARGET" \
                 "mkdir -p '$APP_DIR' && cd '$APP_DIR' &&
                  if [ -f .deploy.lock ] && ! flock -n .deploy.lock true; then
