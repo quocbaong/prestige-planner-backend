@@ -29,6 +29,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(
                         a -> a.requestMatchers(
                                                 "/actuator/health/**",
+                                                "/actuator/prometheus",
                                                 "/.well-known/jwks.json",
                                                 "/api/v1/internal/service-tokens",
                                                 "/api/v1/auth/login",

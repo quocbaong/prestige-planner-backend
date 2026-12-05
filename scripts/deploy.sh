@@ -62,7 +62,11 @@ if command -v flock >/dev/null 2>&1; then
   fi
 fi
 
-compose="docker compose --profile all -f docker-compose.yml -f docker-compose.prod.yml"
+# The monitoring stack is in the same compose project, so --remove-orphans keeps it. It is started
+# only after the switch has worked and is left out of the readiness check and the rollback: a broken
+# Grafana must never take the application down with it.
+compose="docker compose --profile all -f docker-compose.yml -f docker-compose.observability.yml -f docker-compose.prod.yml"
+obs_services="$(awk '/^services:/ { s = 1; next } /^[^ #]/ { s = 0 } s && /^  [a-z0-9-]+:$/ { sub(/:$/, ""); print $1 }' docker-compose.observability.yml)"
 backup_root="${BACKUP_ROOT:-/var/backups/prestige-planner}"
 ready_timeout="${READY_TIMEOUT_SECONDS:-600}"
 
@@ -80,6 +84,7 @@ previous="$(cat .deployed-tag 2>/dev/null || true)"
 
 echo "== Checking configuration"
 IMAGE_TAG="$tag" $compose config --quiet
+app_services="$($compose config --services | grep -vxF "$obs_services")"
 
 # Images keep their own tag until the switch has worked. ":deployed" is moved only at the end,
 # so a failed deploy never leaves it pointing at a broken version.
@@ -88,7 +93,7 @@ if [ "${BUILD_LOCAL:-0}" = 1 ]; then
   IMAGE_TAG="$tag" $compose build --pull
 else
   echo "== Pulling images for $tag"
-  IMAGE_TAG="$tag" $compose pull --quiet
+  IMAGE_TAG="$tag" $compose pull --quiet $app_services
 fi
 
 # A new version may migrate the databases on start, so keep a way back. The first deploy has
@@ -103,13 +108,13 @@ fi
 # Starts one version. "up" itself fails when a service it waits on never turns healthy.
 start() {
   echo "== Starting $1"
-  IMAGE_TAG="$1" $compose up -d --no-build --remove-orphans
+  IMAGE_TAG="$1" $compose up -d --no-build --remove-orphans $app_services
 }
 
 # Lists the services that are not ready. One-shot jobs such as ai-migrate end as "exited";
 # only a non-zero exit counts against them.
 unready() {
-  $compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' | awk -F'|' '
+  $compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' $app_services | awk -F'|' '
     $2 == "running" && ($3 == "" || $3 == "healthy") { next }
     $2 == "exited" && $4 == "0" { next }
     { printf "%s ", $1 }'
@@ -163,6 +168,16 @@ for image in $(IMAGE_TAG="$tag" $compose config --images | grep ":$tag\$" | sort
 done
 echo "$tag" > .deployed-tag
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $tag" >> .deploy-history
+
+# Grafana is reached only through an SSH tunnel: ssh -L 3000:localhost:3000 <user>@<server>.
+if grep -q '^GRAFANA_ADMIN_PASSWORD=..*' .env; then
+  echo "== Starting monitoring (Prometheus, Loki, Tempo, Grafana)"
+  if ! MONITORING_RESTART_POLICY=unless-stopped $compose up -d --no-build --no-deps $obs_services; then
+    echo "WARNING: the monitoring stack did not start; $tag is deployed and serving anyway." >&2
+  fi
+else
+  echo "WARNING: monitoring skipped - set GRAFANA_ADMIN_PASSWORD in .env to start it." >&2
+fi
 
 echo "== Removing unused images older than 7 days"
 docker image prune -af --filter "until=168h" >/dev/null
