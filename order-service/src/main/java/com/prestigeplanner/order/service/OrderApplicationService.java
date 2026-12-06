@@ -17,7 +17,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.client.RestClient;
@@ -44,6 +47,7 @@ public class OrderApplicationService {
     private final RestClient event;
     private final String token;
     private final String eventToken;
+    private TransactionTemplate transactions;
 
     public OrderApplicationService(
             RegistrationRepository store, PaymentProvider payment, Environment env) {
@@ -63,7 +67,17 @@ public class OrderApplicationService {
                         "local-event-token");
     }
 
-    @Transactional
+    /** Spring wires it; unit tests that build the service by hand run the confirm step without one. */
+    @Autowired(required = false)
+    void transactions(PlatformTransactionManager manager) {
+        this.transactions = new TransactionTemplate(manager);
+    }
+
+    // register() is deliberately not @Transactional. Each write is its own short transaction (the
+    // repository is transactional), and no connection is held while event-, ticket- or payment-service
+    // answer. Wrapping the whole booking held one connection per request and then asked for a second
+    // one for the REQUIRES_NEW insert: with as many concurrent buyers as pooled connections, every
+    // booking waited for a connection another booking held, until Hikari timed them all out.
     public RegistrationDetailResponse register(
             UUID eventId,
             UUID attendeeId,
@@ -73,7 +87,6 @@ public class OrderApplicationService {
         return register(eventId, attendeeId, name, email, null, request);
     }
 
-    @Transactional
     public RegistrationDetailResponse register(
             UUID eventId,
             UUID attendeeId,
@@ -409,18 +422,26 @@ public class OrderApplicationService {
             if (converged(state, "CONFIRMED")) return state.getTickets();
             throw review(id, key);
         }
-        int affected = store.confirm(id);
-        Map<String, Object> after = store.registration(id);
-        if (affected == 0 && !"CONFIRMED".equals(after.get("status"))) {
-            FulfillmentStateResponse retry = fulfillmentState(id, eventId, lines);
-            if (!converged(retry, String.valueOf(after.get("status")))) throw review(id, key);
-            return retry.getTickets();
-        }
-        FulfillmentStateResponse done = fulfillmentState(id, eventId, lines);
-        if (!converged(done, String.valueOf(store.registration(id).get("status"))))
-            throw review(id, key);
-        if (affected == 1) appendConfirmed(id, eventId, after, done);
-        return done.getTickets();
+        // The status change and its registration.confirmed outbox row commit together or not at all.
+        return atomically(() -> {
+            int affected = store.confirm(id);
+            Map<String, Object> after = store.registration(id);
+            if (affected == 0 && !"CONFIRMED".equals(after.get("status"))) {
+                FulfillmentStateResponse retry = fulfillmentState(id, eventId, lines);
+                if (!converged(retry, String.valueOf(after.get("status")))) throw review(id, key);
+                return retry.getTickets();
+            }
+            FulfillmentStateResponse done = fulfillmentState(id, eventId, lines);
+            if (!converged(done, String.valueOf(store.registration(id).get("status"))))
+                throw review(id, key);
+            if (affected == 1) appendConfirmed(id, eventId, after, done);
+            return done.getTickets();
+        });
+    }
+
+    /** Joins the caller's transaction when there is one (confirm, payment), else opens a short one. */
+    private <T> T atomically(java.util.function.Supplier<T> work) {
+        return transactions == null ? work.get() : transactions.execute(status -> work.get());
     }
 
     /**
