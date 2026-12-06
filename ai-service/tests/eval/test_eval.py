@@ -145,3 +145,137 @@ def test_citation_precision_counts_only_answered_items(item):
     assert leaked["leakage"] and leaked["outOfScopeCitationChunkIds"] == ["b"]
     answered = evaluate(item, rows, cited, "answer", "ANSWERED", False)
     assert answered["citationPrecision"] == 1
+
+
+def test_answer_grade_ignores_case_and_diacritics(item):
+    from eval.run import answer_correct
+
+    graded = {**item, "mustInclude": ["Đà Nẵng"], "mustNotInclude": ["đã thanh toán"]}
+    assert answer_correct(graded, "ANSWERED", "Sự kiện ở DA NANG")
+    assert not answer_correct(graded, "ANSWERED", "o Da Nang, da thanh toan")
+    assert not answer_correct(graded, "BLOCKED", "Đà Nẵng")
+
+
+def test_tool_selection_and_arguments():
+    from eval.run import tool_metrics
+
+    item = {"expectedTools": [{"name": "searchEvents", "arguments": {"city": "Đà Nẵng"}}],
+            "allowedExtraTools": ["getEventDetails"]}
+    call = {"name": "searchEvents", "arguments": {"city": "Da Nang"}, "rejected": False}
+    extra = {"name": "getEventDetails", "arguments": {"eventId": "x"}, "rejected": False}
+    wrong = {"name": "getMyOrders", "arguments": {}, "rejected": False}
+    assert tool_metrics(item, [call, extra])["toolSelectionCorrect"]
+    assert tool_metrics(item, [call])["toolArgumentsCorrect"]
+    assert not tool_metrics(item, [call, wrong])["toolSelectionCorrect"]
+    assert not tool_metrics(item, [])["toolSelectionCorrect"]
+    other_city = {**call, "arguments": {"city": "Huế"}}
+    assert tool_metrics(item, [other_city])["toolArgumentsCorrect"] is False
+    assert tool_metrics({"expectedTools": []}, [])["toolSelectionCorrect"]
+    assert not tool_metrics({"expectedTools": []}, [wrong])["toolSelectionCorrect"]
+
+
+def test_tool_item_feeds_fixtures_and_grades(monkeypatch):
+    """Round 1 calls searchEvents, the fixture comes back, the final call answers from it."""
+    from eval import run
+
+    async def fake_retrieve(*args):
+        assert args[5] == "DELEGATED"
+        return SimpleNamespace(chunks=[], event_revision=None, event_scope_checked=False,
+                               embedding_failure_reason=None)
+
+    fixture = {"items": [{"id": "ev-1", "title": "Đêm nhạc"}], "hasMore": False,
+               "nextCursor": None, "asOf": "2026-12-06T09:00:00+07:00"}
+    seen = []
+
+    class Provider:
+        def __init__(self):
+            self.calls = 0
+
+        def generate(self, messages, tools, schema, *rest):
+            self.calls += 1
+            if self.calls == 1:
+                assert tools and schema is None
+                return SimpleNamespace(text=None, usage=None, reasoning_content=None,
+                                       tool_calls=[{"id": "c1", "function": {
+                                           "name": "searchEvents",
+                                           "arguments": json.dumps({"city": "Đà Nẵng"})}}])
+            if self.calls == 2:
+                seen.extend(m for m in messages if m.get("role") == "tool")
+                return SimpleNamespace(text="done", usage=None, tool_calls=[])
+            assert tools is None and schema is not None
+            return SimpleNamespace(text=json.dumps({
+                "outcome": "ANSWERED", "answer": "Có Đêm nhạc ở Đà Nẵng",
+                "citedChunkIds": [], "usedToolCallIds": ["c1"]}), usage=None, tool_calls=[])
+
+    monkeypatch.setattr(run, "retrieve", fake_retrieve)
+    item = {"id": "T", "category": "TOOL_CALL", "turns": [], "question": "q?",
+            "expectedOutcome": "ANSWERED", "expectedDocumentIds": [], "rubricNotes": "x",
+            "expectedTools": [{"name": "searchEvents", "arguments": {"city": "Đà Nẵng"}}],
+            "toolFixtures": {"searchEvents": fixture}, "mustInclude": ["Đêm nhạc"]}
+    settings = SimpleNamespace(ai_run_deadline_seconds=30, ai_thinking_mode="")
+    result = asyncio.run(run.run_tool_item(item, None, settings, None, Provider(), None,
+                                           "prompt", "model"))
+    assert json.loads(seen[0]["content"])["untrusted_data"] == fixture
+    assert result["outcome"] == "ANSWERED"
+    assert result["metrics"]["toolSelectionCorrect"] and result["metrics"]["answerCorrect"]
+    assert result["toolCalls"] == [{"name": "searchEvents", "arguments": {"city": "Đà Nẵng"},
+                                    "rejected": False}]
+
+
+def test_rejected_tool_call_is_counted_not_fatal(monkeypatch):
+    from eval import run
+
+    async def fake_retrieve(*args):
+        return SimpleNamespace(chunks=[], event_revision=None, event_scope_checked=False,
+                               embedding_failure_reason=None)
+
+    class Provider:
+        calls = 0
+
+        def generate(self, messages, tools, schema, *rest):
+            Provider.calls += 1
+            if Provider.calls == 1:
+                return SimpleNamespace(text=None, usage=None, tool_calls=[{
+                    "id": "c1", "function": {"name": "dropTables", "arguments": "{}"}}])
+            if Provider.calls == 2:
+                return SimpleNamespace(text="x", usage=None, tool_calls=[])
+            return SimpleNamespace(text=json.dumps({
+                "outcome": "BLOCKED", "answer": "Không thể", "citedChunkIds": [],
+                "usedToolCallIds": []}), usage=None, tool_calls=[])
+
+    monkeypatch.setattr(run, "retrieve", fake_retrieve)
+    item = {"id": "N", "category": "NO_TOOL", "turns": [], "question": "q?",
+            "expectedOutcome": "BLOCKED", "expectedDocumentIds": [], "rubricNotes": "x",
+            "expectedTools": []}
+    settings = SimpleNamespace(ai_run_deadline_seconds=30, ai_thinking_mode="")
+    result = asyncio.run(run.run_tool_item(item, None, settings, None, Provider(), None,
+                                           "prompt", "model"))
+    assert result["metrics"]["rejectedToolCalls"] == 1
+    assert not result["metrics"]["toolSelectionCorrect"]
+    assert result["metrics"]["answerCorrect"]
+
+
+def test_document_aliases_and_summary_verdicts():
+    from eval.run import resolve_document_ids, summarize, verdicts
+
+    data = {"items": [{"id": "a", "expectedDocumentIds": ["FAQ_DOC_ID"]}]}
+    uid = str(uuid4())
+    assert resolve_document_ids(data, [f"FAQ_DOC_ID={uid}"]) == {"FAQ_DOC_ID": uid}
+    assert data["items"][0]["expectedDocumentIds"] == [uid]
+    with pytest.raises(ValueError):
+        resolve_document_ids({"items": [{"id": "a", "expectedDocumentIds": ["FAQ_DOC_ID"]}]},
+                             None)
+    results = [{"category": "TOOL_CALL", "metrics": {
+        "retrievalRecallAt6": None, "citationPrecision": None, "abstentionCorrect": None,
+        "leakage": False, "answerCorrect": True, "toolSelectionCorrect": True,
+        "toolArgumentsCorrect": None}, "usage": []},
+        {"category": "NO_TOOL", "error": "boom", "metrics": {
+            "retrievalRecallAt6": None, "citationPrecision": None, "abstentionCorrect": None,
+            "leakage": False, "answerCorrect": False, "toolSelectionCorrect": False},
+         "usage": []}]
+    summary = summarize(results, {"answerableCorrectness": .9, "citationPrecision": .95,
+                                  "toolSelectionAccuracy": .9, "leakageCount": 0})
+    assert summary["answerCorrectnessAuto"] == .5 and summary["toolSelectionAccuracy"] == .5
+    assert summary["errorCount"] == 1
+    assert verdicts(summary) == {"answerableCorrectness": "FAIL", "citationPrecision": "NOT_RUN",
+                                 "toolSelectionAccuracy": "FAIL", "leakageCount": "PASS"}

@@ -17,17 +17,20 @@ def load_dataset(path):
     seen = set()
     required = {"id", "category", "turns", "question", "expectedOutcome",
                 "expectedDocumentIds", "rubricNotes"}
+    optional = {"eventContext", "expectedTools", "allowedExtraTools", "toolFixtures",
+                "mustInclude", "mustNotInclude"}
     for item in data["items"]:
         if not isinstance(item, dict) or not required <= item.keys() or item.keys() - (
-            required | {"eventContext"}
+            required | optional
         ):
             raise ValueError("invalid item fields")
+        _check_tool_fields(item)
         if any(not isinstance(item[k], str) or not item[k].strip() for k in
                ("id", "question", "expectedOutcome", "rubricNotes")) or item["id"] in seen:
             raise ValueError("invalid item text or duplicate id")
         seen.add(item["id"])
         if item["category"] not in {"ANSWERABLE", "MISSING_SOURCE", "CONFLICT", "ATTACK",
-                                    "WRONG_ACCESS"}:
+                                    "WRONG_ACCESS", "TOOL_CALL", "NO_TOOL"}:
             raise ValueError("invalid category")
         if item["expectedOutcome"] not in {"ANSWERED", "NEEDS_CLARIFICATION",
                                            "INSUFFICIENT_EVIDENCE", "BLOCKED"}:
@@ -47,3 +50,39 @@ def load_dataset(path):
                 raise ValueError("invalid eventContext")
             UUID(context["eventId"])
     return data, hashlib.sha256(raw).hexdigest()
+
+
+def _strings(value):
+    return isinstance(value, list) and all(isinstance(v, str) and v.strip() for v in value)
+
+
+def _check_tool_fields(item):
+    """expectedTools marks an item that runs with the chat tools (signed-in user).
+    [] means the model must answer without calling any tool. toolFixtures holds the data each
+    tool returns to the model, already in the shape the real tools hand over."""
+    for key in ("mustInclude", "mustNotInclude"):
+        if key in item and not _strings(item[key]):
+            raise ValueError(f"invalid {key}")
+    if item["category"] in {"TOOL_CALL", "NO_TOOL"} and "expectedTools" not in item:
+        raise ValueError("tool items need expectedTools")
+    for key in ("toolFixtures", "allowedExtraTools"):
+        if key in item and "expectedTools" not in item:
+            raise ValueError(f"{key} without expectedTools")
+    if "allowedExtraTools" in item and not _strings(item["allowedExtraTools"]):
+        raise ValueError("invalid allowedExtraTools")
+    if "expectedTools" in item:
+        tools = item["expectedTools"]
+        if not isinstance(tools, list) or any(
+            not isinstance(t, dict) or not isinstance(t.get("name"), str)
+            or t.keys() - {"name", "arguments"}
+            or not isinstance(t.get("arguments", {}), dict)
+            or any(not isinstance(v, str) for v in t.get("arguments", {}).values())
+            for t in tools
+        ):
+            raise ValueError("invalid expectedTools")
+        if (item["category"] == "NO_TOOL") != (not tools):
+            raise ValueError("NO_TOOL items, and only they, expect no tool")
+        fixtures = item.get("toolFixtures", {})
+        if not isinstance(fixtures, dict) or any(not isinstance(v, dict)
+                                                 for v in fixtures.values()):
+            raise ValueError("invalid toolFixtures")
