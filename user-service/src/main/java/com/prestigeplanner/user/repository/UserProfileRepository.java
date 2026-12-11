@@ -24,6 +24,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                    u.role as role,
                    u.status as status,
                    u.is_verified as verified,
+                   u.created_at as created_at,
                    u.updated_at as updated_at,
                    case when u.role = 'ORGANIZER' then coalesce(o.phone, a.phone) when u.role = 'VENDOR' then coalesce(a.phone, v.phone, o.phone) else coalesce(a.phone, o.phone) end as phone,
                    o.website as website,
@@ -51,6 +52,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
                    u.role as role,
                    u.status as status,
                    u.is_verified as verified,
+                   u.created_at as created_at,
                    u.updated_at as updated_at,
                    case when u.role = 'ORGANIZER' then coalesce(o.phone, a.phone) when u.role = 'VENDOR' then coalesce(a.phone, v.phone, o.phone) else coalesce(a.phone, o.phone) end as phone,
                    o.website as website,
@@ -234,25 +236,27 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
     }
 
     private static UserProfile toEntity(UserProfileProjection view) {
-        return new UserProfile(
-                view.getId(),
-                view.getEmail(),
-                view.getFullName(),
-                view.getRole(),
-                view.getStatus(),
-                view.getVerified(),
-                view.getUpdatedAt(),
-                view.getPhone(),
-                view.getWebsite(),
-                view.getAddress(),
-                view.getTaxCode(),
-                view.getRepresentative(),
-                view.getCategory(),
-                view.getDob(),
-                view.getGender(),
-                view.getInterests(),
-                view.getDepartment(),
-                view.getBio());
+        return UserProfile.builder()
+                .id(view.getId())
+                .email(view.getEmail())
+                .fullName(view.getFullName())
+                .role(view.getRole())
+                .status(view.getStatus())
+                .verified(view.getVerified())
+                .createdAt(view.getCreatedAt())
+                .updatedAt(view.getUpdatedAt())
+                .phone(view.getPhone())
+                .website(view.getWebsite())
+                .address(view.getAddress())
+                .taxCode(view.getTaxCode())
+                .representative(view.getRepresentative())
+                .category(view.getCategory())
+                .dob(view.getDob())
+                .gender(view.getGender())
+                .interests(view.getInterests())
+                .department(view.getDepartment())
+                .bio(view.getBio())
+                .build();
     }
 
     interface UserProfileProjection {
@@ -262,6 +266,7 @@ public interface UserProfileRepository extends JpaRepository<UserProfile, UUID> 
         String getRole();
         String getStatus();
         Boolean getVerified();
+        java.time.Instant getCreatedAt();
         java.time.Instant getUpdatedAt();
         String getPhone();
         String getWebsite();

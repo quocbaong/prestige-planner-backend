@@ -45,4 +45,8 @@ public class UserResponse {
     private String department;
 
     private String bio;
+
+    private java.time.Instant createdAt;
+
+    private java.time.Instant updatedAt;
 }
