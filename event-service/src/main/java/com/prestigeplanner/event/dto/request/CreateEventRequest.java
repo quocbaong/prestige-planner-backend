@@ -16,9 +16,10 @@ public class CreateEventRequest implements EventPayload {
     @NotBlank private String title;
     @NotBlank private String description;
     private String shortDesc;
-    @NotBlank private String venue;
-    @NotBlank private String address;
-    @NotBlank private String city;
+    private String venue;
+    private String address;
+    private String city;
+    private String eventFormat;
     private String bannerUrl, thumbnailUrl, timezone;
     private String category;
     private Double latitude, longitude;

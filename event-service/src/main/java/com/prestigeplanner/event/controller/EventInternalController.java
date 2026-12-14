@@ -73,7 +73,10 @@ public class EventInternalController {
         x.setLongitude(e.getLongitude());
         x.setStartDate(e.getStartDate());
         x.setEndDate(e.getEndDate());
-        x.setIsOnline(onlineConfigs.findByEventId(eventId).isPresent());
+        boolean isOnline = "ONLINE".equalsIgnoreCase(e.getEventFormat())
+                || onlineConfigs.findByEventId(eventId).isPresent()
+                || (e.getTags() != null && (e.getTags().contains("ONLINE") || e.getTags().contains("VIRTUAL")));
+        x.setIsOnline(isOnline);
         x.setRegistrationDeadline(e.getRegistrationDeadline());
         x.setPublishedAt(e.getPublishedAt());
         x.setMaxAttendees(e.getMaxAttendees());

@@ -80,7 +80,8 @@
                                 </tr>
                                 <tr>
                                     <td style="padding:4px 12px 4px 0;color:#888">Địa điểm</td>
-                                    <td style="padding:4px 0" th:text="${event.venue + ' - ' + event.address}">Địa chỉ</td>
+                                    <td style="padding:4px 0"
+                                        th:text="${isOnline ? 'Sự kiện trực tuyến (Online)' : ((event.venue != null && !event.venue.isBlank() ? event.venue : '') + (event.address != null && !event.address.isBlank() ? ((event.venue != null && !event.venue.isBlank() ? ' - ' : '') + event.address) : ''))}">Địa chỉ</td>
                                 </tr>
                                 <tr>
                                     <td style="padding:4px 12px 4px 0;color:#888">Mã đặt chỗ</td>

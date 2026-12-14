@@ -106,6 +106,8 @@ public class UserServiceImpl implements UserService {
                 .interests(profile.getInterests())
                 .department(profile.getDepartment())
                 .bio(profile.getBio())
+                .createdAt(profile.getCreatedAt())
+                .updatedAt(profile.getUpdatedAt())
                 .build();
     }
 }

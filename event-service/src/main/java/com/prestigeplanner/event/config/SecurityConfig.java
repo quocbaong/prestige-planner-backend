@@ -111,6 +111,7 @@ public class SecurityConfig {
                         auth ->
                                 auth.requestMatchers(
                                                 "/actuator/health/**",
+                                                "/actuator/prometheus",
                                                 "/api/v1/events/**",
                                                 "/api/v1/invitations/**",
                                                 "/api/v1/internal/**")

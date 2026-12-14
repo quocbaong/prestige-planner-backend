@@ -81,6 +81,9 @@ public class Event {
     @Column(name = "city")
     private String city;
 
+    @Column(name = "event_format")
+    private String eventFormat;
+
     @Column(name = "latitude")
     private Double latitude;
 

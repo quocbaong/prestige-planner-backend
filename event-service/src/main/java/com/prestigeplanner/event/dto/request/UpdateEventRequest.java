@@ -17,6 +17,7 @@ public class UpdateEventRequest implements EventPayload {
             venue,
             address,
             city,
+            eventFormat,
             bannerUrl,
             thumbnailUrl,
             timezone,

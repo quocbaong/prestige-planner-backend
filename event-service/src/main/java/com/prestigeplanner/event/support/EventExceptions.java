@@ -8,6 +8,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
@@ -57,12 +58,27 @@ public final class EventExceptions {
      * the row was refused by the database and the caller saw a 5xx where the same payload over HTTP
      * gets a 400.
      */
+    public static boolean isOnlinePayload(EventPayload payload) {
+        if (payload == null) return false;
+        String format = payload.getEventFormat();
+        if (format != null && "ONLINE".equalsIgnoreCase(format.trim())) {
+            return true;
+        }
+        if (payload.getOnlineConfig() != null) {
+            return true;
+        }
+        List<String> tags = payload.getTags();
+        return tags != null && tags.stream().anyMatch(t -> "ONLINE".equalsIgnoreCase(t) || "VIRTUAL".equalsIgnoreCase(t));
+    }
+
     public static void validateRequired(EventPayload payload) {
         required("title", payload.getTitle());
         required("description", payload.getDescription());
-        required("venue", payload.getVenue());
-        required("address", payload.getAddress());
-        required("city", payload.getCity());
+        if (!isOnlinePayload(payload)) {
+            required("venue", payload.getVenue());
+            required("address", payload.getAddress());
+            required("city", payload.getCity());
+        }
     }
 
     /**
@@ -89,6 +105,15 @@ public final class EventExceptions {
         maxLength("bannerUrl", payload.getBannerUrl(), 1000);
         maxLength("thumbnailUrl", payload.getThumbnailUrl(), 1000);
         validateCategory(payload.getCategory());
+        validateEventFormat(payload.getEventFormat());
+    }
+
+    private static void validateEventFormat(String eventFormat) {
+        if (eventFormat == null || eventFormat.isBlank()) return;
+        String upper = eventFormat.trim().toUpperCase(Locale.ROOT);
+        if (!"ONLINE".equals(upper) && !"OFFLINE".equals(upper)) {
+            throw bad("Unknown eventFormat '" + eventFormat + "'. Expected ONLINE or OFFLINE");
+        }
     }
 
     /**

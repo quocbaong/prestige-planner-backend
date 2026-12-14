@@ -42,6 +42,9 @@ public class UserProfile {
     @Column(name = "is_verified")
     private Boolean verified;
 
+    @Column(name = "created_at")
+    private Instant createdAt;
+
     @Column(name = "updated_at")
     private Instant updatedAt;
 

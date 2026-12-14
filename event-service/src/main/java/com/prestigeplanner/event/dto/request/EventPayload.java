@@ -1,5 +1,7 @@
 package com.prestigeplanner.event.dto.request;
 
+import java.util.List;
+
 /**
  * The part of an event's payload that reads the same whether the event is being created or updated.
  *
@@ -26,6 +28,8 @@ public interface EventPayload {
 
     String getCity();
 
+    String getEventFormat();
+
     String getTimezone();
 
     String getBannerUrl();
@@ -33,4 +37,8 @@ public interface EventPayload {
     String getThumbnailUrl();
 
     String getCategory();
+
+    List<String> getTags();
+
+    OnlineConfigRequest getOnlineConfig();
 }
