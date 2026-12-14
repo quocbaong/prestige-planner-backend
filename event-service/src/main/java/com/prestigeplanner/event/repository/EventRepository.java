@@ -35,8 +35,10 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
                     or cast(category as text) = upper(cast(:category as text)))
                and (cast(:status as text) is null
                     or cast(status as text) = upper(cast(:status as text)))
-               and (cast(:city as text) is null
-                    or lower(city) = lower(cast(:city as text)))
+               and (nullif(trim(cast(:city as text)), '') is null
+                    or lower(city) like lower(concat('%', trim(cast(:city as text)), '%'))
+                    or lower(venue) like lower(concat('%', trim(cast(:city as text)), '%'))
+                    or lower(address) like lower(concat('%', trim(cast(:city as text)), '%')))
                and (cast(:startDateFrom as timestamptz) is null
                     or start_date >= cast(:startDateFrom as timestamptz))
                and (cast(:startDateTo as timestamptz) is null
@@ -57,6 +59,14 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
             @Param("startDateTo") Instant startDateTo,
             @Param("endDateFrom") Instant endDateFrom,
             @Param("featured") Boolean featured);
+
+    @Query(value = """
+            select distinct trim(city) from events
+             where status = 'PUBLISHED' and end_date > :now
+               and city is not null and trim(city) <> ''
+             order by trim(city)
+            """, nativeQuery = true)
+    List<String> findActivePublishedCities(@Param("now") Instant now);
 
     @Modifying
     @Transactional

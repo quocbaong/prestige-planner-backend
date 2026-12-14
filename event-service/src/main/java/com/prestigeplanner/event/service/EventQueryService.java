@@ -8,6 +8,8 @@ import java.util.*;
 public interface EventQueryService {
     EventPageResponse page(EventFilterRequest filter, int page, int size);
 
+    List<String> cities();
+
     List<EventSummaryResponse> featured();
 
     List<EventSummaryResponse> upcoming();

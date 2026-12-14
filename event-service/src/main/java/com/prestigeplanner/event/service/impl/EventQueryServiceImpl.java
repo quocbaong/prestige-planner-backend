@@ -58,6 +58,11 @@ public class EventQueryServiceImpl implements EventQueryService {
     }
 
     @Override
+    public List<String> cities() {
+        return events.findActivePublishedCities(Instant.now());
+    }
+
+    @Override
     public List<EventSummaryResponse> featured() {
         EventFilterRequest f = new EventFilterRequest();
         f.setStatus("PUBLISHED");
@@ -109,7 +114,16 @@ public class EventQueryServiceImpl implements EventQueryService {
         if (f == null) f = new EventFilterRequest();
         f.setStatus("PUBLISHED");
         f.setEndDateFrom(Instant.now());
-        return events.events(null, null, f).stream().map(mapper::summary).toList();
+        var stream = events.events(null, null, f).stream().map(mapper::summary);
+        String sort = f.getSort() == null ? "" : f.getSort().trim().toLowerCase(Locale.ROOT);
+        if (sort.equals("soonest")) {
+            stream = stream.sorted(Comparator.comparing(EventSummaryResponse::getStartDate,
+                    Comparator.nullsLast(Comparator.naturalOrder())));
+        } else if (sort.equals("most_attended")) {
+            stream = stream.sorted(Comparator.comparing(EventSummaryResponse::getCurrentAttendees,
+                    Comparator.nullsLast(Comparator.reverseOrder())));
+        }
+        return stream.toList();
     }
 
     /**
