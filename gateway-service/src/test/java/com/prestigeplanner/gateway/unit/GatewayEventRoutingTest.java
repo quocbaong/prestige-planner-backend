@@ -63,6 +63,22 @@ class GatewayEventRoutingTest {
     }
 
     @Test
+    void citiesRouteIsForwardedWithoutAuthentication() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/v1/events/cities").build());
+        Route route = routeLocator.getRoutes()
+                .filterWhen(candidate -> Mono.from(candidate.getPredicate().apply(exchange))).blockFirst();
+        assertThat(route).isNotNull();
+        assertThat(route.getId()).isEqualTo("event-service-public-events");
+        var forwarded = new java.util.concurrent.atomic.AtomicBoolean();
+        new JwtVerificationGlobalFilter(properties).filter(exchange, next -> {
+            forwarded.set(true);
+            return Mono.empty();
+        }).block();
+        assertThat(forwarded).isTrue();
+    }
+
+    @Test
     void ticketTypesRoutePrecedesEveryEventRoute() {
         Map<String, GatewayRouteProperties.RouteFlag> flags = properties.getRouteFlags().stream()
                 .collect(Collectors.toMap(GatewayRouteProperties.RouteFlag::getId, Function.identity()));

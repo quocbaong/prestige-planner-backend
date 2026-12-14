@@ -176,6 +176,58 @@ class EventServicePostgresIntegrationTest {
     }
 
     @Test
+    void locationDateAndCitySuggestionsUsePublishedActiveEvents() {
+        UUID owner = UUID.randomUUID();
+        Instant first = Instant.parse("2035-01-01T00:00:00Z");
+        UUID a = filterEvent(owner, "Filter A", "Filteropolis", "North Hall", "River Road", first, true);
+        UUID b = filterEvent(owner, "Filter B", "Otherplace", "Filter Arena", "Market Street", first.plusSeconds(3600), true);
+        UUID c = filterEvent(owner, "Filter C", "Filteropolis", "West Hall", "Filter Boulevard", first.plusSeconds(7200), true);
+        UUID draft = filterEvent(owner, "Filter Draft", "Filter Draft City", "Hall", "Road", first, false);
+        UUID expired = filterEvent(owner, "Filter Expired", "Filter Expired City", "Hall", "Road", Instant.parse("2000-01-01T00:00:00Z"), true);
+        EventFilterRequest f = new EventFilterRequest();
+        f.setStatus("PUBLISHED");
+        f.setCity("  FILTER  ");
+        f.setEndDateFrom(Instant.now());
+        f.setCategory("TECH");
+        f.setIsFeatured(true);
+        assertThat(repository.events(owner.toString(), null, f)).extracting(Event::getId)
+                .containsExactlyInAnyOrder(a, b, c);
+        f.setCity(" arena ");
+        assertThat(repository.events(owner.toString(), null, f)).extracting(Event::getId).containsExactly(b);
+        f.setCity(" boulevard ");
+        assertThat(repository.events(owner.toString(), null, f)).extracting(Event::getId).containsExactly(c);
+        f.setCity("polis");
+        assertThat(repository.events(owner.toString(), null, f)).extracting(Event::getId).containsExactlyInAnyOrder(a, c);
+        f.setCity("filter");
+        f.setStartDateFrom(first.plusSeconds(3600));
+        assertThat(repository.events(owner.toString(), null, f)).extracting(Event::getId).containsExactlyInAnyOrder(b, c);
+        f.setStartDateFrom(null);
+        f.setStartDateTo(first.plusSeconds(3600));
+        assertThat(repository.events(owner.toString(), null, f)).extracting(Event::getId).containsExactlyInAnyOrder(a, b);
+        f.setStartDateFrom(first.plusSeconds(3600));
+        assertThat(repository.events(owner.toString(), null, f)).extracting(Event::getId).containsExactly(b);
+        assertThat(query.cities()).contains("Filteropolis", "Otherplace")
+                .doesNotContain("Filter Draft City", "Filter Expired City");
+        assertThat(query.cities().stream().filter("Filteropolis"::equals).count()).isEqualTo(1);
+    }
+
+    private UUID filterEvent(UUID owner, String title, String city, String venue, String address,
+            Instant start, boolean published) {
+        CreateEventRequest request = request(title);
+        request.setCity(city);
+        request.setVenue(venue);
+        request.setAddress(address);
+        request.setStartDate(start);
+        request.setEndDate(start.plusSeconds(1800));
+        UUID id = repository.insertEvent(owner, request, UUID.randomUUID().toString());
+        if (published) repository.state(id, "PUBLISHED", true, false, true);
+        Event event = repository.findById(id).orElseThrow();
+        event.setFeatured(true);
+        repository.saveAndFlush(event);
+        return id;
+    }
+
+    @Test
     void metricsInboxDuplicateDeliveryAndCorrelationAreAtomic() {
         UUID eventId = publishedEvent(UUID.randomUUID(), "Metrics Event");
         UUID messageId = UUID.randomUUID();

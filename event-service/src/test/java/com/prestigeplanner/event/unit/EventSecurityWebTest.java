@@ -58,6 +58,31 @@ class EventSecurityWebTest {
     }
 
     @Test
+    void publicCitiesAndIsoDateParametersBindWithoutAuthentication() throws Exception {
+        when(queries.cities()).thenReturn(List.of("Bangkok", "Chiang Mai"));
+        mvc.perform(get("/api/v1/events/cities"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value("Bangkok"))
+                .andExpect(jsonPath("$[1]").value("Chiang Mai"));
+
+        EventPageResponse page = new EventPageResponse();
+        page.setContent(List.of());
+        when(queries.page(any(), any(Integer.class), any(Integer.class))).thenReturn(page);
+        mvc.perform(get("/api/v1/events")
+                        .param("startDateFrom", "2026-12-14T00:00:00Z")
+                        .param("startDateTo", "2026-12-31T00:00:00Z")
+                        .param("city", "Bangkok").param("sort", "soonest"))
+                .andExpect(status().isOk());
+        var filter = org.mockito.ArgumentCaptor.forClass(EventFilterRequest.class);
+        org.mockito.Mockito.verify(queries).page(filter.capture(), org.mockito.ArgumentMatchers.eq(0), org.mockito.ArgumentMatchers.eq(20));
+        org.assertj.core.api.Assertions.assertThat(filter.getValue().getStartDateFrom())
+                .isEqualTo(java.time.Instant.parse("2026-12-14T00:00:00Z"));
+        org.assertj.core.api.Assertions.assertThat(filter.getValue().getStartDateTo())
+                .isEqualTo(java.time.Instant.parse("2026-12-31T00:00:00Z"));
+        org.assertj.core.api.Assertions.assertThat(filter.getValue().getSort()).isEqualTo("soonest");
+    }
+
+    @Test
     void publicEventDetailIsReadableWithoutAuthentication() throws Exception {
         UUID id = UUID.randomUUID();
         EventDetailResponse detail = new EventDetailResponse();

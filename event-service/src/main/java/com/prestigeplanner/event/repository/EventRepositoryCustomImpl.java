@@ -56,7 +56,7 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
                 search(filter),
                 filter == null ? null : filter.getCategory(),
                 filter == null ? null : filter.getStatus(),
-                filter == null ? null : filter.getCity(),
+                filter == null ? null : trimmedOrNull(filter.getCity()),
                 filter == null ? null : filter.getStartDateFrom(),
                 filter == null ? null : filter.getStartDateTo(),
                 filter == null ? null : filter.getEndDateFrom(),
@@ -66,6 +66,10 @@ public class EventRepositoryCustomImpl implements EventRepositoryCustom {
     private static String search(EventFilterRequest filter) {
         return filter == null || filter.getSearch() == null || filter.getSearch().isBlank()
                 ? null : filter.getSearch();
+    }
+
+    private static String trimmedOrNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     @Override
