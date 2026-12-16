@@ -11,9 +11,13 @@ name: prestige-planner
 x-jvm-limits: &jvm-limits
   JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError
 
-# Allow Spring Boot services time to initialize during a VPS rollout.
+# Some services override the base healthcheck to select a different port.
+# Supply all timings here and preserve each service's readiness command.
 x-spring-healthcheck: &spring-healthcheck
-  start_period: 240s
+  start_period: 480s
+  interval: 10s
+  timeout: 5s
+  retries: 15
 
 x-ai-prod-secrets: &ai-prod-secrets
   AI_DB_PASSWORD: ${AI_DB_PASSWORD:?Set AI_DB_PASSWORD in .env}
