@@ -18,3 +18,7 @@ jobs:
       # service then refuses to start ("Found more than one migration with version N").
       - name: Check Flyway migration versions
         run: sh scripts/check-migrations.sh
+      - name: Check production healthchecks and simulate deployment and rollback
+        run: python3 tests/test_deploy.py -v
+      - name: Validate isolated smoke test settings and startup order
+        run: python3 tests/smoke_deploy.py --config-only
