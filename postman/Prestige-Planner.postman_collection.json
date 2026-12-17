@@ -7573,6 +7573,79 @@
       "description": "P5 requests derived from ai-copilot.openapi.json. Supply an organizer access token for generations or an admin access token for settings. Set the generation and image IDs for reads or commands, edit the expected version to match current state, and use a distinct idempotency key per command. Reuse its key to replay.",
       "item": [
         {
+          "name": "Preview organizer brief without charging quota",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/organizer/generations/preview",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "organizer",
+                "generations",
+                "preview"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"EVENT_DRAFT\",\n  \"brief\": \"Hội thảo tại Hội trường A ngày 20/05/2030, từ 18h đến 21h.\",\n  \"locale\": \"vi-VN\",\n  \"timezone\": \"Asia/Ho_Chi_Minh\"\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get organizer Copilot quota",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/organizer/generations/quota",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "organizer",
+                "generations",
+                "quota"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Create a Copilot generation",
           "event": [
             {

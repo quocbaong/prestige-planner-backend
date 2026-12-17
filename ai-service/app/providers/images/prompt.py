@@ -21,10 +21,14 @@ _SCENES = {
     "ENTERTAINMENT": "an empty stage set with tasteful lights and decorations before the show",
 }
 _DEFAULT_SCENE = "an elegant empty event space prepared for guests, in soft natural light"
-_ONLINE = "staged as an online livestream: a modern broadcast studio set with cameras and soft lights"
+_ONLINE = (
+    "staged as an online livestream: a modern broadcast studio set "
+    "with cameras and soft lights"
+)
 _STYLE = (
     "Natural, realistic look: true-to-life colours, soft natural light, gentle shadows; no neon "
-    "glow, no sci-fi effects, no oversaturation. A complete, balanced composition filling the frame."
+    "glow, no sci-fi effects, no oversaturation. A complete, balanced composition "
+    "filling the frame."
 )
 # OpenAI renders Vietnamese lettering correctly; Cloudflare only ever gets text-free prompts.
 _POSTER = (
@@ -39,7 +43,9 @@ _CATEGORY_LABELS = {
     "doanh nghiệp": "BUSINESS", "thể thao": "SPORTS", "giáo dục": "EDUCATION",
     "giải trí": "ENTERTAINMENT",
 }
-_CATEGORY_LINE = re.compile(r"^\s*(?:hạng mục|category)\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
+_CATEGORY_LINE = re.compile(
+    r"^\s*(?:hạng mục|category)\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE,
+)
 
 
 _IMAGE_REQUIREMENTS = re.compile(
@@ -76,7 +82,11 @@ def build_image_prompt(
           request.group(1) if request else None))
         if value and value.strip()
     ]
-    if poster and poster.get("headline"):
+    no_text = re.search(
+        r"\b(?:không\s+(?:(?:có|chèn|thêm|dùng|viết|hiển thị)\s+)?(?:chữ|văn bản|text)"
+        r"|no (?:text|lettering|words)|without (?:any )?text|text[- ]free)\b", brief or "", re.I,
+    )
+    if poster and poster.get("headline") and not no_text:
         return "\n".join([
             _POSTER.format(scene=scene.removeprefix("Scene: "), lines=poster_lines(poster)),
             *art_direction,

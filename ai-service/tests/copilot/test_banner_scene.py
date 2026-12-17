@@ -239,9 +239,9 @@ def test_poster_keeps_only_numbers_from_the_brief(setup_scene, changes, expected
     assert scene["directions"] == DIRECTIONS
 
 
-def test_banner_prompt_v5_is_registered_immutable_lf_and_requests_four_directions(setup_scene):
+def test_banner_prompt_v6_is_registered_immutable_lf_and_requests_four_directions(setup_scene):
     _, registry, *_ = setup_scene
-    data = (COPILOT_PROMPTS_DIR / "BANNER" / "v5.md").read_bytes()
+    data = (COPILOT_PROMPTS_DIR / "BANNER" / "v6.md").read_bytes()
     assert bytes([13]) not in data
     assert registry.pin_for_run("copilot.BANNER")[1] == data.decode("utf-8")
     text = data.decode("utf-8")

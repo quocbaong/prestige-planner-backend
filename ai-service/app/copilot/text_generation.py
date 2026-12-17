@@ -203,7 +203,7 @@ def _user_payload(request: GenerationRequest, facts: dict | None, *, now: dateti
     }
     if request.type == "SCHEDULE":
         # The same server-side grounding EVENT_DRAFT uses, so the agenda fits online/in-person.
-        payload["eventFormat"] = _event_format(request.brief)
+        payload["eventFormat"] = request.constraints.eventFormat or _event_format(request.brief)
     return payload
 
 
@@ -232,6 +232,7 @@ def _parse(result: GenerationResult, model, request: GenerationRequest, limit: i
         data = _map_strings(data, partial(_to_utc, zone=ZoneInfo(request.timezone)))
         if request.type == "EVENT_DRAFT" and isinstance(data.get("artifact"), dict):
             data["artifact"]["tags"] = []
+            data["artifact"]["ticketTypes"] = []  # Prices are derived only from the brief.
         if final_attempt and isinstance(data.get("artifact"), dict):
             # Models sometimes decorate the artifact root with keys such as title or warnings.
             # Item shapes stay strict; only unknown root keys are dropped on the last attempt.

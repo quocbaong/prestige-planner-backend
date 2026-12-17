@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from psycopg.errors import UniqueViolation
 
-from app.copilot.quota import charge_text, next_quota_day, quota_day, quota_denial
+from app.copilot.quota import DAILY_BILLABLE, charge_text, next_quota_day, quota_day, quota_denial
 from app.copilot.repository import GenerationRepository
 from app.copilot.settings import get_banner_daily_limit
 from app.core.errors import AiError
@@ -117,7 +117,8 @@ def _banner_used(conn, actor, day) -> int:
 
 def _text_used(conn, actor, day) -> int:
     return conn.execute(
-        "SELECT count(*) FROM ai_copilot_text_quota WHERE requester_ref = %s AND day = %s",
+        "SELECT count(*) FROM ai_copilot_text_quota WHERE requester_ref = %s AND day = %s "
+        f"AND {DAILY_BILLABLE}",
         (actor, day),
     ).fetchone()[0]
 

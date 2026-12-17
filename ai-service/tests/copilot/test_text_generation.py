@@ -945,7 +945,7 @@ def test_active_schedule_prompt_limits_suggestions_to_agenda():
 
 
 @pytest.mark.parametrize("kind,version", [
-    ("EVENT_DRAFT", 7), ("DESCRIPTION", 2), ("SCHEDULE", 10), ("TIMELINE", 3), ("CHECKLIST", 3),
+    ("EVENT_DRAFT", 8), ("DESCRIPTION", 2), ("SCHEDULE", 12), ("TIMELINE", 3), ("CHECKLIST", 3),
 ])
 def test_new_form_fact_prompts_are_active_and_lf(kind, version):
     from app.prompts.registry import COPILOT_PROMPTS_DIR

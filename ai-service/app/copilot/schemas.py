@@ -179,7 +179,15 @@ class DescriptionArtifact(ClosedModel):
     shortDesc: Annotated[Nonblank, Field(max_length=SHORT_DESCRIPTION_LIMIT)]
 
 
+class TicketDraft(ClosedModel):
+    name: Nonblank
+    price: Annotated[int, Field(ge=0)] | None = None
+    totalQuantity: PositiveInt | None = None
+    maxPerOrder: PositiveInt | None = None
+
+
 class EventDraftArtifact(DescriptionArtifact):
+    ticketTypes: list[TicketDraft] = Field(default_factory=list)
     title: Annotated[Nonblank, Field(max_length=TITLE_LIMIT)]
     category: Nonblank | None = None
     eventFormat: Literal["OFFLINE", "ONLINE"] | None = None
@@ -204,6 +212,12 @@ class ScheduleItem(ArtifactItem):
     location: str | None = None
     startClock: Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
     endClock: Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+
+    @field_validator("endClock", mode="before")
+    @classmethod
+    def normalize_midnight(cls, value):
+        return "00:00" if value == "24:00" else value
+
     # Which event day the clocks belong to: 0 is the first day. Bounded by the 30-item cap.
     dayOffset: Annotated[int, Field(ge=0, le=29, strict=True)] = 0
     startTime: Timestamp | None = None

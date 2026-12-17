@@ -10,8 +10,9 @@ from fastapi.responses import JSONResponse
 
 from app.api.internal_runs import Key, LimitedBodyRoute
 from app.api.schemas_copilot import GENERATION_PATH, GenerationVersion, generation_response
-from app.copilot.schemas import GenerationRequest
+from app.copilot.schemas import EventDraftRequest, GenerationRequest
 from app.copilot.service import GenerationService, QuotaExceeded, missing
+from app.copilot.validation import preview_brief
 from app.core.errors import AiError, error_response
 from app.integrations.event_access import EventAccessClient
 from app.security.service_token_client import ServiceTokenClient
@@ -91,6 +92,15 @@ def normalized(body: GenerationRequest) -> dict:
             {"field": "body.formRevision", "reason": "Out of range"},
         ])
     return payload
+
+
+@router.post("/preview")
+async def preview(body: EventDraftRequest, principal: Organizer, request: Request):
+    """Parse the brief locally before admission. No model, stored artifact or quota charge."""
+    enabled(request)
+    normalized(body)
+    facts = await run_in_threadpool(preview_brief, body)
+    return JSONResponse(facts, headers=dict(_PRIVATE))
 
 
 @router.post("")

@@ -345,3 +345,16 @@ def test_images_and_artifacts_require_requester_current_owner_and_live_ttl(api):
     assert client.get(url).status_code == client.get(image_url).status_code == 410
     events.allowed = False
     assert client.get(url).status_code == client.get(image_url).status_code == 404
+
+
+def test_preview_is_organizer_only_and_does_not_charge(api):
+    client, repo, _, identity = api
+    body = {**DRAFT, "type": "EVENT_DRAFT", "locale": "vi-VN",
+            "brief": "Sự kiện ngày 20/05/2030, từ 18h đến 21h tại Hội trường A"}
+    response = client.post(PATH + "/preview", json=body)
+    assert response.status_code == 200
+    assert response.json()["eventFormat"] == "OFFLINE"
+    assert response.json()["startDate"] == "2030-05-20T11:00:00+00:00"
+    assert not repo.rows and not repo.text_slots and not repo.keys
+    identity.principal = Principal("bob", "ATTENDEE")
+    assert client.post(PATH + "/preview", json=body).status_code == 403
