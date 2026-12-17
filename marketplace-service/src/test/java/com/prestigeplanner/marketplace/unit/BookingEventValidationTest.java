@@ -30,9 +30,10 @@ class BookingEventValidationTest {
     private final ServiceProposalRepository proposals = mock(ServiceProposalRepository.class);
     private final EventDirectoryClient events = mock(EventDirectoryClient.class);
     private MarketplaceServiceImpl service;
+    private final Instant eventStart = Instant.now().plus(java.time.Duration.ofDays(7));
     private final EventDetails event = new EventDetails(EVENT_ID, "organizer", "Sự kiện thật", "PUBLISHED",
-            "Hội trường", "123 Đường A", "Hà Nội", Instant.parse("2026-12-01T09:00:00Z"),
-            Instant.parse("2026-12-01T12:00:00Z"));
+            "Hội trường", "123 Đường A", "Hà Nội", eventStart,
+            eventStart.plus(java.time.Duration.ofHours(3)));
 
     @BeforeEach
     void setUp() {
