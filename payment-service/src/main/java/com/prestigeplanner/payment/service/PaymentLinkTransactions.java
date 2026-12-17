@@ -139,7 +139,8 @@ public class PaymentLinkTransactions {
                         "Organizer balance is missing; reconciliation is required");
         }
         // authorize rejects a missing user, so every link written here has the row the capture needs.
-        transactions.savePending(UUID.randomUUID(), userId, organizerId, eventId, registrationId, amount, description);
+        transactions.savePending(UUID.randomUUID(), userId, organizerId, eventId, registrationId,
+                context.transactionType(), amount, description);
         return written;
     }
 

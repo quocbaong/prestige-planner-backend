@@ -2,6 +2,7 @@ package com.prestigeplanner.marketplace.dto.request;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -17,6 +18,7 @@ public class SubmitProposalRequest {
     private String requestId;
 
     @NotNull(message = "Giá chào thầu không được để trống")
+    @Positive(message = "Giá chào thầu phải lớn hơn 0")
     private Long proposedPrice;
 
     private Long depositAmount;

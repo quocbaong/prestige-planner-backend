@@ -508,6 +508,11 @@ public class MarketplaceServiceImpl implements MarketplaceService {
     @Override
     @Transactional
     public ServiceRequest createServiceRequest(CreateServicePostRequest request, String organizerId, String organizerName, String organizerEmail, String organizerPhone) {
+        Long budget = request.getBudget();
+        if (budget == null || budget < 100_000 || budget % 100_000 != 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Ngân sách phải là bội số của 100.000đ và tối thiểu 100.000đ");
+        }
         String requestId = "REQ-" + System.currentTimeMillis();
         String catName = request.getCategoryName() != null && !request.getCategoryName().isBlank()
                 ? request.getCategoryName()
@@ -594,6 +599,12 @@ public class MarketplaceServiceImpl implements MarketplaceService {
         ServiceRequest serviceRequest = getServiceRequestById(request.getRequestId());
         if (!"OPEN".equalsIgnoreCase(serviceRequest.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Bài đăng này đã chốt đối tác và dừng nhận báo giá");
+        }
+
+        Long budget = serviceRequest.getBudget();
+        if (budget != null && request.getProposedPrice() < budget) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Giá chào thầu phải bằng hoặc cao hơn ngân sách dự kiến của nhà tổ chức");
         }
 
         String proposalId = "PROP-" + System.currentTimeMillis();

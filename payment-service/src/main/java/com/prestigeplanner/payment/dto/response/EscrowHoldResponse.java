@@ -28,6 +28,7 @@ public class EscrowHoldResponse {
     private boolean releaseEligible;
     private String releaseBlockedReason;
     private BigDecimal amount;
+    private BigDecimal consumedAmount;
     private BigDecimal feeAmount;
     private BigDecimal netAmount;
     private String status;
