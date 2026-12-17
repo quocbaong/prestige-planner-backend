@@ -28,10 +28,10 @@
                                 &#128737;&#65039; VÉ VÀO CỔNG CHÍNH THỨC &bull; BẢO MẬT CAO
                             </div>
                             <h3 style="margin:0 0 8px;font-size:18px;font-weight:700;color:#ffffff">
-                                Mã QR Động Check-in (Tự Động Đổi Mỗi 30 Giây)
+                                Mã QR Động Check-in (Tự Động Đổi Mỗi 60 Giây)
                             </h3>
                             <p style="margin:0 0 18px;font-size:13px;color:#cbd5e1;line-height:1.6">
-                                Để ngăn chặn hành vi chụp màn hình và gian lận vé, mã QR check-in tại cổng sẽ <strong>tự động thay đổi liên tục mỗi 30 giây</strong>.
+                                Để ngăn chặn hành vi chụp màn hình và gian lận vé, mã QR check-in tại cổng sẽ <strong>tự động thay đổi liên tục mỗi 60 giây</strong>.
                                 Khi đến sự kiện, bạn chỉ cần bấm nút bên dưới để mở thẻ vé trực tiếp trên trình duyệt điện thoại.
                             </p>
                             <div style="margin:16px 0">
@@ -41,7 +41,7 @@
                                 </a>
                             </div>
                             <p style="margin:8px 0 0;font-size:11px;color:#94a3b8">
-                                * Lưu ý: Hệ thống tại cổng check-in sẽ từ chối ảnh chụp màn hình cũ do mã QR thay đổi mỗi 30 giây.
+                                * Lưu ý: Hệ thống tại cổng check-in sẽ từ chối ảnh chụp màn hình cũ do mã QR thay đổi mỗi 60 giây.
                             </p>
                         </div>
 
@@ -97,7 +97,7 @@
                                     <th style="padding:10px 12px;font-size:13px;color:#555;text-align:left">Mã vé</th>
                                     <th style="padding:10px 12px;font-size:13px;color:#555;text-align:left">Loại vé</th>
                                     <th style="padding:10px 12px;font-size:13px;color:#555;text-align:right">Giá</th>
-                                    <th th:if="${isOffline}" style="padding:10px 12px;font-size:13px;color:#555;text-align:center">QR Động (30s)</th>
+                                    <th th:if="${isOffline}" style="padding:10px 12px;font-size:13px;color:#555;text-align:center">QR Động (60s)</th>
                                     <th th:if="${isOnline}" style="padding:10px 12px;font-size:13px;color:#555;text-align:center">Phòng chờ</th>
                                 </tr>
                             </thead>
@@ -129,7 +129,7 @@
                         </table>
 
                         <p style="margin:0 0 8px;font-size:13px;color:#64748b;line-height:1.5">
-                            <span th:if="${isOffline}">Vui lòng mở liên kết mã QR động trên trình duyệt điện thoại khi đến quầy check-in cổng. Mã QR sẽ liên tục làm mới mỗi 30 giây để bảo đảm vé hợp lệ.</span>
+                            <span th:if="${isOffline}">Vui lòng mở liên kết mã QR động trên trình duyệt điện thoại khi đến quầy check-in cổng. Mã QR sẽ liên tục làm mới mỗi 60 giây để bảo đảm vé hợp lệ.</span>
                             <span th:if="${isOnline}">Phòng họp trực tuyến sẽ mở trước giờ bắt đầu 30 phút. Vui lòng bấm "Vào phòng chờ sự kiện" và đăng nhập bằng tài khoản email nhận vé để xác thực quyền tham dự.</span>
                             Bạn có thể xem lại toàn bộ vé trong mục <a th:href="${viewTicketsUrl != null ? viewTicketsUrl : '#'}" target="_blank" style="color:#4f46e5;text-decoration:underline;font-weight:500">"Vé tham gia"</a> trên tài khoản Prestige Planner.
                         </p>
