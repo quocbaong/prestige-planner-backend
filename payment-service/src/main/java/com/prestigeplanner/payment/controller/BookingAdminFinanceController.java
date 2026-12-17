@@ -2,6 +2,7 @@ package com.prestigeplanner.payment.controller;
 
 import com.prestigeplanner.payment.config.PaymentIdentity;
 import com.prestigeplanner.payment.service.BookingAdminFinanceService;
+import com.prestigeplanner.payment.service.EscrowService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.*;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -14,6 +15,13 @@ import org.springframework.web.bind.annotation.*;
 public class BookingAdminFinanceController {
     private final BookingAdminFinanceService service;
     public BookingAdminFinanceController(BookingAdminFinanceService service) { this.service=service; }
+    @GetMapping("/escrow/bookings")
+    public EscrowService.PageResult<BookingAdminFinanceService.BookingEscrowRow> bookingEscrows(
+            @RequestParam(defaultValue = "HELD") String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return service.bookingEscrows(status, page, size);
+    }
     @GetMapping("/booking-refunds")
     public List<BookingAdminFinanceService.RefundRow> refunds(@RequestParam String status) { return service.refunds(status); }
     public record ConfirmRequest(String note) { }

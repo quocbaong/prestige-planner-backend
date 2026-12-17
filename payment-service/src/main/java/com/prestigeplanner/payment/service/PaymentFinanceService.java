@@ -375,7 +375,7 @@ public class PaymentFinanceService {
     @Transactional(readOnly = true)
     public boolean hasTransaction(UUID registrationId) {
         return transactions.findPending(registrationId) != null
-                || transactions.existsByRegistrationIdAndStatusAndType(registrationId, "SUCCESS", "TICKET_SALE");
+                || transactions.hasSuccessfulPayment(registrationId);
     }
 
     private PaymentAuthorizationResponse mintLink(UUID registrationId, UUID userId, UUID eventId,
@@ -597,7 +597,7 @@ public class PaymentFinanceService {
     @Transactional
     public boolean capture(UUID registrationId) {
         PendingTransaction pending = transactions.findPending(registrationId);
-        if (pending == null && !transactions.existsByRegistrationIdAndStatusAndType(registrationId, "SUCCESS", "TICKET_SALE"))
+        if (pending == null && !transactions.hasSuccessfulPayment(registrationId))
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "Payment has not been authorized");
         if (transactions.capture(registrationId) != 1) return false;
@@ -852,10 +852,30 @@ public class PaymentFinanceService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> adminOverview() {
-        return Map.of("totalRevenue", transactions.successfulAmount("TICKET_SALE"),
-                "platformFee", transactions.successfulAmount("PLATFORM_FEE"),
-                "pendingWithdrawals", withdrawals.pendingAmount(),
-                "transactionCount", transactions.count());
+        BigDecimal ticketRevenue = transactions.successfulTicketSaleAmount();
+        BigDecimal deposits = transactions.successfulBookingPaymentAmount("BOOKING_DEPOSIT", "DEPOSIT");
+        BigDecimal shortfalls = transactions.successfulBookingPaymentAmount("BOOKING_SHORTFALL", "SHORTFALL");
+        BigDecimal feeRevenue = transactions.successfulAmount("PLATFORM_FEE");
+        BigDecimal pending = withdrawals.pendingAmount();
+        BigDecimal heldTickets = escrow == null ? BigDecimal.ZERO : escrow.heldAmount("TICKET_ORDER");
+        BigDecimal heldBookings = escrow == null ? BigDecimal.ZERO : escrow.heldAmount("SERVICE_BOOKING");
+        long heldTicketCount = escrow == null ? 0L : escrow.heldCount("TICKET_ORDER");
+        long heldBookingCount = escrow == null ? 0L : escrow.heldCount("SERVICE_BOOKING");
+        BigDecimal commissionRate = escrow == null ? BigDecimal.ZERO : escrow.currentCommissionRate();
+        Map<String, Object> summary = new java.util.LinkedHashMap<>();
+        summary.put("totalRevenue", ticketRevenue == null ? BigDecimal.ZERO : ticketRevenue);
+        summary.put("bookingDepositTotal", deposits);
+        summary.put("bookingShortfallTotal", shortfalls);
+        summary.put("bookingPaymentVolume", deposits.add(shortfalls));
+        summary.put("platformFee", feeRevenue == null ? BigDecimal.ZERO : feeRevenue);
+        summary.put("pendingWithdrawals", pending == null ? BigDecimal.ZERO : pending);
+        summary.put("heldTicketEscrow", heldTickets == null ? BigDecimal.ZERO : heldTickets);
+        summary.put("heldBookingEscrow", heldBookings == null ? BigDecimal.ZERO : heldBookings);
+        summary.put("heldTicketCount", heldTicketCount);
+        summary.put("heldBookingCount", heldBookingCount);
+        summary.put("commissionRate", commissionRate == null ? BigDecimal.ZERO : commissionRate);
+        summary.put("transactionCount", transactions.count());
+        return summary;
     }
 
     @Transactional(readOnly = true)

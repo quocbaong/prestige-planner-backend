@@ -40,7 +40,6 @@ class BookingPaymentCaptureTest {
         when(authorizations.findByProviderOrderCode("PAYOS", "123")).thenReturn(Optional.of(auth));
         when(transactions.findPending(payment)).thenReturn(new PendingTransaction(organizer, amount));
         when(transactions.capture(payment)).thenReturn(1, 0);
-        when(transactions.existsByRegistrationIdAndStatusAndType(payment, "PENDING", "TICKET_SALE")).thenReturn(true);
         when(journal.postEntry(anyString(), anyString(), any(), anyString(), anyString(), anyList())).thenReturn(UUID.randomUUID());
         when(receipts.insertIfNew(any(), anyString(), anyString(), anyString(), any(), anyString(), isNull())).thenReturn(1);
         return auth;

@@ -19,18 +19,22 @@ import java.util.UUID;
 @Repository
 @ConditionalOnProperty(name = "prestigeplanner.payment.persistence-enabled", havingValue = "true")
 public interface PaymentTransactionRepository extends JpaRepository<PaymentTransaction, UUID> {
-    boolean existsByRegistrationIdAndStatusAndType(UUID registrationId, String status, String type);
+    String PAYMENT_TYPES = "('TICKET_SALE', 'BOOKING_DEPOSIT', 'BOOKING_SHORTFALL')";
+
+    @Query("select count(t) > 0 from PaymentTransaction t where t.registrationId = :registrationId "
+            + "and t.status = 'SUCCESS' and t.type in " + PAYMENT_TYPES)
+    boolean hasSuccessfulPayment(@Param("registrationId") UUID registrationId);
     java.util.Optional<PaymentTransaction> findByRegistrationId(UUID registrationId);
     @Modifying
     @Transactional
     @Query(value = """
             INSERT INTO transactions(id,user_id,organizer_id,event_id,registration_id,type,status,amount,description)
-            VALUES (:id,:userId,:organizerId,:eventId,:registrationId,'TICKET_SALE','PENDING',:amount,:description)
+            VALUES (:id,:userId,:organizerId,:eventId,:registrationId,:type,'PENDING',:amount,:description)
             ON CONFLICT (registration_id) DO NOTHING
             """, nativeQuery = true)
     int savePending(@Param("id") UUID id, @Param("userId") UUID userId, @Param("organizerId") UUID organizerId,
                     @Param("eventId") UUID eventId, @Param("registrationId") UUID registrationId,
-                    @Param("amount") BigDecimal amount, @Param("description") String description);
+                    @Param("type") String type, @Param("amount") BigDecimal amount, @Param("description") String description);
 
     @Modifying
     @Transactional
@@ -71,13 +75,13 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     @Query("select new com.prestigeplanner.payment.entity.PendingTransaction(t.organizerId, t.amount) "
             + "from PaymentTransaction t where t.registrationId = :registrationId "
-            + "and t.type = 'TICKET_SALE' and t.status = 'PENDING'")
+            + "and t.type in " + PAYMENT_TYPES + " and t.status = 'PENDING'")
     PendingTransaction findPending(@Param("registrationId") UUID registrationId);
 
     @Modifying
     @Transactional
     @Query("update PaymentTransaction t set t.status = 'SUCCESS', t.updatedAt = CURRENT_TIMESTAMP "
-            + "where t.registrationId = :registrationId and t.type = 'TICKET_SALE' and t.status = 'PENDING'")
+            + "where t.registrationId = :registrationId and t.type in " + PAYMENT_TYPES + " and t.status = 'PENDING'")
     int capture(@Param("registrationId") UUID registrationId);
 
     @Query("select coalesce(sum(t.amount), 0) from PaymentTransaction t "
@@ -88,14 +92,31 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
             + "where t.status = 'SUCCESS' and t.type = :type")
     BigDecimal successfulAmount(@Param("type") String type);
 
+    @Query("select coalesce(sum(t.amount), 0) from PaymentTransaction t "
+            + "where t.status = 'SUCCESS' and t.type = 'TICKET_SALE' "
+            + "and not exists (select a.id from PaymentAuthorization a where a.purpose = 'SERVICE_BOOKING' "
+            + "and (a.registrationId = t.registrationId or cast(a.registrationId as string) = t.reference))")
+    BigDecimal successfulTicketSaleAmount();
+
+    @Query("select coalesce(sum(t.amount), 0) from PaymentTransaction t "
+            + "where t.status = 'SUCCESS' and (t.type = :type or (t.type = 'TICKET_SALE' "
+            + "and exists (select a.id from PaymentAuthorization a where a.purpose = 'SERVICE_BOOKING' "
+            + "and a.paymentKind = :kind and a.registrationId = t.registrationId)))")
+    BigDecimal successfulBookingPaymentAmount(@Param("type") String type, @Param("kind") String kind);
+
     @Query("select new com.prestigeplanner.payment.dto.response.TransactionResponse("
             + "t.id,t.eventId,t.eventTitle,t.userName,t.userEmail,t.amount,t.fee,t.type,t.status,t.paymentMethod,t.description,t.createdAt) "
             + "from PaymentTransaction t where t.organizerId = :organizerId and t.status = 'SUCCESS' and not exists (select a.id from PaymentAuthorization a where a.purpose = 'SERVICE_BOOKING' and (a.registrationId = t.registrationId or cast(a.registrationId as string) = t.reference)) order by t.createdAt desc")
     List<TransactionResponse> findByOrganizer(@Param("organizerId") UUID organizerId);
 
     @Query("select new com.prestigeplanner.payment.dto.response.TransactionResponse("
-            + "t.id,t.eventId,t.eventTitle,t.userName,t.userEmail,t.amount,t.fee,t.type,t.status,t.paymentMethod,t.description,t.createdAt) "
-            + "from PaymentTransaction t order by t.createdAt desc")
+            + "t.id,t.eventId,t.eventTitle,t.userName,t.userEmail,t.amount,t.fee,"
+            + "case when t.type = 'TICKET_SALE' and a.purpose = 'SERVICE_BOOKING' and a.paymentKind = 'DEPOSIT' then 'BOOKING_DEPOSIT' "
+            + "when t.type = 'TICKET_SALE' and a.purpose = 'SERVICE_BOOKING' and a.paymentKind = 'SHORTFALL' then 'BOOKING_SHORTFALL' "
+            + "else t.type end,"
+            + "t.status,t.paymentMethod,t.description,t.createdAt) "
+            + "from PaymentTransaction t left join PaymentAuthorization a on a.registrationId = t.registrationId "
+            + "order by t.createdAt desc")
     List<TransactionResponse> findAllResponses();
 
     @Query(value = "select date_trunc('day', created_at) as bucket, coalesce(sum(amount),0) as revenue, count(*) as count "

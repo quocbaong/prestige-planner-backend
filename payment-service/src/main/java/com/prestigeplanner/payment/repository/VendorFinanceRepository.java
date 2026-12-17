@@ -37,7 +37,8 @@ public class VendorFinanceRepository {
     public List<TransactionResponse> transactions(UUID vendorId) {
         return jdbc.query("""
                 SELECT t.id,t.event_id,t.event_title,t.user_name,t.user_email,t.amount,t.fee,
-                       CASE WHEN t.type='TICKET_SALE' THEN a.payment_kind ELSE t.type END AS type,
+                       CASE WHEN t.type IN ('TICKET_SALE','BOOKING_DEPOSIT','BOOKING_SHORTFALL')
+                            THEN a.payment_kind ELSE t.type END AS type,
                        t.status,t.payment_method,t.description,t.created_at
                 FROM transactions t JOIN payment_authorizations a
                   ON (a.registration_id=t.registration_id OR cast(a.registration_id as text)=t.reference)

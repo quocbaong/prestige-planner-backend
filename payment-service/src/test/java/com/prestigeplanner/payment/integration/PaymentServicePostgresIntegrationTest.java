@@ -111,6 +111,8 @@ class PaymentServicePostgresIntegrationTest {
                 .containsEntry("vendor_id", vendor).containsEntry("booking_id", "BKG-2026-001")
                 .containsEntry("payment_kind", kind);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM transactions WHERE registration_id=?", Integer.class, registration)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT type FROM transactions WHERE registration_id=?", String.class, registration))
+                .isEqualTo("BOOKING_" + kind);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM organizer_finance_balances WHERE organizer_id=?", Integer.class, organizer)).isZero();
     }
 
@@ -149,6 +151,7 @@ class PaymentServicePostgresIntegrationTest {
 
     @Test
     void bookingDepositAndShortfallCaptureAreIsolatedFromTicketMoney() {
+        var before = finance.adminOverview();
         UUID organizer = UUID.randomUUID(), vendor = UUID.randomUUID(), event = UUID.randomUUID();
         UUID deposit = UUID.randomUUID(), shortfall = UUID.randomUUID(), ticket = UUID.randomUUID();
         String booking = "SB-" + UUID.randomUUID();
@@ -186,6 +189,16 @@ class PaymentServicePostgresIntegrationTest {
         assertThat(finance.overview(organizer).getTotalRevenue()).isEqualByComparingTo("200");
         assertThat(finance.overview(organizer).getPlatformFee()).isEqualByComparingTo("0");
         assertThat(transactionRepository.successfulAmount(organizer, "TICKET_SALE")).isEqualByComparingTo("200");
+        var after = finance.adminOverview();
+        for (var entry : java.util.Map.of("totalRevenue", "200", "bookingDepositTotal", "100",
+                "bookingShortfallTotal", "50", "bookingPaymentVolume", "150").entrySet()) {
+            var key = entry.getKey();
+            assertThat(((BigDecimal) after.get(key)).subtract((BigDecimal) before.get(key)))
+                    .as(key).isEqualByComparingTo(entry.getValue());
+        }
+        assertThat(finance.hasTransaction(deposit)).isTrue();
+        assertThat(finance.hasTransaction(shortfall)).isTrue();
+        assertThat(finance.capture(shortfall)).isFalse();
         assertThat(finance.transactions(organizer)).hasSize(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM escrow_holds WHERE registration_id=?", Integer.class, shortfall)).isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_outbox WHERE aggregate_id=? AND event_type='marketplace.payment.succeeded'", Integer.class, shortfall)).isEqualTo(1);

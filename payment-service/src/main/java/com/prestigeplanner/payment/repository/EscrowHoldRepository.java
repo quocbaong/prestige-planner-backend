@@ -31,6 +31,25 @@ public interface EscrowHoldRepository extends JpaRepository<EscrowHold, UUID> {
     @Query(value = "SELECT * FROM escrow_holds WHERE purpose='SERVICE_BOOKING' AND status=:status ORDER BY held_at DESC", nativeQuery = true)
     List<EscrowHold> findBookingRefunds(@Param("status") String status);
 
+    @Query(value = """
+            SELECT * FROM escrow_holds
+            WHERE purpose='SERVICE_BOOKING' AND status=:status
+            ORDER BY held_at DESC, id DESC
+            """, countQuery = """
+            SELECT COUNT(*) FROM escrow_holds
+            WHERE purpose='SERVICE_BOOKING' AND status=:status
+            """, nativeQuery = true)
+    Page<EscrowHold> findBookingEscrowHolds(@Param("status") String status, Pageable pageable);
+
+    @Query(value = """
+            SELECT COALESCE(SUM(GREATEST(0, amount - COALESCE(consumed_amount, 0))), 0)
+            FROM escrow_holds WHERE purpose=:purpose AND status=:status
+            """, nativeQuery = true)
+    BigDecimal sumRemainingByPurposeAndStatus(@Param("purpose") String purpose, @Param("status") String status);
+
+    @Query(value = "SELECT COUNT(*) FROM escrow_holds WHERE purpose=:purpose AND status=:status", nativeQuery = true)
+    long countByPurposeAndStatus(@Param("purpose") String purpose, @Param("status") String status);
+
     interface RefundTransition {
         String getReason();
         java.time.Instant getOccurredAt();
@@ -101,6 +120,7 @@ public interface EscrowHoldRepository extends JpaRepository<EscrowHold, UUID> {
         long getOrganizerCount();
         long getHoldCount();
         BigDecimal getAmount();
+        default BigDecimal getConsumedAmount() { return BigDecimal.ZERO; }
         BigDecimal getFeeAmount();
         BigDecimal getNetAmount();
     }
@@ -109,6 +129,7 @@ public interface EscrowHoldRepository extends JpaRepository<EscrowHold, UUID> {
             SELECT a.event_id AS "eventId", MIN(CAST(h.organizer_id AS text)) AS "organizerId",
                    COUNT(DISTINCT h.organizer_id) AS "organizerCount", COUNT(*) AS "holdCount",
                    SUM(h.amount) AS "amount",
+                   SUM(COALESCE(h.consumed_amount, 0)) AS "consumedAmount",
                    SUM(CASE WHEN h.status='RELEASED' THEN h.fee_amount
                        ELSE LEAST(GREATEST(0, h.amount - h.consumed_amount), ROUND(h.amount * :rate / 100, 2)) END) AS "feeAmount",
                    SUM(CASE WHEN h.status='RELEASED' THEN h.net_amount ELSE

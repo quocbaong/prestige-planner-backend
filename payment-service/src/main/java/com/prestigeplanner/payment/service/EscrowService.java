@@ -87,8 +87,16 @@ public class EscrowService {
 
     public record PageResult<T>(List<T> content, int page, int totalPages, long totalElements) { }
     public record EventEscrowSummary(UUID eventId, String eventTitle, Instant eventEndDate, String eventStatus,
-                                     long count, BigDecimal amount, BigDecimal feeAmount, BigDecimal netAmount,
-                                     String status, boolean releaseEligible, String releaseBlockedReason) { }
+                                     long count, BigDecimal amount, BigDecimal consumedAmount, BigDecimal feeAmount,
+                                     BigDecimal netAmount, String status, boolean releaseEligible,
+                                     String releaseBlockedReason) {
+        public EventEscrowSummary(UUID eventId, String eventTitle, Instant eventEndDate, String eventStatus,
+                                  long count, BigDecimal amount, BigDecimal feeAmount, BigDecimal netAmount,
+                                  String status, boolean releaseEligible, String releaseBlockedReason) {
+            this(eventId, eventTitle, eventEndDate, eventStatus, count, amount, BigDecimal.ZERO, feeAmount, netAmount,
+                    status, releaseEligible, releaseBlockedReason);
+        }
+    }
 
     private static String escrowStatus(String status) {
         String value = status == null ? "HELD" : status.trim().toUpperCase(Locale.ROOT);
@@ -124,9 +132,10 @@ public class EscrowService {
             if (blocked == null && holds.hasHeldBookingDeposit(summary.getEventId()))
                 blocked = "C\u00f2n \u0111\u01a1n d\u1ecbch v\u1ee5 c\u1ee7a s\u1ef1 ki\u1ec7n ch\u01b0a nghi\u1ec7m thu";
             BigDecimal fee = summary.getFeeAmount();
+            BigDecimal consumed = summary.getConsumedAmount() == null ? BigDecimal.ZERO : summary.getConsumedAmount();
             return new EventEscrowSummary(summary.getEventId(), event == null ? null : event.title(),
                     event == null ? null : event.endDate(), event == null ? null : event.status(),
-                    summary.getHoldCount(), summary.getAmount(), fee, summary.getNetAmount(),
+                    summary.getHoldCount(), summary.getAmount(), consumed, fee, summary.getNetAmount(),
                     filter, "HELD".equals(filter) && blocked == null, blocked);
         }));
     }
@@ -140,10 +149,11 @@ public class EscrowService {
         return pageResult(found.map(h -> {
             BigDecimal fee = "RELEASED".equals(filter) ? h.getFeeAmount() : ticketFee(h, fee(h.getAmount(), rate));
             BigDecimal net = "RELEASED".equals(filter) ? h.getNetAmount() : ticketNet(h, fee);
+            BigDecimal consumed = h.getConsumedAmount() == null ? BigDecimal.ZERO : h.getConsumedAmount();
             return EscrowHoldResponse.builder().id(h.getId()).registrationId(h.getRegistrationId())
                     .organizerId(h.getOrganizerId()).purpose(h.getPurpose()).payeeType(h.getPayeeType())
                     .vendorId(h.getVendorId()).bookingId(h.getBookingId()).eventId(eventId).amount(h.getAmount())
-                    .feeAmount(fee).netAmount(net).status(h.getStatus()).heldAt(h.getHeldAt())
+                    .consumedAmount(consumed).feeAmount(fee).netAmount(net).status(h.getStatus()).heldAt(h.getHeldAt())
                     .releasedAt(h.getReleasedAt()).updatedAt(h.getUpdatedAt()).build();
         }));
     }
@@ -293,6 +303,7 @@ public class EscrowService {
                     .releaseEligible("HELD".equals(h.getStatus()) && eligibility == null)
                     .releaseBlockedReason(eligibility)
                     .amount(h.getAmount())
+                    .consumedAmount(h.getConsumedAmount() == null ? BigDecimal.ZERO : h.getConsumedAmount())
                     .feeAmount(fee)
                     .netAmount(net)
                     .status(h.getStatus())
@@ -439,6 +450,19 @@ public class EscrowService {
      */
     public BigDecimal fee(BigDecimal amount) {
         return fee(amount, commissionRate());
+    }
+
+    public BigDecimal currentCommissionRate() {
+        return commissionRate();
+    }
+
+    public BigDecimal heldAmount(String purpose) {
+        BigDecimal total = holds.sumRemainingByPurposeAndStatus(purpose, "HELD");
+        return total == null ? BigDecimal.ZERO : total;
+    }
+
+    public long heldCount(String purpose) {
+        return holds.countByPurposeAndStatus(purpose, "HELD");
     }
 
     private BigDecimal commissionRate() {
