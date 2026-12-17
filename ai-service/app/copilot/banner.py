@@ -8,6 +8,7 @@ from uuid import uuid4
 from app.api.schemas_copilot import GENERATION_PATH, utc_timestamp
 from app.copilot.banner_scene import write_banner_scene
 from app.copilot.schemas import BannerArtifact
+from app.copilot.text_generation import _assert_no_contact_data
 from app.orchestration.executor import estimate_input_tokens
 from app.providers.errors import ProviderError
 from app.providers.images import selection
@@ -18,7 +19,12 @@ from app.providers.images.base import (
     ImageSafetyBlocked,
     ImageTransientError,
 )
-from app.providers.images.prompt import _DEFAULT_SCENE, _SCENES, build_image_prompt, event_category
+from app.providers.images.prompt import (
+    _DEFAULT_SCENE,
+    _SCENES,
+    build_image_prompt,
+    event_category,
+)
 from app.usage.images import IMAGES_PER_GENERATION, commit_neurons, set_exhausted
 from app.usage.pricing import BudgetUnavailable
 
@@ -59,18 +65,61 @@ def image_usage(name, price, reports):
     return price.image_cost(sum(report.images for report in reports)) + price.cost(**tokens), tokens
 
 
+def _fallback_poster(brief: str) -> dict | None:
+    """Use only the labeled header from buildBannerBrief, never free-form description text."""
+    fields = {}
+    for line in brief.strip().splitlines():
+        label, sep, value = line.partition(":")
+        key = label.strip().casefold()
+        if not sep or key in {"mô tả", "description", "yêu cầu hình ảnh", "image requirements"}:
+            break
+        fields.setdefault(key, value.strip())
+    title = fields.get("tên sự kiện") or fields.get("event title") or fields.get("event name")
+    if not title or len(title) > 100 or title == "Sự kiện":
+        return None
+    poster = {
+        "headline": title,
+        "date": fields.get("thời gian") or fields.get("thời gian bắt đầu"),
+        "venue": fields.get("địa điểm") or fields.get("thành phố") or fields.get("nền tảng"),
+    }
+    try:
+        _assert_no_contact_data(poster)
+    except ProviderError:
+        return None
+    return poster
+
+
+def _fallback_directions(brief: str) -> list[dict[str, str]]:
+    category = event_category(brief)
+    setting = _SCENES.get(category, _DEFAULT_SCENE)
+    subjects = {
+        "TECH": ("a sculpted neural network of connected glass nodes",
+                 "a layered circuit board forming a digital wave",
+                 "a technology keynote stage with a panoramic abstract projection",
+                 "a close-up of an illuminated processor and optical fibres"),
+        "MUSIC": ("a sculpted treble clef", "overlapping vinyl records", setting,
+                  "a macro view of vibrating guitar strings"),
+        "SPORTS": ("a sculpted trophy", "dynamic silhouettes of sports equipment", setting,
+                   "a close-up of a medal on textured fabric"),
+        "EDUCATION": ("an open book with folded paper shapes", "a geometric library collage",
+                      setting, "a close-up of pencils and a blank sketchbook"),
+    }.get(category, (
+        f"a single iconic object inspired by {setting}, isolated against deep blue",
+        f"an abstract overhead collage of materials and shapes inspired by {setting}",
+        f"a wide establishing view of {setting}",
+        f"a macro study of textures and details found in {setting}, no wide view",
+    ))
+    styles = ("3D illustration", "bold graphic cut-paper design in coral and cream",
+              "wide-angle editorial photograph", "intimate cinematic still life")
+    return [{"style": style, "scene": subject}
+            for style, subject in zip(styles, subjects, strict=True)]
+
+
 async def generate_banner(execution, request, client, *, registry=None):
     settings = execution.settings
     scene = await write_banner_scene(execution, request.brief, registry) or {}
-    directions = scene.get("directions")
-    if not directions:
-        # Without the scene writer every image is a text-free view of the category scene.
-        setting = _SCENES.get(event_category(request.brief), _DEFAULT_SCENE)
-        directions = [{"style": style, "scene": setting} for style in (
-            "3D illustration", "natural photograph", "soft watercolour illustration",
-            "minimal still life",
-        )]
-    poster = scene.get("poster")
+    directions = scene.get("directions") or _fallback_directions(request.brief)
+    poster = scene.get("poster") or _fallback_poster(request.brief)
 
     def build(lettered):
         return [build_image_prompt(
@@ -80,7 +129,7 @@ async def generate_banner(execution, request, client, *, registry=None):
             poster=poster if lettered and index < 2 else None,
         ) for index, item in enumerate(directions)]
 
-    # Images 1-2 are text posters, 3-4 standalone pictures; Cloudflare garbles letters, so never text.
+    # Only OpenAI can render poster lettering. Cloudflare always uses standalone images.
     prompts = {"openai": build(True), "cloudflare": build(False)}
     input_tokens = sum(estimate_input_tokens([{"content": prompt}]) for prompt in prompts["openai"])
 

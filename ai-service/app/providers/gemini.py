@@ -205,8 +205,10 @@ class GeminiProvider:
         usage = _usage(data)  # read before validating: an unusable answer is still billed
         try:
             candidate = data["candidates"][0]
+            if candidate["finishReason"] == "MAX_TOKENS":
+                raise OutputInvalidError(usage, reason="token_limit")
             if candidate["finishReason"] != "STOP":
-                raise ValueError
+                raise OutputInvalidError(usage, reason="filtered")
             parts = candidate["content"]["parts"]
             text_parts, calls = [], []
             for part in parts:
@@ -240,11 +242,13 @@ class GeminiProvider:
                 and not calls
                 and not isinstance(json.loads(content), dict)
             ):
-                raise ValueError
+                raise OutputInvalidError(usage, reason="invalid_schema")
             continuation = json.dumps(parts) if calls else None
             return GenerationResult(
                 content, calls, "tool_calls" if calls else "stop", usage, continuation
             )
+        except json.JSONDecodeError:
+            raise OutputInvalidError(usage, reason="invalid_json") from None
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             raise OutputInvalidError(usage) from None
 

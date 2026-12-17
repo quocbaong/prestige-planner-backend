@@ -24,9 +24,12 @@ class OutputInvalidError(PermanentProviderError):
     not the requested JSON. Carries the provider's usage so the caller can settle real cost. The
     unusable content itself is deliberately NOT attached, so it can never reach a log."""
 
-    def __init__(self, usage=None):
+    def __init__(self, usage=None, *, reason="invalid_output"):
         super().__init__("AI_OUTPUT_INVALID")
         self.usage = usage
+        self.reason = reason if reason in {
+            "token_limit", "invalid_json", "invalid_schema", "filtered",
+        } else "invalid_output"
 
 
 class NotSupported(PermanentProviderError):
