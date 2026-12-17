@@ -1,13 +1,10 @@
 package com.prestigeplanner.event.service.impl;
 
-import com.prestigeplanner.event.client.TicketCatalogPort;
-import com.prestigeplanner.event.client.TicketCatalogSnapshot;
 import com.prestigeplanner.event.dto.response.EventResponse;
 import com.prestigeplanner.event.entity.Event;
 import com.prestigeplanner.event.entity.EventStatus;
 import com.prestigeplanner.event.kafka.event.EventApprovedEvent;
 import com.prestigeplanner.event.kafka.event.EventCancelledEvent;
-import com.prestigeplanner.event.kafka.event.EventPublishedEvent;
 import com.prestigeplanner.event.repository.EventRepository;
 import com.prestigeplanner.event.service.AdminEventService;
 import com.prestigeplanner.event.support.EventOutboxWriter;
@@ -65,8 +62,6 @@ public class AdminEventServiceImpl implements AdminEventService {
 
     private final EventOutboxWriter outbox;
 
-    private final TicketCatalogPort ticketCatalog;
-
     @Override
     public List<EventResponse> findAll(String status) {
         // Sweeps the elapsed events first, so the listing shows them already completed rather than
@@ -83,17 +78,9 @@ public class AdminEventServiceImpl implements AdminEventService {
         Event event = pending(id, PENDING_APPROVE);
         // Already approved is silence, not a conflict: no state change and no event.
         if (event.isApproved()) return;
-        List<TicketCatalogSnapshot> catalogue = ticketCatalog.snapshots(id);
-        outbox.write("EventApproved", id, new EventApprovedEvent(id, event.getOrganizerId(), event.getTitle()));
-        if (!catalogue.isEmpty()) {
-            // Events with configured ticket types go straight to PUBLISHED + active sales on approval.
-            events.replaceTicketProjections(id, catalogue);
-            events.updateState(id, "PUBLISHED", true, false, true);
-            outbox.write("EventPublished", id, new EventPublishedEvent(id, event.getOrganizerId()));
-            return;
-        }
-        // Fallback for legacy drafts with no ticket types: keep DRAFT until organizer adds tickets and publishes.
+        // Approval is its own flag - the status column is left to the publish path.
         events.updateState(id, null, true, false, null);
+        outbox.write("EventApproved", id, new EventApprovedEvent(id, event.getOrganizerId(), event.getTitle()));
     }
 
     @Override
