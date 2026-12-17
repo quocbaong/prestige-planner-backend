@@ -21,6 +21,40 @@ _PLACE = re.compile(
 _STREET = re.compile(r"^(?:số\s+)?\d+[a-z]?(?:[/\-]\d+\w*)*\s+\D|^(?:đường|phố)\s+", re.I)
 
 
+def official_title(brief: str, form_facts: str | None) -> str | None:
+    """Only override generated copy for explicitly named events, never a topic alone."""
+    # buildFormFacts puts the confirmed title first. Other lines may be free-form prose.
+    confirmed = re.match(r"(?i)^(?:tên sự kiện|event title|event name):[ \t]*([^\r\n]+)",
+                         (form_facts or "").strip())
+    if confirmed and confirmed[1].strip():
+        return confirmed[1].strip()
+    label = re.search(
+        r"(?i)\b(?:tên (?:sự kiện|workshop|hội thảo|chính thức)|event (?:title|name))"
+        r"[ \t]*(?:là\b|is\b|:)[ \t]*|"
+        r"\b(?:sự kiện|workshop|hội thảo|hội nghị|webinar|event|đêm nhạc|chương trình)"
+        r"\s+(?:mang tên|có tên là|tên là|titled|named)\s+",
+        brief,
+    )
+    rest = brief[label.end():] if label else brief
+    quoted = re.match(r"""["“«]([^"”»\n]+)["”»]""", rest) if label else re.search(
+        r"""(?i)\b(?:workshop|hội thảo|sự kiện|event|webinar)\s+["“«]([^"”»\n]+)["”»]""",
+        rest,
+    )
+    if quoted:
+        return quoted[1].strip() or None
+    if label:
+        name = re.split(
+            r"[\r\n;]|[.!?]\s+|,\s+(?=(?:địa điểm|thời gian|quy mô|sức chứa|giá vé|"
+            r"đăng ký|dự kiến|gồm|có|với|tổ chức|số lượng|mô tả)\b|\d)"
+            r"|,?\s+(?=(?:diễn ra|được tổ chức|tổ chức tại|vào ngày|"
+            r"tại (?:hội trường|nhà hát|phòng|trung tâm|sân|trường|khách sạn)|"
+            r"cho \d+ (?:người|sinh viên))\b|(?:ngày|lúc|từ|on|at) \d)",
+            rest, maxsplit=1, flags=re.I,
+        )[0].strip().rstrip(".")
+        return name.strip("'") or None
+    return None
+
+
 def location(brief: str) -> dict[str, str]:
     result = {}
     text = unicodedata.normalize("NFC", brief)

@@ -365,7 +365,8 @@ def test_text_reserves_repair_and_settles_both_calls(monkeypatch, execution):
         assert repo.row["provider_call_started_at"] is not None
         calls.append(len(repo.reservations))
         body = ('{}' if len(calls) == 1 else
-                '{"artifact":{"description":"An evening festival.","shortDesc":"Festival"},'
+                '{"artifact":{"description":"Join us for an evening festival.",'
+                '"shortDesc":"Festival"},'
                 '"missingFields":[],"assumptions":[],"warnings":[]}')
         return GenerationResult(body, [], "stop", Usage(20, 10, 0))
 
@@ -378,7 +379,7 @@ def test_text_reserves_repair_and_settles_both_calls(monkeypatch, execution):
     assert calls == [2, 1] and not repo.reservations
     assert repo.row["status"] == "SUCCEEDED" and len(repo.usage) == 2
     assert repo.result["artifact"] == {
-        "description": "An evening festival.", "shortDesc": "Festival",
+        "description": "Join us for an evening festival.", "shortDesc": "Festival",
     }
 
 

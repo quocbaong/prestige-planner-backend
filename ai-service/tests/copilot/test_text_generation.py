@@ -945,7 +945,7 @@ def test_active_schedule_prompt_limits_suggestions_to_agenda():
 
 
 @pytest.mark.parametrize("kind,version", [
-    ("EVENT_DRAFT", 8), ("DESCRIPTION", 2), ("SCHEDULE", 12), ("TIMELINE", 3), ("CHECKLIST", 3),
+    ("EVENT_DRAFT", 11), ("DESCRIPTION", 5), ("SCHEDULE", 12), ("TIMELINE", 3), ("CHECKLIST", 3),
 ])
 def test_new_form_fact_prompts_are_active_and_lf(kind, version):
     from app.prompts.registry import COPILOT_PROMPTS_DIR
@@ -955,16 +955,102 @@ def test_new_form_fact_prompts_are_active_and_lf(kind, version):
     assert b"\r" not in content
     assert active == content.decode("utf-8")
     assert "formFacts" in active and "report only absent facts" in active
-    if version == 3:
+    if kind in {"TIMELINE", "CHECKLIST"}:
         previous = (COPILOT_PROMPTS_DIR / kind / "v2.md").read_text(encoding="utf-8")
         times = next(line for line in previous.splitlines() if line.startswith("Times:"))
         assert times in active
-    if kind == "DESCRIPTION":
-        assert "150-300 words" in active
+    if kind in {"DESCRIPTION", "EVENT_DRAFT"}:
+        assert "Never copy the entire brief" in active
+        assert "For description only, target 200-400 words by default" in active
+        assert "4 or 5 clearly separated paragraphs" in active
+        assert r"\n\n in JSON" in active
+        assert "Accuracy takes priority over length" in active
+        assert "remove unsupported claims from both description and shortDesc" in active
+        assert "Avoid slogans, generic praise, filler" in active
+        assert "within 500 characters" in active
+        assert "internal planning details" in active
     if kind == "EVENT_DRAFT":
-        assert "150 to 300 word" in active
-    if kind == "EVENT_DRAFT":
-        assert 'tags as [].' in active and "60 to 80 character" in active
+        assert "tags as []." in active and "Never append logistics" in active
+        assert "60 to 80 character" not in active
+
+
+@pytest.mark.parametrize("title", [
+    "Workshop lập trình tại TP.HCM: từ 22h ngày 20 đến 01h ngày 21/05/2030",
+    "Workshop lập trình tại TP.HCM",
+    "Workshop lập trình tại Hội trường A",
+    "Workshop lập trình cho 80 sinh viên",
+    "Workshop lập trình 18h30",
+    "Workshop lập trình – 150.000đ",
+    "Workshop lập trình 20/05/2030",
+])
+def test_generated_title_with_logistics_uses_bounded_repair(run_text, title):
+    brief = "Workshop lập trình tại Hội trường A, 12 Nguyễn Huệ, TP.HCM cho 80 sinh viên."
+    clean = "Workshop lập trình dành cho sinh viên"
+    run, provider, _ = run_text(
+        answer({**DRAFT, "title": title}), answer({**DRAFT, "title": clean}),
+    )
+    artifact, *_ = run(request_for("EVENT_DRAFT", brief=brief, locale="vi-VN"))
+    assert artifact["title"] == clean
+    assert artifact["venue"] == "Hội trường A"
+    assert len(provider.calls) == 2
+    repair = provider.calls[-1][-1]["content"]
+    assert "title:" in repair and title not in repair
+
+
+@pytest.mark.parametrize("name", [
+    "Vietnam AI Summit 2030", "TechFest Vietnam 2030", "Giải chạy Marathon TP.HCM 2027",
+    "Workshop Python 101", "Hackathon 24 Hours", "Workshop lập trình",
+])
+def test_meaningful_numbers_and_short_titles_are_valid(run_text, name):
+    run, provider, _ = run_text(answer({**DRAFT, "title": name}))
+    artifact, *_ = run(request_for("EVENT_DRAFT", brief=name, locale="vi-VN"))
+    assert artifact["title"] == name and len(provider.calls) == 1
+
+
+@pytest.mark.parametrize("brief,confirmed,expected", [
+    ("Tên sự kiện: Giải chạy Marathon TP.HCM 2027\nĐịa điểm: TP.HCM", None,
+     "Giải chạy Marathon TP.HCM 2027"),
+    ("Workshop mang tên “Học lúc 18h” tại Hà Nội", None, "Học lúc 18h"),
+    ("Tên sự kiện: “Women's Day 2030” tại Hà Nội", None, "Women's Day 2030"),
+    ("Tên sự kiện: Di sản tại Hội An\nThời gian: 18h", None, "Di sản tại Hội An"),
+    ('Tổ chức workshop "Python 101" cho 50 người', None, "Python 101"),
+    ("Tên workshop là AI cho giáo viên vào ngày 20/05/2030", None, "AI cho giáo viên"),
+    ("Tên sự kiện: Tên dự kiến", "Tên sự kiện: AI 2030\nMô tả: Giới thiệu AI", "AI 2030"),
+])
+def test_confirmed_event_name_wins_without_an_extra_call(run_text, brief, confirmed, expected):
+    run, provider, _ = run_text(answer({**DRAFT, "title": "Tên khác tại Hội trường A"}))
+    constraints = {"existingContent": confirmed} if confirmed else {}
+    artifact, *_ = run(request_for("EVENT_DRAFT", brief=brief, locale="vi-VN", **constraints))
+    assert artifact["title"] == expected and len(provider.calls) == 1
+
+
+@pytest.mark.parametrize("kind", ["EVENT_DRAFT", "DESCRIPTION"])
+def test_copied_brief_is_rewritten_without_echo_in_repair(run_text, kind):
+    brief = "Tôi muốn tổ chức workshop về ChatGPT cho sinh viên. Ghi chú nội bộ: chờ duyệt."
+    clean = "Bạn muốn dùng ChatGPT trong học tập?\n\nCùng khám phá cách đặt câu hỏi."
+    base = DRAFT if kind == "EVENT_DRAFT" else {"shortDesc": "ChatGPT cho sinh viên"}
+    run, provider, _ = run_text(
+        answer({**base, "description": brief.upper().replace(" ", "  ")}),
+        answer({**base, "description": clean}),
+    )
+    artifact, *_ = run(request_for(kind, brief=brief, locale="vi-VN"))
+    assert artifact["description"] == clean
+    repair = provider.calls[-1][-1]["content"]
+    assert "description:" in repair and "chờ duyệt" not in repair
+
+
+def test_speaker_name_is_not_an_event_title(run_text):
+    run, _, _ = run_text(answer(DRAFT))
+    artifact, *_ = run(request_for("EVENT_DRAFT", brief="Diễn giả có tên là An."))
+    assert artifact["title"] == DRAFT["title"]
+
+
+def test_internal_notes_in_summary_do_not_survive_repeated_bad_output(run_text):
+    bad = answer({**DRAFT, "shortDesc": "Ghi chú nội bộ: chờ duyệt."})
+    run, provider, _ = run_text(bad, bad)
+    with pytest.raises(TextOutputInvalidError):
+        run(request_for("EVENT_DRAFT"))
+    assert len(provider.calls) == 2
 
 
 def test_event_draft_always_resets_model_tags(run_text):

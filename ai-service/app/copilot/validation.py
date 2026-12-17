@@ -8,13 +8,14 @@ from functools import lru_cache
 from itertools import combinations
 from zoneinfo import ZoneInfo
 
-from app.copilot.brief import canonical_place, location, ticket_drafts
+from app.copilot.brief import canonical_place, location, official_title, ticket_drafts
 from app.copilot.schemas import (
     GENERATION_REQUEST,
     SHORT_DESCRIPTION_LIMIT,
     TEXT_ARTIFACT_MODELS,
     TITLE_LIMIT,
     ChecklistArtifact,
+    DescriptionArtifact,
     EventDraftArtifact,
     GenerationInput,
     ModelOutput,
@@ -552,6 +553,46 @@ def _order(start: datetime | None, end: datetime | None, path: str) -> list[str]
     return []
 
 
+_TITLE_LOGISTICS = re.compile(
+    r"\b(?:[01]?\d|2[0-3])(?::[0-5]\d|h(?:[0-5]\d)?| giờ(?: \d+ phút)?)\b"
+    r"|\b(?:ngày|vào) \d{1,2}/\d{1,2}\b"
+    r"|\b\d+(?:[.,]\d+)*\s*(?:người|khách|sinh viên|học sinh|học viên|vé|"
+    r"attendees|participants|students|tickets|vnd|đồng|đ|triệu đồng)\b"
+    r"|\b(?:giá vé|vé từ|ticket price|sức chứa|quy mô)\s*:?\s*\d"
+    r"|\b(?:tại|ở|at) (?:hội trường|nhà hát|sân vận động|trung tâm hội nghị|phòng)\b",
+    re.I,
+)
+
+
+def _draft_copy_violations(artifact: DescriptionArtifact, request: GenerationInput) -> list[str]:
+    """Use the existing bounded repair pass. Never echo organizer data into errors."""
+    errors = []
+    brief = " ".join(request.brief.casefold().split()).strip(" .!?")
+    description = " ".join(artifact.description.casefold().split()).strip(" .!?")
+    if brief and (description == brief or (len(brief) >= 60 and brief in description)):
+        errors.append("description: rewrite the brief as original attendee-facing prose")
+    if re.search(r"(?i)\b(?:ghi chú nội bộ|internal (?:notes?|only)|mật khẩu cuộc họp|"
+                 r"meeting passcode)\s*:", artifact.description + "\n" + artifact.shortDesc):
+        errors.append("description: omit internal notes and meeting credentials from both fields")
+    if not isinstance(artifact, EventDraftArtifact):
+        return errors
+
+    name = official_title(request.brief, request.constraints.existingContent)
+    if name and len(name.encode("utf-16-le", errors="surrogatepass")) <= 2 * TITLE_LIMIT:
+        artifact.title = name
+        return errors
+
+    title = " ".join(artifact.title.split())
+    normalized = canonical_place(title)
+    includes_place = any(
+        re.search(rf"\b(?:tại|ở|at|in) {re.escape(canonical_place(place))}(?!\w)", normalized)
+        for place in (artifact.venue, artifact.address, artifact.city) if place
+    )
+    if _DATE_PATTERN.search(title) or _TITLE_LOGISTICS.search(title) or includes_place:
+        errors.append("title: use only the event topic and audience, omit logistics and counts")
+    return errors
+
+
 def _owner_lengths(artifact) -> list[str]:
     violations = []
     for field, limit in (
@@ -610,7 +651,10 @@ def validate_artifact(output: ModelOutput, request: GenerationInput, *,
             value for value in output.missingFields
             if (value == "startDate" and start is None) or (value == "endDate" and end is None)
         ]
-    violations.extend(_owner_lengths(artifact))
+    if not isinstance(artifact, EventDraftArtifact):
+        if isinstance(artifact, DescriptionArtifact):
+            violations.extend(_draft_copy_violations(artifact, request))
+        violations.extend(_owner_lengths(artifact))
 
     if isinstance(artifact, EventDraftArtifact):
         artifact.tags = []
@@ -684,6 +728,7 @@ def validate_artifact(output: ModelOutput, request: GenerationInput, *,
             artifact.venue = artifact.address = artifact.city = None
             output.missingFields = [field for field in output.missingFields
                                     if field not in {"venue", "address", "city"}]
+        violations.extend(_draft_copy_violations(artifact, request))
         _remove_present_fields(output)
         violations.extend(_owner_lengths(artifact))
         return list(dict.fromkeys(violations))
