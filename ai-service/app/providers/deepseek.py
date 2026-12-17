@@ -136,19 +136,23 @@ class DeepSeekProvider:
             finish = choice["finish_reason"]
             if not isinstance(finish, str) or not isinstance(calls, list):
                 raise ValueError
-            if finish in ("length", "content_filter"):
-                raise ValueError
+            if finish == "length":
+                raise OutputInvalidError(usage, reason="token_limit")
+            if finish == "content_filter":
+                raise OutputInvalidError(usage, reason="filtered")
             if content is not None and not isinstance(content, str):
                 raise ValueError
             if not (content and content.strip()) and not calls:
                 raise ValueError
             if output_schema is not None and not calls:
                 if not isinstance(json.loads(content), dict):
-                    raise ValueError
+                    raise OutputInvalidError(usage, reason="invalid_schema")
             reasoning = message.get("reasoning_content")
             if reasoning is not None and not isinstance(reasoning, str):
                 raise ValueError
             return GenerationResult(content, calls, finish, usage, reasoning)
+        except json.JSONDecodeError:
+            raise OutputInvalidError(usage, reason="invalid_json") from None
         except (ValueError, TypeError, KeyError, IndexError, AttributeError):
             raise OutputInvalidError(usage) from None
 

@@ -61,7 +61,7 @@ def setup_scene(monkeypatch):
 
     def generate(*args):
         calls.append(args)
-        value = outcome[0]
+        value = outcome.pop(0) if len(outcome) > 1 else outcome[0]
         if isinstance(value, Exception):
             raise value
         return value
@@ -136,16 +136,16 @@ def test_specific_scene_and_user_wish_reach_image_prompt(setup_scene, monkeypatc
     (OutputInvalidError(USAGE), "invalid_output"),
     (BudgetUnavailable(), "budget_unavailable"),
     (RuntimeError("private provider content"), "unavailable"),
-    (response("not JSON"), "invalid_output"),
-    (response('{"scene":""}'), "invalid_output"),
-    (response('{"scene":"   "}'), "invalid_output"),
-    (response('{"scene":123}'), "invalid_output"),
-    (response('{"scene":"one","extra":true}'), "invalid_output"),
-    (response('{"scene":"one","scene":"two"}'), "invalid_output"),
-    (response(json.dumps({"scene": "x" * 601})), "invalid_output"),
-    (replace(response(), finish_reason="length"), "invalid_output"),
+    (response("not JSON"), "invalid_json"),
+    (response('{"scene":""}'), "invalid_schema"),
+    (response('{"scene":"   "}'), "invalid_schema"),
+    (response('{"scene":123}'), "invalid_schema"),
+    (response('{"scene":"one","extra":true}'), "invalid_schema"),
+    (response('{"scene":"one","scene":"two"}'), "invalid_json"),
+    (response(json.dumps({"scene": "x" * 601})), "invalid_schema"),
+    (replace(response(), finish_reason="length"), "token_limit"),
     (replace(response(), tool_calls=[{"name": "bad"}]), "invalid_output"),
-    (replace(response(), usage=Usage(100, 901, 0)), "invalid_output"),
+    (replace(response(), usage=Usage(100, 1801, 0)), "token_limit"),
 ])
 def test_every_scene_failure_still_generates_category_banner(setup_scene, monkeypatch, caplog, outcome, reason):
     execution, registry, _, _, _, results = setup_scene
@@ -160,8 +160,11 @@ def test_every_scene_failure_still_generates_category_banner(setup_scene, monkey
     request = GENERATION_REQUEST.validate_python({"type": "BANNER", "brief": BRIEF, "locale": "vi-VN", "timezone": "Asia/Ho_Chi_Minh"})
     with caplog.at_level(logging.INFO):
         asyncio.run(banner.generate_banner(execution, request, None, registry=registry))
-    # Without a scene there is no grounded title, so OpenAI also gets the text-free rule.
-    assert all(prompt.splitlines()[-1] == _RULES for prompt in prompts[0]["openai"])
+    posters = prompts[0]["openai"]
+    assert all(POSTER["headline"] in prompt and POSTER["venue"] in prompt for prompt in posters[:2])
+    assert all(prompt.endswith(_RULES) for prompt in posters[2:])
+    assert all(prompt.endswith(_RULES) for prompt in prompts[0]["cloudflare"])
+    assert all("laptops" not in prompt for prompt in posters)
     prompts[0] = prompts[0]["cloudflare"]
     assert len(prompts[0]) == 4
     assert prompts[0][0].startswith("Scene: 3D illustration:")
@@ -239,9 +242,79 @@ def test_poster_keeps_only_numbers_from_the_brief(setup_scene, changes, expected
     assert scene["directions"] == DIRECTIONS
 
 
-def test_banner_prompt_v5_is_registered_immutable_lf_and_requests_four_directions(setup_scene):
+@pytest.mark.parametrize("failure,reason", [
+    (OutputInvalidError(USAGE, reason="token_limit"), "token_limit"),
+    (response("bad JSON"), "invalid_json"),
+    (response("{}"), "invalid_schema"),
+    (response(json.dumps({"directions": [DIRECTIONS[0]] * 4})), "duplicate_scenes"),
+])
+def test_one_budgeted_scene_repair_before_rendering(setup_scene, failure, reason, caplog):
+    execution, registry, calls, charges, _, results = setup_scene
+    results[:] = [failure, response()]
+    with caplog.at_level(logging.INFO):
+        scene = asyncio.run(banner_scene.write_banner_scene(execution, BRIEF, registry))
+    assert scene["poster"]["headline"] == POSTER["headline"]
+    assert len(calls) == len(charges) == 2
+    assert calls[0][3] == calls[1][3]
+    assert calls[0][4].max_output_tokens == 1800
+    assert f"repair reason={reason}" in caplog.text
+    assert reason in calls[1][0][-1]["content"]
+    assert BRIEF not in caplog.text
+
+
+@pytest.mark.parametrize("filtered", [True, False])
+def test_scene_repair_respects_filter_and_config(setup_scene, filtered):
+    execution, registry, calls, _, _, results = setup_scene
+    if filtered:
+        results[0] = OutputInvalidError(USAGE, reason="filtered")
+    else:
+        execution.settings = replace(execution.settings, ai_max_schema_repairs=0)
+        results[0] = response("bad JSON")
+    assert asyncio.run(banner_scene.write_banner_scene(execution, BRIEF, registry)) is None
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("wish,count", [
+    ("", 2), ("Yêu cầu hình ảnh: xanh đậm", 2),
+    ("Yêu cầu hình ảnh: Nền xanh\nKhông có chữ", 0),
+])
+def test_null_poster_uses_form_header_unless_opted_out(setup_scene, monkeypatch, wish, count):
+    execution, registry, _, _, _, results = setup_scene
+    results[0] = response(json.dumps({"directions": DIRECTIONS, "poster": None}))
+    brief = ("Tên sự kiện: AI in Action 2030\nHạng mục: Công nghệ\nĐịa điểm: Hội trường A\n"
+             "Thời gian: 08:00 20/05/2030 - 11:30 20/05/2030\n"
+             "Mô tả: Bài tập không có chữ trên màn hình.\n" + wish)
+    captured = []
+
+    async def images(settings, client, prompts, *args, **kwargs):
+        captured.append(prompts)
+        return ImageResult([Image(b"img", "image/jpeg", 1280, 720)], 3, "openai", ())
+
+    monkeypatch.setattr(banner.selection, "generate_images", images)
+    request = GENERATION_REQUEST.validate_python({
+        "type": "BANNER", "brief": brief, "locale": "vi-VN", "timezone": "Asia/Ho_Chi_Minh",
+    })
+    asyncio.run(banner.generate_banner(execution, request, None, registry=registry))
+    assert len(captured) == 1
+    prompts = captured[0]["openai"]
+    for prompt in prompts[:count]:
+        assert "AI in Action 2030" in prompt and "Hội trường A" in prompt
+        assert "20/05/2030" in prompt and "Bài tập" not in prompt
+    assert all(p.endswith(_RULES) for p in prompts[count:] + captured[0]["cloudflare"])
+
+
+def test_fallback_does_not_use_contacts_or_description_as_poster():
+    assert banner._fallback_poster("Tên sự kiện: guest@example.com") is None
+    assert banner._fallback_poster("Mô tả: nội bộ\nTên sự kiện: Nháp") is None
+    assert banner._fallback_poster("Workshop không có tiêu đề xác nhận") is None
+    for category in (*banner._SCENES, "OTHER"):
+        items = banner._fallback_directions(f"Hạng mục: {category}")
+        assert len({item["scene"] for item in items}) == 4
+
+
+def test_banner_prompt_v7_is_registered_immutable_lf_and_requests_four_directions(setup_scene):
     _, registry, *_ = setup_scene
-    data = (COPILOT_PROMPTS_DIR / "BANNER" / "v5.md").read_bytes()
+    data = (COPILOT_PROMPTS_DIR / "BANNER" / "v7.md").read_bytes()
     assert bytes([13]) not in data
     assert registry.pin_for_run("copilot.BANNER")[1] == data.decode("utf-8")
     text = data.decode("utf-8")

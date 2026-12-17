@@ -28,6 +28,18 @@ def next_quota_day(now: datetime) -> datetime:
     return midnight.astimezone(UTC)
 
 
+# Preserve the burst counter and actual provider spend. Invalid schedules do not
+# consume an organizer daily slot, including when the worker commits a failure late.
+DAILY_BILLABLE = """
+    NOT EXISTS (
+        SELECT 1 FROM generation_artifacts g
+        WHERE g.id = ai_copilot_text_quota.generation_id
+          AND g.type = 'SCHEDULE' AND g.status = 'FAILED'
+          AND g.error_code = 'AI_OUTPUT_INVALID'
+    )
+"""
+
+
 def charge_text(connection, generation_id, actor, settings, *, now: datetime) -> Decision:
     """Charge once in the SERIALIZABLE transaction that creates the generation."""
     if now.utcoffset() is None:
@@ -35,8 +47,8 @@ def charge_text(connection, generation_id, actor, settings, *, now: datetime) ->
     now = now.astimezone(UTC)
     _lock(connection)
     count, burst, oldest = connection.execute(
-        """
-        SELECT count(*) FILTER (WHERE day = %s),
+        f"""
+        SELECT count(*) FILTER (WHERE day = %s AND {DAILY_BILLABLE}),
                count(*) FILTER (WHERE created_at > %s),
                min(created_at) FILTER (WHERE created_at > %s)
         FROM ai_copilot_text_quota

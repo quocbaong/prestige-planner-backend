@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.copilot.text_generation import _assert_no_contact_data, _schema_text, _unique_object
 from app.orchestration.executor import choose_provider, estimate_input_tokens, model_for
@@ -22,7 +22,7 @@ from app.usage.pricing import BudgetUnavailable
 log = logging.getLogger(__name__)
 SCENE_SECONDS = 20
 # Four directions plus the poster text fields.
-SCENE_TOKENS = 900
+SCENE_TOKENS = 1800
 
 
 class BannerDirection(BaseModel):
@@ -73,6 +73,29 @@ def _grounded_poster(poster: BannerPoster | None, brief: str) -> dict | None:
     return {**fields, "highlights": [item for item in poster.highlights if grounded(item)]}
 
 
+class _InvalidScene(ValueError):
+    """Only a fixed reason code may reach the retry message and logs."""
+
+
+def _parse_scene(result):
+    tokens = result.usage.output_tokens or 0
+    if result.finish_reason == "length" or tokens > SCENE_TOKENS:
+        raise _InvalidScene("token_limit")
+    if result.finish_reason != "stop" or result.tool_calls or not result.text:
+        raise _InvalidScene("invalid_output")
+    try:
+        body = json.loads(result.text, object_pairs_hook=_unique_object)
+    except (ValueError, RecursionError):
+        raise _InvalidScene("token_limit" if tokens >= SCENE_TOKENS else "invalid_json") from None
+    try:
+        data = BannerDirections.model_validate(body)
+    except ValidationError:
+        raise _InvalidScene("invalid_schema") from None
+    if len({" ".join(item.scene.casefold().split()) for item in data.directions}) != 4:
+        raise _InvalidScene("duplicate_scenes")
+    return data
+
+
 def _write_scene(execution, brief, registry, deadline):
     execution.check_time()
     _assert_no_contact_data(brief)
@@ -93,17 +116,32 @@ def _write_scene(execution, brief, registry, deadline):
     now = datetime.now(UTC)
     price = execution.pricing.resolve(name, model.model, now)
     conservative = execution.pricing.resolve(name, model.model, now, conservative=True)
-    amount = conservative.cost(
-        input_tokens=estimate_input_tokens(messages) + len(_schema_text(schema).encode("utf-8")),
-        output_tokens=SCENE_TOKENS, reasoning_tokens=SCENE_TOKENS,
-    )
-    result = execution.call_scene_text(price, amount, partial(
-        provider.generate, messages, None, schema, deadline, GenerationBudget(SCENE_TOKENS), model,
-    ), deadline=deadline)
-    if (result.finish_reason != "stop" or result.tool_calls or not result.text
-            or (result.usage.output_tokens or 0) > SCENE_TOKENS):
-        raise ValueError("invalid scene response")
-    data = BannerDirections.model_validate(json.loads(result.text, object_pairs_hook=_unique_object))
+    schema_bytes = len(_schema_text(schema).encode("utf-8"))
+    for attempt in range(2):
+        execution.check_time()
+        if datetime.now(UTC) >= deadline:
+            raise TimeoutError()
+        amount = conservative.cost(
+            input_tokens=estimate_input_tokens(messages) + schema_bytes,
+            output_tokens=SCENE_TOKENS, reasoning_tokens=SCENE_TOKENS,
+        )
+        try:
+            result = execution.call_scene_text(price, amount, partial(
+                provider.generate, messages, None, schema, deadline,
+                GenerationBudget(SCENE_TOKENS), model,
+            ), deadline=deadline)
+            data = _parse_scene(result)
+            break
+        except (_InvalidScene, OutputInvalidError) as exc:
+            reason = str(exc) if isinstance(exc, _InvalidScene) else exc.reason
+            if attempt or not execution.settings.ai_max_schema_repairs or reason == "filtered":
+                raise
+            log.info("Banner scene repair reason=%s", reason)
+            messages = [*messages, {"role": "user", "content": (
+                f"Replace the invalid output ({reason}). Return compact JSON matching the schema. "
+                "Write exactly four different subjects and compositions, under 30 words each. "
+                "Keep poster fields short and omit optional details if necessary."
+            )}]
     return {
         "poster": _grounded_poster(data.poster, brief),
         "directions": [{"style": item.style, "scene": item.scene} for item in data.directions],
@@ -129,7 +167,11 @@ async def write_banner_scene(execution, brief, registry):
             reason = "timeout"
         elif isinstance(exc, BudgetUnavailable):
             reason = "budget_unavailable"
-        elif isinstance(exc, OutputInvalidError | ValueError):
+        elif isinstance(exc, _InvalidScene):
+            reason = str(exc)
+        elif isinstance(exc, OutputInvalidError):
+            reason = exc.reason
+        elif isinstance(exc, ValueError):
             reason = "invalid_output"
         elif isinstance(exc, ProviderError):
             reason = {"AI_INPUT_INVALID": "contact_data", "AI_TIMEOUT": "timeout"}.get(

@@ -356,7 +356,7 @@ class Execution:
         self.settle(reservation, price, price.cost(**tokens) if tokens else None, tokens or {})
 
     def call_scene_text(self, price, amount, invoke, *, deadline):
-        """One optional call, with no text quota, repair hold, retry or image state changes."""
+        """Reserve and settle each scene attempt separately without changing image or text quota."""
         self.check_time()
         check_deadline(deadline)
         reservation = self.store.begin_scene(self.job, deadline, amount)

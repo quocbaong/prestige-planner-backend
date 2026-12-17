@@ -21,10 +21,14 @@ _SCENES = {
     "ENTERTAINMENT": "an empty stage set with tasteful lights and decorations before the show",
 }
 _DEFAULT_SCENE = "an elegant empty event space prepared for guests, in soft natural light"
-_ONLINE = "staged as an online livestream: a modern broadcast studio set with cameras and soft lights"
+_ONLINE = (
+    "staged as an online livestream: a modern broadcast studio set "
+    "with cameras and soft lights"
+)
 _STYLE = (
     "Natural, realistic look: true-to-life colours, soft natural light, gentle shadows; no neon "
-    "glow, no sci-fi effects, no oversaturation. A complete, balanced composition filling the frame."
+    "glow, no sci-fi effects, no oversaturation. A complete, balanced composition "
+    "filling the frame."
 )
 # OpenAI renders Vietnamese lettering correctly; Cloudflare only ever gets text-free prompts.
 _POSTER = (
@@ -39,13 +43,30 @@ _CATEGORY_LABELS = {
     "doanh nghiệp": "BUSINESS", "thể thao": "SPORTS", "giáo dục": "EDUCATION",
     "giải trí": "ENTERTAINMENT",
 }
-_CATEGORY_LINE = re.compile(r"^\s*(?:hạng mục|category)\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
+_CATEGORY_LINE = re.compile(
+    r"^\s*(?:hạng mục|category)\s*:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE,
+)
 
 
 _IMAGE_REQUIREMENTS = re.compile(
-    r"^\s*(?:yêu\s+cầu\s+hình\s+ảnh|image\s+requirements?)\s*:\s*(.+?)\s*$",
-    re.IGNORECASE | re.MULTILINE,
+    r"^[ \t]*(?:yêu cầu hình ảnh|image requirements?)[ \t]*:[ \t]*(.*)\Z",
+    re.IGNORECASE | re.MULTILINE | re.DOTALL,
 )
+
+
+def wants_no_text(brief: str) -> bool:
+    # A structured UI brief also contains the event description, which is not art direction.
+    request = _IMAGE_REQUIREMENTS.search(brief)
+    if request:
+        guidance = request[1]
+    elif re.match(r"(?i)^\s*(?:tên sự kiện|event title|event name)\s*:", brief):
+        return False
+    else:
+        guidance = brief
+    return bool(re.search(
+        r"\b(?:không\s+(?:(?:có|chèn|thêm|dùng|viết|hiển thị)\s+)?(?:chữ|văn bản|text)"
+        r"|no (?:text|lettering|words)|without (?:any )?text|text[- ]free)\b", guidance, re.I,
+    ))
 
 
 def event_category(brief: str) -> str | None:
@@ -76,7 +97,7 @@ def build_image_prompt(
           request.group(1) if request else None))
         if value and value.strip()
     ]
-    if poster and poster.get("headline"):
+    if poster and poster.get("headline") and not wants_no_text(brief or ""):
         return "\n".join([
             _POSTER.format(scene=scene.removeprefix("Scene: "), lines=poster_lines(poster)),
             *art_direction,

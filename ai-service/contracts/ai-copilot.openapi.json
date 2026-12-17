@@ -914,6 +914,130 @@
           }
         }
       }
+    },
+    "/api/v1/ai/organizer/generations/preview": {
+      "post": {
+        "operationId": "previewCopilotBrief",
+        "summary": "Parse organizer event facts without charging quota or storing a generation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEventDraftGeneration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Extracted event facts and partial local times",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "eventFormat": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "startDate": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "endDate": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "day": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "startClock": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "endClock": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "venue": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "address": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "city": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Access JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationRequired"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks the required role or feature permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeatureForbidden"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or unknown input.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputInvalid"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Copilot is disabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Disabled"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1775,6 +1899,44 @@
                 "type": "null"
               }
             ]
+          },
+          "ticketTypes": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "price": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "totalQuantity": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                },
+                "maxPerOrder": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                }
+              }
+            }
           }
         },
         "required": [

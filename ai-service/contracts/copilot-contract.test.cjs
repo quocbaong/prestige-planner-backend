@@ -189,6 +189,8 @@ test('public Copilot operations declare bearer auth, replay, error and header co
   assert.equal(copilot.components.securitySchemes.bearerAuth.scheme, 'bearer');
   const expected = [
     [generationPath, 'post', [200, 202, 403, 409, 422, 429, 503]],
+    [generationPath + '/quota', 'get', [200, 403, 503]],
+    [generationPath + '/preview', 'post', [200, 403, 422, 503]],
     [generationPath + '/{id}', 'get', [200, 404, 410]],
     [generationPath + '/{id}/cancel', 'post', [200, 409]],
     [generationPath + '/{id}/retry', 'post', [200, 202, 409, 410]],
@@ -200,7 +202,9 @@ test('public Copilot operations declare bearer auth, replay, error and header co
   for (const [route, method, statuses] of expected) {
     const {parameters, responses} = copilot.paths[route][method];
     for (const status of statuses) assert.ok(responses[status], method + ' ' + route + ' ' + status);
-    if (method === 'post') assert.ok(parameters.some(({name, required}) => name === 'Idempotency-Key' && required));
+    if (route === generationPath + '/preview') {
+      assert.ok(!parameters?.some(p => p.name === 'Idempotency-Key'));
+    } else if (method === 'post') assert.ok(parameters.some(({name, required}) => name === 'Idempotency-Key' && required));
     if (responses[202]) assert.equal(responses[202].headers.Location.required, true);
   }
   const image = copilot.paths[generationPath + '/{id}/images/{imageId}'].get.responses[200];
@@ -272,7 +276,7 @@ test('Postman Copilot folder covers the contract using a bearer variable', () =>
   const actual = folders[0].item.map(({request}) => {
     assert.equal(request.auth.type, 'bearer');
     assert.equal(request.auth.bearer.find(({key}) => key === 'token').value, '{{access_token}}');
-    if (request.method === 'POST') {
+    if (request.method === 'POST' && !request.url.raw.endsWith('/preview')) {
       assert.equal(request.header.find(({key}) => key === 'Idempotency-Key').value, '{{Idempotency-Key}}');
     }
     return request.method + ' ' + request.url.raw;
