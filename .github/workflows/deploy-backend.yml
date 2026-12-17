@@ -167,6 +167,7 @@ jobs:
           TARGET: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
         run: |
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$TARGET" \
-            "cd '$APP_DIR' && echo \"Live version: \$(cat .deployed-tag 2>/dev/null || echo unknown)\" &&
+            "cd '$APP_DIR' && echo \"Last successful tag: \$(cat .deployed-tag 2>/dev/null || echo unknown)\" &&
+             docker ps -a --filter label=com.docker.compose.project=prestige-planner --format '{{.Names}} {{.Status}}' &&
              latest=\$(ls -1t .deploy-logs/*.log 2>/dev/null | head -1) &&
              if [ -n \"\$latest\" ]; then echo \"== tail of \$latest\"; tail -n 60 \"\$latest\"; fi" || true

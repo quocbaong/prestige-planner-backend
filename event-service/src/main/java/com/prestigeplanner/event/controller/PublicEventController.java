@@ -23,6 +23,11 @@ public class PublicEventController {
         return events.page(f, page, size);
     }
 
+    @GetMapping("/api/v1/events/cities")
+    List<String> cities() {
+        return events.cities();
+    }
+
     @GetMapping("/api/v1/events/featured")
     List<EventSummaryResponse> featured() {
         return events.featured();

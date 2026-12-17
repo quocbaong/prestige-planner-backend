@@ -9,6 +9,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+ready_timeout="${READY_TIMEOUT_SECONDS:-720}"
+case "$ready_timeout" in
+  ''|*[!0-9]*|0*) echo "READY_TIMEOUT_SECONDS must be a positive integer without leading zeros." >&2; exit 2 ;;
+esac
+
 if [ ! -f .env ]; then
   echo "Missing .env. Run scripts/vps-setup.sh (it generates one) or create it from .env.example." >&2
   exit 2
@@ -38,8 +43,8 @@ if [ "${DEPLOY_DETACH:-0}" = 1 ]; then
       shown=$size
     fi
   }
-  # Pull + backup + start + rollback can each take up to the ready timeout; past that, stop waiting.
-  give_up=$(( $(date +%s) + 3 * ${READY_TIMEOUT_SECONDS:-600} + 1800 ))
+  # Six readiness waits per version, including a possible rollback, plus pull/backup time.
+  give_up=$(( $(date +%s) + 2 * 6 * ready_timeout + 1800 ))
   while [ ! -s "$run.status" ]; do
     show_new
     if [ "$(date +%s)" -ge "$give_up" ]; then
@@ -68,7 +73,6 @@ fi
 compose="docker compose --profile all -f docker-compose.yml -f docker-compose.observability.yml -f docker-compose.prod.yml"
 obs_services="$(awk '/^services:/ { s = 1; next } /^[^ #]/ { s = 0 } s && /^  [a-z0-9-]+:$/ { sub(/:$/, ""); print $1 }' docker-compose.observability.yml)"
 backup_root="${BACKUP_ROOT:-/var/backups/prestige-planner}"
-ready_timeout="${READY_TIMEOUT_SECONDS:-600}"
 
 if [ "${BUILD_LOCAL:-0}" = 1 ]; then
   tag="local-$(date -u +%Y%m%dT%H%M%SZ)"
@@ -105,52 +109,90 @@ if [ -n "$($compose ps -q --status running core-postgres)" ]; then
   sh scripts/backup-databases.sh "$backup_dir"
 fi
 
-# Starts one version. "up" itself fails when a service it waits on never turns healthy.
-start() {
-  echo "== Starting $1"
-  IMAGE_TAG="$1" $compose up -d --no-build --remove-orphans $app_services
-}
-
-# Lists the services that are not ready. One-shot jobs such as ai-migrate end as "exited";
-# only a non-zero exit counts against them.
+# Check the requested services, including any that Compose has not created yet.
+# Only the migration job may exit successfully. Only the worker has no probe.
 unready() {
-  $compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' $app_services | awk -F'|' '
-    $2 == "running" && ($3 == "" || $3 == "healthy") { next }
-    $2 == "exited" && $4 == "0" { next }
-    { printf "%s ", $1 }'
+  states="$($compose ps -a --format '{{.Service}}|{{.State}}|{{.Health}}|{{.ExitCode}}' "$@")" || return 1
+  printf '%s\n' "$states" | awk -F'|' -v expected="$*" '
+    $1 == "ai-migrate" { ready[$1] = ($2 == "exited" && $4 == "0"); next }
+    $2 == "running" && ($3 == "healthy" || ($1 == "ai-worker" && $3 == "")) { ready[$1] = 1 }
+    END {
+      n = split(expected, services, " ")
+      for (i = 1; i <= n; i++) if (!ready[services[i]]) printf "%s ", services[i]
+    }'
 }
 
-# Waits until every service and the gateway are ready.
+# Poll infrastructure independently so an already-unhealthy Kafka can recover
+# before Compose evaluates service_healthy for any application, also on rollback.
 wait_ready() {
-  echo "== Waiting for every service to be ready (up to ${ready_timeout}s)"
+  scope=$1
+  shift
   deadline=$(( $(date +%s) + ready_timeout ))
+  last_pending=""
   while :; do
-    if [ -z "$(unready)" ] && sh scripts/health-check.sh >/dev/null 2>&1; then
-      return 0
+    pending="$(unready "$@")" || return 1
+    if [ -z "$pending" ]; then
+      if [ "$scope" = batch ] || sh scripts/health-check.sh >/dev/null 2>&1; then
+        return 0
+      fi
+      pending="gateway readiness"
+    fi
+    if [ "$pending" != "$last_pending" ]; then
+      echo "== Waiting for $pending"
+      last_pending=$pending
     fi
     if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "Timed out after ${ready_timeout}s waiting for $pending" >&2
       return 1
     fi
     sleep 10
   done
 }
 
-# Prints what failed: the state of every container and the end of each unready service's log.
+start_batch() {
+  echo "== Starting $*"
+  $compose up -d --no-build "$@" || return 1
+  wait_ready batch "$@"
+}
+
+# Keep dependency checks enabled. Reconcile the full project last to include
+# order, chat, AI migration and workers, and any future app services.
+start() (
+  export IMAGE_TAG="$1"
+  echo "== Starting $IMAGE_TAG"
+  start_batch core-postgres payment-postgres ai-postgres redis minio kafka || return 1
+  start_batch auth-service user-service || return 1
+  start_batch ticket-service marketplace-service || return 1
+  start_batch event-service notification-service || return 1
+  # PayOS calls back through the gateway during webhook registration. Start
+  # both together so payment readiness can recover even on a cold start.
+  start_batch gateway-service payment-service || return 1
+  echo "== Starting remaining services and checking the gateway"
+  $compose up -d --no-build --remove-orphans $app_services || return 1
+  wait_ready all $app_services
+)
+
+# Diagnostics are best effort. Never let a missing container or failed probe
+# inspection prevent rollback. Inspect only health data, never the environment.
 report_failure() {
-  pending="$(unready)"
+  pending="$(unready $app_services)" || pending="$app_services"
   echo "Deploy of $1 failed. Not ready: ${pending:-gateway readiness}" >&2
-  $compose ps -a >&2
-  for service in $pending; do
+  $compose ps -a >&2 || true
+  for service in ${pending:-gateway-service}; do
+    id="$($compose ps -a -q "$service")" || continue
+    [ -n "$id" ] || continue
+    echo "---- healthcheck history of $service" >&2
+    docker inspect --format '{{json .State.Health}}' "$id" >&2 || true
     echo "---- last log lines of $service" >&2
     $compose logs --no-color --tail 40 "$service" >&2 || true
   done
 }
 
-if ! { start "$tag" && wait_ready; }; then
+if ! start "$tag"; then
   report_failure "$tag"
   if [ "${AUTO_ROLLBACK:-1}" = 1 ] && [ -n "$previous" ] && [ "$previous" != "$tag" ]; then
     echo "== Rolling back to $previous" >&2
-    if start "$previous" && wait_ready; then
+    if start "$previous"; then
       echo "Rolled back to $previous; $tag is NOT deployed." >&2
       echo "Only the code went back. Migrations that $tag applied stay in the databases;" >&2
       echo "the backup taken before the switch is ${backup_dir:-missing (first deploy)}." >&2

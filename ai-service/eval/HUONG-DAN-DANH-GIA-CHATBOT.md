@@ -1,5 +1,10 @@
 # Hướng dẫn chạy đánh giá Chatbot AI
 
+> **Cập nhật 06/12/2026.** Nguồn tri thức hiện tại là một tài liệu gộp "Câu hỏi về hệ thống PP", gồm phần I giới thiệu
+> nền tảng và phần II chính sách hủy vé, hoàn tiền, chuyển nhượng. Kết quả chính trong báo cáo dùng bộ `chatbot-eval-v1.json`
+> với `--document-id FAQ_DOC_ID=<mã tài liệu gộp>`. Bộ `chatbot-eval-v2.json` hỏi về phần giới thiệu nền tảng (dùng
+> `--document-id KB_DOC_ID=<mã>`); bộ này chỉ dùng tham khảo, đã chạy lúc kho tri thức chưa có phần chính sách.
+
 Mục tiêu (góp ý giảng viên): *"Bổ sung một đánh giá nhỏ cho Chatbot AI (bộ câu hỏi mẫu, tỷ lệ trả lời đúng,
 tỷ lệ gọi đúng công cụ)."*
 
