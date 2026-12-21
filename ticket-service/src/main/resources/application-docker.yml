@@ -5,6 +5,9 @@ spring:
   autoconfigure:
     exclude: []
   datasource:
+    hikari:
+      maximum-pool-size: ${TICKET_DB_POOL_SIZE:30}
+      connection-timeout: ${TICKET_DB_CONNECTION_TIMEOUT_MS:3000}
     url: ${TICKET_DATABASE_URL:jdbc:postgresql://core-postgres:5432/ticket_db}
     username: ${TICKET_DB_USERNAME:ticket_owner}
     password: ${TICKET_DB_PASSWORD:local-ticket-only}

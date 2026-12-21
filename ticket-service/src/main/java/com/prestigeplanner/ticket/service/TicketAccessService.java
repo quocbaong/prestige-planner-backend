@@ -5,6 +5,8 @@ import com.prestigeplanner.ticket.dto.response.EventOwnershipResponse;
 import com.prestigeplanner.ticket.entity.Ticket;
 import com.prestigeplanner.ticket.exception.TicketConflictException;
 import com.prestigeplanner.ticket.repository.TicketRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -17,12 +19,15 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @ConditionalOnProperty(name = "prestigeplanner.ticket.persistence-enabled", havingValue = "true")
 public class TicketAccessService {
+    @PersistenceContext
+    private EntityManager entityManager;
     private final TicketRepository tickets;
     private final RestClient event;
     private final String token;
@@ -49,6 +54,19 @@ public class TicketAccessService {
             return;
         }
         throw new AccessDeniedException("Ticket access denied");
+    }
+    @Transactional
+    public Ticket resolveOwnedTicket(Ticket snapshot, Authentication auth) {
+        requireOwner(snapshot, auth, false);
+        if (snapshot.getOwnerId() != null) return snapshot;
+
+        // Open EntityManager in View can retain the unlocked snapshot across transactions.
+        // Reload under lock so a concurrent claim or transfer is visible.
+        entityManager.detach(snapshot);
+        Ticket locked = tickets.findByIdForUpdate(snapshot.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ticket not found"));
+        requireOwner(locked, auth, true);
+        return locked;
     }
     public EventOwnershipResponse requireUnlocked(Ticket ticket) {
         EventOwnershipResponse result;

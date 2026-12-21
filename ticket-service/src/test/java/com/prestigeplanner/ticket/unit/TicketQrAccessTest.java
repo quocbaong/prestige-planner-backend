@@ -53,6 +53,7 @@ class TicketQrAccessTest {
         when(repository.save(any(Ticket.class))).thenAnswer(x -> x.getArgument(0));
         var builder = RestClient.builder(); server = MockRestServiceServer.bindTo(builder).build();
         access = new TicketAccessService(repository, builder.build(), "internal", Duration.ofHours(1), Clock.fixed(now, ZoneOffset.UTC));
+        ReflectionTestUtils.setField(access, "entityManager", mock(jakarta.persistence.EntityManager.class));
         codec = new DynamicQrCodec("01234567890123456789012345678901", 60, 10, Clock.fixed(now, ZoneOffset.UTC));
         qr = new TicketQrController(repository, codec, access);
         transfers = new TicketTransferController(repository, notifications, access, codec);
@@ -65,18 +66,56 @@ class TicketQrAccessTest {
     private TicketTransferRequest transferRequest() {
         return new TicketTransferRequest("guest@example.com", "Guest", "Owner", "Event", "Venue", "", "", "");
     }
-    @Test void ownerAndLegacyClaimAndNonOwner() throws Exception {
+    @Test void ownedQrReadsNeverLockOrSave() throws Exception {
         var response = qr.dynamic(id, auth(owner, "owner@example.com"));
         assertTrue(response.payload().startsWith("PPQ1."));
         String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(response);
         assertFalse(json.contains("secret")); assertFalse(json.contains("key"));
         var other = auth(UUID.randomUUID(), "other@example.com");
         assertThrows(AccessDeniedException.class, () -> qr.dynamic(id, other));
+        verify(repository, times(2)).findById(id);
+        verify(repository, never()).findByIdForUpdate(any());
+        verify(repository, never()).save(any());
+    }
+    @Test void nonOwnerCannotTransferOrRevoke() {
+        var other = auth(UUID.randomUUID(), "other@example.com");
         assertThrows(AccessDeniedException.class, () -> transfers.transfer("ticket", transferRequest(), other));
         assertThrows(AccessDeniedException.class, () -> transfers.revoke("ticket", null, other));
+    }
+    @Test void ineligibleLegacyClaimsNeverLockOrSave() {
+        ticket.setOwnerId(null);
+        assertThrows(AccessDeniedException.class, () -> qr.dynamic(id, auth(owner, "other@example.com")));
+        ticket.setTransferredAt(now);
+        assertThrows(AccessDeniedException.class, () -> qr.dynamic(id, auth(owner, "owner@example.com")));
+        verify(repository, times(2)).findById(id);
+        verify(repository, never()).findByIdForUpdate(any());
+        verify(repository, never()).save(any());
+    }
+    @Test void matchingLegacyEmailClaimsUnderLock() {
         ticket.setOwnerId(null);
         qr.dynamic(id, auth(owner, "OWNER@example.com"));
-        assertEquals(owner, ticket.getOwnerId()); verify(repository).save(ticket);
+        assertEquals(owner, ticket.getOwnerId());
+        var order = inOrder(repository);
+        order.verify(repository).findById(id);
+        order.verify(repository).findByIdForUpdate(id);
+        order.verify(repository).save(ticket);
+    }
+    @Test void concurrentLegacyClaimUsesLockedOwnerAndStatusWithoutSavingAgain() {
+        ticket.setOwnerId(null);
+        var locked = Ticket.builder().id(id).ownerId(owner).status("USED").checkedInAt(now).build();
+        when(repository.findByIdForUpdate(id)).thenReturn(Optional.of(locked));
+        var caller = auth(owner, "owner@example.com");
+        assertEquals("TICKET_ALREADY_CHECKED_IN",
+                assertThrows(TicketConflictException.class, () -> qr.dynamic(id, caller)).getCode());
+        locked.setOwnerId(UUID.randomUUID());
+        assertThrows(AccessDeniedException.class, () -> qr.dynamic(id, caller));
+        verify(repository, never()).save(any());
+    }
+    @Test void missingGuestTokenIsInvalid() {
+        var error = assertThrows(TicketWireException.class, () -> qr.guest(null));
+        assertEquals(400, error.getStatusCode().value());
+        assertEquals("TICKET_LINK_INVALID", error.getCode());
+        verifyNoInteractions(repository);
     }
     @Test void transferAndRevokeInvalidateLinkAndQr() {
         eventStarts("2026-11-24T12:00:00Z"); eventStarts("2026-11-24T12:00:00Z");
@@ -132,6 +171,9 @@ class TicketQrAccessTest {
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.holderEmail").doesNotExist())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.holderName").doesNotExist());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/tickets/guest-qr"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code").value("TICKET_LINK_INVALID"));
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/tickets/guest-qr").param("t", "invalid"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code").value("TICKET_LINK_INVALID"));

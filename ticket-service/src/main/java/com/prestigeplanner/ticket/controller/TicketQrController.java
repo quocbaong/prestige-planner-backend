@@ -15,7 +15,6 @@ import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -38,10 +37,10 @@ public class TicketQrController {
         @Override public String toString() { return "GuestResponse[ticketId=" + ticketId + "]"; }
     }
     @GetMapping("/{ticketId}/dynamic-qr")
-    @Transactional(noRollbackFor = TicketConflictException.class)
     public DynamicResponse dynamic(@PathVariable UUID ticketId, Authentication auth) {
-        Ticket ticket = tickets.findByIdForUpdate(ticketId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ticket not found"));
-        access.requireOwner(ticket, auth, true);
+        Ticket ticket = tickets.findById(ticketId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ticket not found"));
+        ticket = access.resolveOwnedTicket(ticket, auth);
         if (ticket.getTransferredAt() != null) throw new TicketConflictException("TICKET_TRANSFERRED", "Ticket was transferred");
         if ("USED".equals(ticket.getStatus())) {
             var fields = new java.util.LinkedHashMap<String, Object>(); fields.put("checkedInAt", ticket.getCheckedInAt() == null ? null : ticket.getCheckedInAt().toString());
@@ -53,9 +52,9 @@ public class TicketQrController {
     }
     @GetMapping("/guest-qr")
     public GuestResponse guest(@RequestParam(value = "t", required = false) String token) {
+        if (token == null || !token.startsWith("PPL1.")) throw invalid();
         int version;
         try {
-            if (!token.startsWith("PPL1.")) throw new IllegalArgumentException();
             byte[] data = Base64.getUrlDecoder().decode(token.substring(5));
             if (data.length != 52) throw new IllegalArgumentException();
             version = ByteBuffer.wrap(data).getInt(16);
