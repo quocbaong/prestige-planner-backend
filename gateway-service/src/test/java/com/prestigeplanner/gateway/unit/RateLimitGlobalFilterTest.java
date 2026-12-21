@@ -2,11 +2,13 @@ package com.prestigeplanner.gateway.unit;
 
 import com.prestigeplanner.gateway.ratelimit.RateLimitGlobalFilter;
 import com.prestigeplanner.gateway.route.GatewayRouteProperties;
+import com.prestigeplanner.gateway.security.JwtVerificationGlobalFilter;
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.security.oauth2.jwt.Jwt;
 import reactor.core.publisher.Mono;
 
 import java.net.InetSocketAddress;
@@ -153,6 +155,46 @@ class RateLimitGlobalFilterTest {
         assertThat(remaining(filter, "127.0.0.1", null)).isEqualTo("8");
         assertThat(remaining(filter, "127.0.0.1", "203.0.113.9, 198.51.100.7")).isEqualTo("9");
         assertThat(remaining(filter, "127.0.0.1", "203.0.113.9, 192.0.2.1")).isEqualTo("8");
+    }
+
+    @Test
+    void verifiedUsersHaveIndependentBudgetsWhileUnverifiedHeadersShareTheIpBudget() {
+        var filter = filter(1);
+        var remote = new InetSocketAddress("192.0.2.1", 1234);
+        for (int i = 0; i < 3; i++) {
+            String id = i == 1 ? "bob" : "alice";
+            var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/events").remoteAddress(remote));
+            exchange.getAttributes().put(JwtVerificationGlobalFilter.AUTHENTICATED_CLAIMS_ATTRIBUTE,
+                    Jwt.withTokenValue(id).header("alg", "RS256").claim("userId", id).build());
+            filter.filter(exchange, ignored -> Mono.empty()).block();
+            assertThat(exchange.getResponse().getStatusCode()).isEqualTo(i < 2 ? null : HttpStatus.TOO_MANY_REQUESTS);
+        }
+        for (int i = 0; i < 2; i++) {
+            var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/events")
+                    .remoteAddress(remote).header("Authorization", "Bearer unverified-" + i));
+            filter.filter(exchange, ignored -> Mono.empty()).block();
+            assertThat(exchange.getResponse().getStatusCode()).isEqualTo(i == 0 ? null : HttpStatus.TOO_MANY_REQUESTS);
+        }
+    }
+
+    @Test
+    void guestQrUsesOneSeparateBudgetPerIpAcrossTokens() {
+        var properties = new GatewayRouteProperties();
+        properties.getRateLimit().setRequestsPerMinute(1);
+        properties.getRateLimit().setGuestQrRequestsPerMinute(2);
+        var filter = new RateLimitGlobalFilter(properties);
+        for (int i = 0; i < 3; i++) {
+            var exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/tickets/guest-qr?t=" + i)
+                    .remoteAddress(new InetSocketAddress("192.0.2.1", 1234)));
+            filter.filter(exchange, ignored -> Mono.empty()).block();
+            assertThat(exchange.getResponse().getHeaders().getFirst("X-RateLimit-Limit")).isEqualTo("2");
+            assertThat(exchange.getResponse().getHeaders().getFirst("X-RateLimit-Remaining")).isEqualTo(i == 0 ? "1" : "0");
+            assertThat(exchange.getResponse().getStatusCode()).isEqualTo(i < 2 ? null : HttpStatus.TOO_MANY_REQUESTS);
+        }
+        var ordinary = MockServerWebExchange.from(MockServerHttpRequest.get("/api/v1/events")
+                .remoteAddress(new InetSocketAddress("192.0.2.1", 1234)));
+        filter.filter(ordinary, ignored -> Mono.empty()).block();
+        assertThat(ordinary.getResponse().getStatusCode()).isNull();
     }
 
     private static String remaining(RateLimitGlobalFilter filter, String remote, String forwarded) {

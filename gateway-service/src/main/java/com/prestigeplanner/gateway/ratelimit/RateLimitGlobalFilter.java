@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import io.netty.util.NetUtil;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
@@ -50,6 +51,9 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
         String key = clientKey(exchange);
+        int limit = key.startsWith("guest-qr:")
+                ? Math.max(configuration.getRequestsPerMinute(), configuration.getGuestQrRequestsPerMinute())
+                : configuration.getRequestsPerMinute();
         long now = clock.instant().getEpochSecond();
         long lastSweep = lastSweepSecond.get();
         if (now > lastSweep && lastSweepSecond.compareAndSet(lastSweep, now)) {
@@ -59,10 +63,10 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
             if (current == null || now - current.startedAt >= 60) return new Window(now, 1);
             return new Window(current.startedAt, current.count + 1);
         });
-        exchange.getResponse().getHeaders().set("X-RateLimit-Limit", String.valueOf(configuration.getRequestsPerMinute()));
+        exchange.getResponse().getHeaders().set("X-RateLimit-Limit", String.valueOf(limit));
         exchange.getResponse().getHeaders().set("X-RateLimit-Remaining",
-                String.valueOf(Math.max(0, configuration.getRequestsPerMinute() - window.count)));
-        if (window.count > configuration.getRequestsPerMinute()) {
+                String.valueOf(Math.max(0, limit - window.count)));
+        if (window.count > limit) {
             exchange.getResponse().getHeaders().set("Retry-After", "60");
             return JwtVerificationGlobalFilter.reject(exchange, HttpStatus.TOO_MANY_REQUESTS,
                     "Rate limit exceeded");
@@ -71,6 +75,13 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
     }
 
     private String clientKey(ServerWebExchange exchange) {
+        Object claims = exchange.getAttribute(JwtVerificationGlobalFilter.AUTHENTICATED_CLAIMS_ATTRIBUTE);
+        if (claims instanceof org.springframework.security.oauth2.jwt.Jwt jwt) {
+            String userId = jwt.getClaimAsString("userId");
+            String subject = (userId != null && !userId.isBlank()) ? userId : jwt.getSubject();
+            if (subject != null && !subject.isBlank()) return "user:" + subject;
+        }
+        String ip = null;
         int remainingHops = configuration.getTrustedProxyHops();
         if (remainingHops > 0) {
             List<String> headers = exchange.getRequest().getHeaders().get("X-Forwarded-For");
@@ -80,7 +91,7 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
                     if (remainingHops <= entries.length) {
                         String candidate = entries[entries.length - remainingHops].trim();
                         if (NetUtil.isValidIpV4Address(candidate) || NetUtil.isValidIpV6Address(candidate)) {
-                            return candidate;
+                            ip = candidate;
                         }
                         break;
                     }
@@ -89,7 +100,10 @@ public class RateLimitGlobalFilter implements GlobalFilter, Ordered {
             }
         }
         InetSocketAddress remote = exchange.getRequest().getRemoteAddress();
-        return remote == null || remote.getAddress() == null ? "unknown" : remote.getAddress().getHostAddress();
+        if (ip == null) ip = remote == null || remote.getAddress() == null ? "unknown" : remote.getAddress().getHostAddress();
+        if (HttpMethod.GET.equals(exchange.getRequest().getMethod())
+                && "/api/v1/tickets/guest-qr".equals(exchange.getRequest().getPath().value())) return "guest-qr:" + ip;
+        return ip;
     }
 
     private record Window(long startedAt, int count) { }
