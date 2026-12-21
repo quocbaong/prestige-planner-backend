@@ -15,12 +15,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @ConditionalOnProperty(name = "prestigeplanner.ticket.persistence-enabled", havingValue = "true")
@@ -33,6 +35,9 @@ public class TicketApplicationService {
     private final Clock clock;
     private final Duration opensBefore;
     private final Duration closesAfterStart;
+    private final Duration ownershipCacheTtl;
+    private final ConcurrentHashMap<UUID, CachedOwnership> ownershipCache = new ConcurrentHashMap<>();
+    private record CachedOwnership(EventOwnershipResponse ownership, Instant expiresAt) {}
 
     @Autowired
     public TicketApplicationService(TicketRepository store, Environment env, TicketConfirmationService confirmation,
@@ -43,8 +48,12 @@ public class TicketApplicationService {
     public TicketApplicationService(TicketRepository store, Environment env, TicketConfirmationService confirmation,
             DynamicQrCodec codec, Clock clock) {
         this.store = store;
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofMillis(env.getProperty("prestigeplanner.ticket.event-connect-timeout-ms", Long.class, 1000L)));
+        factory.setReadTimeout(Duration.ofMillis(env.getProperty("prestigeplanner.ticket.event-read-timeout-ms", Long.class, 2000L)));
         this.event =
                 RestClient.builder()
+                        .requestFactory(factory)
                         .baseUrl(
                                 env.getProperty(
                                         "prestigeplanner.ticket.event-service-url",
@@ -59,6 +68,7 @@ public class TicketApplicationService {
         this.clock = clock;
         this.opensBefore = org.springframework.boot.convert.DurationStyle.detectAndParse(env.getProperty("prestigeplanner.ticket.checkin.opens-before", "PT3H"));
         this.closesAfterStart = org.springframework.boot.convert.DurationStyle.detectAndParse(env.getProperty("prestigeplanner.ticket.checkin.closes-after-start", "PT30M"));
+        this.ownershipCacheTtl = org.springframework.boot.convert.DurationStyle.detectAndParse(env.getProperty("prestigeplanner.ticket.checkin.ownership-cache-ttl", "PT10S"));
     }
 
     public List<TicketTypeResponse> list(UUID eventId) {
@@ -162,7 +172,7 @@ public class TicketApplicationService {
     public CheckInResultResponse checkin(CheckInRequest r, UUID organizerId) {
         if (r == null || r.getEventId() == null || r.getToken() == null || r.getToken().isBlank())
             throw new TicketWireException(HttpStatus.BAD_REQUEST, "TICKET_INVALID_REQUEST", "eventId and token are required");
-        EventOwnershipResponse ownership = ensureOwner(r.getEventId(), organizerId);
+        EventOwnershipResponse ownership = ensureOwnerForCheckIn(r.getEventId(), organizerId);
         if ("CANCELLED".equals(ownership.getStatus())) throw new TicketConflictException("EVENT_CANCELLED", "Event is cancelled");
         if (Boolean.TRUE.equals(ownership.getIsOnline())) throw new TicketConflictException("EVENT_ONLINE", "Event is online");
         Instant start = ownership.getStartDate();
@@ -219,6 +229,23 @@ public class TicketApplicationService {
     public TicketReportResponse report(UUID eventId, UUID organizerId) {
         ensureOwner(eventId, organizerId);
         return report(eventId);
+    }
+
+    private EventOwnershipResponse ensureOwnerForCheckIn(UUID eventId, UUID organizerId) {
+        if (!ownershipCacheTtl.isPositive()) return ensureOwner(eventId, organizerId);
+        Instant now = clock.instant();
+        CachedOwnership cached = ownershipCache.get(eventId);
+        if (cached != null && now.isBefore(cached.expiresAt())) {
+            if (!organizerId.equals(cached.ownership().getOrganizerId()))
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Organizer does not own event");
+            return cached.ownership();
+        }
+        EventOwnershipResponse ownership = ensureOwner(eventId, organizerId);
+        synchronized (ownershipCache) {
+            if (ownershipCache.size() >= 1024) ownershipCache.clear();
+            ownershipCache.put(eventId, new CachedOwnership(ownership, now.plus(ownershipCacheTtl)));
+        }
+        return ownership;
     }
 
     private EventOwnershipResponse ensureOwner(UUID eventId, UUID organizerId) {
