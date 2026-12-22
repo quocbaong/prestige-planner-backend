@@ -19,8 +19,17 @@ public class OrderExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(OrderExceptionHandler.class);
 
     @ExceptionHandler(OrderApiException.class)
-    ResponseEntity<ApiError> coded(OrderApiException ex, HttpServletRequest request) {
-        return error(ex.getStatusCode(), ex.getCode(), ex.getReason(), request, List.of());
+    ResponseEntity<?> coded(OrderApiException ex, HttpServletRequest request) {
+        if (ex.getFields().isEmpty()) {
+            return error(ex.getStatusCode(), ex.getCode(), ex.getReason(), request, List.of());
+        }
+        var body = new java.util.LinkedHashMap<String, Object>();
+        body.put("code", ex.getCode());
+        body.put("message", ex.getReason() == null ? "Request failed" : ex.getReason());
+        body.put("correlationId", correlationId(request));
+        body.put("details", List.of());
+        body.putAll(ex.getFields());
+        return ResponseEntity.status(ex.getStatusCode()).body(body);
     }
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<ApiError> status(ResponseStatusException ex, HttpServletRequest request) {

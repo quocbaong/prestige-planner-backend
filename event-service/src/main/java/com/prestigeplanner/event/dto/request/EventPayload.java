@@ -1,6 +1,8 @@
 package com.prestigeplanner.event.dto.request;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * The part of an event's payload that reads the same whether the event is being created or updated.
@@ -41,4 +43,8 @@ public interface EventPayload {
     List<String> getTags();
 
     OnlineConfigRequest getOnlineConfig();
+
+    default UUID getVenueId() { return null; }
+
+    default JsonNode getSeatMap() { return null; }
 }

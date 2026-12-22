@@ -146,6 +146,8 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
                         .ticketTypeId(selection.getTicketTypeId())
                         .quantity(selection.getQuantity())
                         .unitPrice(prices.getOrDefault(selection.getTicketTypeId(), BigDecimal.ZERO))
+                        .seatKeysJson(selection.getSeatKeys() == null || selection.getSeatKeys().isEmpty() ? null : selection.getSeatKeys())
+                        .seatLabelsJson(selection.getSeatLabels() == null || selection.getSeatLabels().isEmpty() ? null : selection.getSeatLabels())
                         .createdAt(now)
                         .build())
                 .toList();
@@ -195,7 +197,11 @@ public class RegistrationRepositoryCustomImpl implements RegistrationRepositoryC
     @Override
     public List<TicketSelectionRequest> items(UUID registrationId) {
         return itemsRepository.findByRegistrationIdOrderByTicketTypeIdAsc(registrationId).stream()
-                .map(item -> new TicketSelectionRequest(item.getTicketTypeId(), item.getQuantity()))
+                .map(item -> new TicketSelectionRequest(
+                        item.getTicketTypeId(),
+                        item.getQuantity(),
+                        item.getSeatKeysJson(),
+                        item.getSeatLabelsJson()))
                 .toList();
     }
 

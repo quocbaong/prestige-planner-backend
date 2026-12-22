@@ -34,6 +34,10 @@ public class OrderTicketItemResponse {
 
     private String holderEmail;
 
+    private String seatKey;
+
+    private String seatLabel;
+
     public OrderTicketItemResponse(
             UUID id,
             String ticketCode,
@@ -43,6 +47,20 @@ public class OrderTicketItemResponse {
             String qrCodeToken,
             String qrImageUrl,
             Instant checkedInAt) {
-        this(id, ticketCode, ticketTypeName, ticketPrice, status, qrCodeToken, qrImageUrl, checkedInAt, null, null);
+        this(id, ticketCode, ticketTypeName, ticketPrice, status, qrCodeToken, qrImageUrl, checkedInAt, null, null, null, null);
+    }
+
+    public OrderTicketItemResponse(
+            UUID id,
+            String ticketCode,
+            String ticketTypeName,
+            BigDecimal ticketPrice,
+            String status,
+            String qrCodeToken,
+            String qrImageUrl,
+            Instant checkedInAt,
+            String holderName,
+            String holderEmail) {
+        this(id, ticketCode, ticketTypeName, ticketPrice, status, qrCodeToken, qrImageUrl, checkedInAt, holderName, holderEmail, null, null);
     }
 }

@@ -13,18 +13,32 @@ import org.springframework.web.server.ResponseStatusException;
  */
 public class OrderApiException extends ResponseStatusException {
     private final String code;
+    private final java.util.Map<String, Object> fields;
 
     public OrderApiException(String code, HttpStatusCode status, String message) {
-        super(status, message);
-        this.code = code;
+        this(code, status, message, null, java.util.Map.of());
     }
 
     public OrderApiException(String code, HttpStatusCode status, String message, Throwable cause) {
+        this(code, status, message, cause, java.util.Map.of());
+    }
+
+    public OrderApiException(
+            String code,
+            HttpStatusCode status,
+            String message,
+            Throwable cause,
+            java.util.Map<String, Object> fields) {
         super(status, message, cause);
         this.code = code;
+        this.fields = fields == null ? java.util.Map.of() : fields;
     }
 
     public String getCode() {
         return code;
+    }
+
+    public java.util.Map<String, Object> getFields() {
+        return fields;
     }
 }

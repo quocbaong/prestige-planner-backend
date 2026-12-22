@@ -16,4 +16,6 @@ public interface TicketRowProjection {
     Instant getCheckedInAt();
     String getHolderName();
     String getHolderEmail();
+    String getSeatKey();
+    String getSeatLabel();
 }

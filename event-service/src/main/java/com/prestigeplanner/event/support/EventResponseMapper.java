@@ -79,6 +79,8 @@ public class EventResponseMapper {
         x.setIsFeatured(e.isFeatured());
         x.setTags(e.getTags() == null ? List.of() : e.getTags());
         x.setTimezone(e.getTimezone());
+        x.setVenueId(e.getVenueId());
+        x.setSeatMap(e.getSeatMapJson());
         x.setTicketTypes(ticketTypes(x.getId()));
         applyTicketTotals(x, x.getTicketTypes());
 
@@ -149,6 +151,9 @@ public class EventResponseMapper {
         x.setIsOnline(b.getIsOnline());
         x.setEventFormat(b.getEventFormat());
         x.setOnlinePlatform(b.getOnlinePlatform());
+        x.setHasSeatMap(b.getHasSeatMap());
+        x.setVenueId(b.getVenueId());
+        x.setSeatMap(b.getSeatMap());
         x.setOrganizer(new OrganizerResponse());
         x.getOrganizer().setId(e.getOrganizerId());
         return x;
@@ -214,6 +219,7 @@ public class EventResponseMapper {
                 || (e.getCity() != null && "online".equalsIgnoreCase(e.getCity()));
         x.setIsOnline(isOnline);
         x.setEventFormat(isOnline ? "ONLINE" : "OFFLINE");
+        x.setHasSeatMap(!isOnline && e.getSeatMapJson() != null && !e.getSeatMapJson().isNull());
         // Overwritten by applyTicketTotals; set here so a caller that never reaches that line still
         // sees a number rather than null.
         x.setRevenue(BigDecimal.ZERO);

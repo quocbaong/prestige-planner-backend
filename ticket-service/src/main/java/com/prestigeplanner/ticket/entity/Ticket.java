@@ -38,6 +38,12 @@ public class Ticket {
     @Column(name = "ticket_code")
     private String ticketCode;
 
+    @Column(name = "seat_key")
+    private String seatKey;
+
+    @Column(name = "seat_label")
+    private String seatLabel;
+
     @Column(name = "status")
     private String status;
 
