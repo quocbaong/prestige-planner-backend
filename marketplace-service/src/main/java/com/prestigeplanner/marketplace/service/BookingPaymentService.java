@@ -35,6 +35,16 @@ public class BookingPaymentService {
         if (!"ACCEPTED".equals(booking.getStatus()) || booking.getDepositPaidAt() != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Đơn dịch vụ không ở trạng thái chờ thanh toán cọc");
         }
+        if (booking.getSurveyStatus() != null
+                && !"CONFIRMED".equals(booking.getSurveyStatus())
+                && !"SKIPPED".equals(booking.getSurveyStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Cần hoàn tất xác nhận Phiếu khảo sát mặt bằng & kỹ thuật trước khi thanh toán cọc");
+        }
+        if (booking.getContractStatus() != null && !"SIGNED".equals(booking.getContractStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Hai bên cần ký xác nhận Hợp đồng điện tử trước khi thanh toán cọc");
+        }
         return authorize(booking, booking.getDepositAmount(), "DEPOSIT");
     }
 

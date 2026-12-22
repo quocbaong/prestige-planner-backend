@@ -398,6 +398,8 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .quotedPrice(price)
                 .depositAmount(deposit)
                 .status("REQUESTED")
+                .surveyStatus("PENDING")
+                .contractStatus("DRAFT")
                 .notes(request.getNotes())
                 .createdAt(LocalDateTime.now())
                 .build();
@@ -725,6 +727,8 @@ public class MarketplaceServiceImpl implements MarketplaceService {
                 .quotedPrice(proposal.getProposedPrice())
                 .depositAmount(deposit)
                 .status("REQUESTED")
+                .surveyStatus("PENDING")
+                .contractStatus("DRAFT")
                 .notes("Đã chốt từ đề xuất đấu thầu #" + proposal.getId() + ": " + proposal.getScopeOfWork())
                 .createdAt(LocalDateTime.now())
                 .build();

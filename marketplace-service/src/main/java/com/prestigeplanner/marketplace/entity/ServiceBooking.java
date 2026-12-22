@@ -134,6 +134,18 @@ public class ServiceBooking {
     @Builder.Default
     private String status = "REQUESTED";
 
+    /**
+     * PENDING, SUBMITTED, REVISION_NEEDED, CONFIRMED, SKIPPED
+     */
+    @Column(name = "survey_status", length = 32)
+    private String surveyStatus;
+
+    /**
+     * DRAFT, PARTIALLY_SIGNED, SIGNED
+     */
+    @Column(name = "contract_status", length = 32)
+    private String contractStatus;
+
     @Column(columnDefinition = "TEXT")
     private String notes;
 
