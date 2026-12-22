@@ -4,6 +4,7 @@ Commit claims and provider start markers before making provider calls.
 """
 
 import logging
+from base64 import b64decode
 from typing import Any
 from uuid import UUID
 
@@ -202,8 +203,18 @@ class GenerationRepository:
         )
         return result.rowcount == 1
 
+    def background(self, actor, background_id):
+        row = self.connection.execute(
+            "SELECT encrypted_content FROM banner_backgrounds "
+            "WHERE id=%s AND requester_ref=%s AND expires_at>now()",
+            (background_id, actor),
+        ).fetchone()
+        if not row:
+            return None
+        return b64decode(self.cipher.decrypt(background_id, row[0])["image"])
+
     def purge_expired(self, *, limit: int = 100) -> int:
-        """Purge payloads and release unused admissions under the caller's serializable budget lock."""
+        """Purge payloads and release unused admissions under the serializable budget lock."""
         if limit <= 0:
             raise ValueError("Purge limit must be positive")
         with self.connection.transaction():
@@ -226,10 +237,12 @@ class GenerationRepository:
                     FOR UPDATE SKIP LOCKED LIMIT %s
                 )
                 UPDATE generation_artifacts
-                SET status = CASE WHEN generation_artifacts.status IN ('QUEUED', 'RUNNING') THEN 'EXPIRED'
+                SET status = CASE WHEN generation_artifacts.status IN ('QUEUED', 'RUNNING')
+                                  THEN 'EXPIRED'
                                   ELSE generation_artifacts.status END,
-                    version = version + CASE WHEN generation_artifacts.status IN ('QUEUED', 'RUNNING') THEN 1
-                                             ELSE 0 END,
+                    version = version + CASE
+                        WHEN generation_artifacts.status IN ('QUEUED', 'RUNNING') THEN 1
+                        ELSE 0 END,
                     updated_at = now(),
                     encrypted_input = ''::bytea, encrypted_result = NULL,
                     lease_owner = NULL, lease_until = NULL

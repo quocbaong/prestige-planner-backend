@@ -7614,6 +7614,77 @@
           "response": []
         },
         {
+          "name": "Upload banner background",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/organizer/generations/backgrounds",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "organizer",
+                "generations",
+                "backgrounds"
+              ]
+            },
+            "body": {
+              "mode": "file",
+              "file": {
+                "src": ""
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get banner background",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gateway_service_url}}/api/v1/ai/organizer/generations/backgrounds/{{copilot_background_id}}",
+              "host": [
+                "{{gateway_service_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "ai",
+                "organizer",
+                "generations",
+                "backgrounds",
+                "{{copilot_background_id}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "Get organizer Copilot quota",
           "request": {
             "method": "GET",

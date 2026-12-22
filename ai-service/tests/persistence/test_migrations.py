@@ -107,7 +107,7 @@ def test_copilot_migration_expands_existing_schema_on_postgres():
             copilot = next(m for m in migrations if m.filename == "009_copilot.sql")
             assert migrate(connection, before_copilot) == 8
             assert migrate(connection, [*before_copilot, copilot]) == 1
-            assert migrate(connection, migrations) == 1
+            assert migrate(connection, migrations) == len(migrations) - 9
 
             tables = connection.execute(
                 "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
@@ -115,7 +115,7 @@ def test_copilot_migration_expands_existing_schema_on_postgres():
             assert {
                 "generation_artifacts", "generation_images", "ai_settings",
                 "ai_image_neuron_usage", "ai_banner_quota",
-                "ai_copilot_text_quota",
+                "ai_copilot_text_quota", "banner_backgrounds",
             } <= {row[0] for row in tables}
 
             settings = connection.execute(

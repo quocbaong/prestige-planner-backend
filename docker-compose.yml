@@ -595,6 +595,10 @@ services:
       # OpenAI draws the banner (low quality, with the title); Cloudflare is the fallback.
       AI_IMAGE_OPENAI_ENABLED: ${AI_IMAGE_OPENAI_ENABLED:-true}
       AI_IMAGE_OPENAI_MODEL: ${AI_IMAGE_OPENAI_MODEL:-gpt-image-2}
+      AI_BANNER_VISION_PROVIDER: ${AI_BANNER_VISION_PROVIDER:-openai}
+      AI_BANNER_VISION_MODEL: ${AI_BANNER_VISION_MODEL:-gpt-5.4-mini}
+      AI_BANNER_VISION_FALLBACK_PROVIDER: ${AI_BANNER_VISION_FALLBACK_PROVIDER:-gemini}
+      AI_BANNER_VISION_FALLBACK_MODEL: ${AI_BANNER_VISION_FALLBACK_MODEL:-gemini-3.8-flash}
       AI_IMAGE_CF_ACCOUNT_ID: ${AI_IMAGE_CF_ACCOUNT_ID:-}
       AI_IMAGE_CF_API_TOKEN: ${AI_IMAGE_CF_API_TOKEN:-}
       AI_IMAGE_CF_MODEL: ${AI_IMAGE_CF_MODEL:-@cf/black-forest-labs/flux-2-klein-4b}

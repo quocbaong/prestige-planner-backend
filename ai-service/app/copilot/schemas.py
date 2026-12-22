@@ -157,6 +157,8 @@ class ChecklistRequest(GenerationInput):
 
 
 class BannerRequest(GenerationInput):
+    backgroundId: Annotated[UUID, Field(strict=False)] | None = None
+    improveFrom: Annotated[UUID, Field(strict=False)] | None = None
     type: Literal["BANNER"]
     constraints: BannerConstraints = Field(default_factory=BannerConstraints)
 
@@ -251,6 +253,9 @@ class ChecklistArtifact(ClosedModel):
 
 
 class BannerImage(ClosedModel):
+    suggestion: Annotated[str, Field(min_length=1, max_length=320)] | None = None
+    design: Annotated[str, Field(max_length=32)] | None = None
+    source: Literal["AI_GENERATED", "USER_BACKGROUND"] | None = None
     imageId: Annotated[UUID, Field(strict=False)]
     url: Annotated[str, Field(pattern=(
         r"^/api/v1/ai/organizer/generations/"
@@ -264,9 +269,12 @@ class BannerImage(ClosedModel):
 
 
 class BannerArtifact(ClosedModel):
+    reviewStatus: Literal["PENDING", "DONE", "UNAVAILABLE"] | None = None
+    reviewSummary: Annotated[str, Field(max_length=500)] | None = None
     images: Annotated[list[BannerImage], Field(min_length=1, max_length=4)]
     aiGenerated: Literal[True]
-    provider: Literal["cloudflare", "openai"]
+    provider: Literal["cloudflare", "openai", "pillow"]
+    improvedFrom: Annotated[UUID, Field(strict=False)] | None = None
 
 
 class MarketingEmailArtifact(ClosedModel):
