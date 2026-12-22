@@ -19,7 +19,9 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.*;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.web.server.ResponseStatusException;
 
 class TicketCheckInTest {
     private static final String SECRET = "test-only-secret-at-least-thirty-two-characters";
@@ -128,5 +130,37 @@ class TicketCheckInTest {
         ticket.setStatus("ACTIVE");
         String json = new ObjectMapper().findAndRegisterModules().writeValueAsString(service(start).checkin(request(start), organizer));
         assertThat(json).contains("holderName", "ticketTypeName").doesNotContain("holderEmail", "holderPhone", "qrCodeToken");
+    }
+    @Test void checkInCachesOwnershipButRechecksOrganizerAndExpiresAtTenSeconds() {
+        Clock clock = mock(Clock.class);
+        when(clock.instant()).thenReturn(start);
+        var env = new MockEnvironment().withProperty("prestigeplanner.ticket.event-service-url", "http://127.0.0.1:" + server.getAddress().getPort());
+        var application = new TicketApplicationService(store, env, mock(TicketConfirmationService.class), codec(start), clock);
+        application.checkin(request(start), organizer);
+        when(clock.instant()).thenReturn(start.plusSeconds(9));
+        application.checkin(request(start), organizer);
+        assertThat(calls).hasValue(1);
+        assertThatThrownBy(() -> application.checkin(request(start), UUID.randomUUID()))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+        assertThat(calls).hasValue(1);
+        status = "CANCELLED";
+        when(clock.instant()).thenReturn(start.plusSeconds(10));
+        assertThatThrownBy(() -> application.checkin(request(start), organizer))
+                .isInstanceOfSatisfying(TicketConflictException.class, ex -> assertThat(ex.getCode()).isEqualTo("EVENT_CANCELLED"));
+        assertThat(calls).hasValue(2);
+    }
+    @Test void checkInTimesOutOnSlowOwnershipRead() {
+        server.createContext("/api/v1/internal/events/", exchange -> {
+            try { Thread.sleep(500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        var env = new MockEnvironment()
+                .withProperty("prestigeplanner.ticket.event-service-url", "http://127.0.0.1:" + server.getAddress().getPort())
+                .withProperty("prestigeplanner.ticket.event-read-timeout-ms", "150");
+        var application = new TicketApplicationService(store, env, mock(TicketConfirmationService.class), codec(start));
+        assertThatThrownBy(() -> application.checkin(request(start), organizer))
+                .isInstanceOfSatisfying(ResponseStatusException.class, ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY))
+                .hasRootCauseInstanceOf(java.net.SocketTimeoutException.class);
     }
 }

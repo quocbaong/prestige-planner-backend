@@ -26,6 +26,7 @@ public class GatewayRouteProperties {
     public static class RateLimit {
         private boolean enabled = true;
         private int requestsPerMinute = 120;
+        private int guestQrRequestsPerMinute = 1200;
         private int trustedProxyHops = 0;
         public int getTrustedProxyHops() { return trustedProxyHops; }
         public void setTrustedProxyHops(int trustedProxyHops) {
@@ -36,6 +37,8 @@ public class GatewayRouteProperties {
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
         public int getRequestsPerMinute() { return requestsPerMinute; }
         public void setRequestsPerMinute(int requestsPerMinute) { this.requestsPerMinute = requestsPerMinute; }
+        public int getGuestQrRequestsPerMinute() { return guestQrRequestsPerMinute; }
+        public void setGuestQrRequestsPerMinute(int guestQrRequestsPerMinute) { this.guestQrRequestsPerMinute = guestQrRequestsPerMinute; }
     }
 
     public static class Cors {
