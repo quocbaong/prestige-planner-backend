@@ -114,6 +114,7 @@ public class OrderApplicationService {
             }
         }
         EventSnapshotResponse e = registrationSnapshot(eventId);
+        validateAndEnrichSeats(e, request);
         TicketQuoteResponse quote = quote(eventId, request);
         if (quote == null)
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Ticket quote unavailable");
@@ -660,14 +661,85 @@ public class OrderApplicationService {
                 && body.path("code").isTextual()
                 && failure.getStatusCode().is4xxClientError()) {
             String code = body.get("code").asText();
+            Map<String, Object> fields = new LinkedHashMap<>();
+            if (body.path("seatKeys").isArray()) {
+                List<String> keys = new ArrayList<>();
+                body.path("seatKeys").forEach(n -> keys.add(n.asText()));
+                fields.put("seatKeys", keys);
+            }
+            if (body.path("seatLabels").isArray()) {
+                List<String> labels = new ArrayList<>();
+                body.path("seatLabels").forEach(n -> labels.add(n.asText()));
+                fields.put("seatLabels", labels);
+            }
             return new OrderApiException(
-                    code, failure.getStatusCode(), body.path("message").asText(code), failure);
+                    code, failure.getStatusCode(), body.path("message").asText(code), failure, fields);
         }
         return new ResponseStatusException(
                 HttpStatus.BAD_GATEWAY,
                 "Ticket service rejected the request with status "
                         + failure.getStatusCode().value(),
                 failure);
+    }
+
+    private void validateAndEnrichSeats(EventSnapshotResponse eventSnapshot, RegisterEventRequest request) {
+        if (eventSnapshot == null || eventSnapshot.getSeatMap() == null || eventSnapshot.getSeatMap().isNull()) {
+            return;
+        }
+        JsonNode seatsNode = eventSnapshot.getSeatMap().path("seats");
+        if (!seatsNode.isArray() || seatsNode.isEmpty()) {
+            return;
+        }
+        Map<String, JsonNode> byKey = new HashMap<>();
+        for (JsonNode seat : seatsNode) {
+            String key = seat.path("seatKey").asText("").trim();
+            if (!key.isEmpty()) byKey.put(key, seat);
+        }
+        if (byKey.isEmpty()) return;
+        if (request.getTickets() == null || request.getTickets().isEmpty()) {
+            throw new OrderApiException("SEAT_SELECTION_REQUIRED", HttpStatus.BAD_REQUEST,
+                    "Sự kiện này yêu cầu chọn vị trí ghế trên sơ đồ");
+        }
+        Set<String> seen = new HashSet<>();
+        for (TicketSelectionRequest line : request.getTickets()) {
+            List<String> keys = line.getSeatKeys();
+            if (keys == null || keys.isEmpty()) {
+                throw new OrderApiException("SEAT_SELECTION_REQUIRED", HttpStatus.BAD_REQUEST,
+                        "Sự kiện này yêu cầu chọn vị trí ghế trên sơ đồ");
+            }
+            if (keys.size() != line.getQuantity()) {
+                throw new OrderApiException("SEAT_COUNT_MISMATCH", HttpStatus.BAD_REQUEST,
+                        "Số lượng ghế đã chọn không khớp với số lượng vé");
+            }
+            Map<String, String> labels = new LinkedHashMap<>();
+            for (String rawKey : keys) {
+                String key = rawKey == null ? "" : rawKey.trim();
+                if (key.isEmpty() || !seen.add(key)) {
+                    throw new OrderApiException("SEAT_INVALID", HttpStatus.BAD_REQUEST,
+                            "Danh sách ghế chọn không hợp lệ hoặc bị trùng");
+                }
+                JsonNode seat = byKey.get(key);
+                if (seat == null) {
+                    throw new OrderApiException("SEAT_INVALID", HttpStatus.BAD_REQUEST,
+                            "Ghế " + key + " không tồn tại trên sơ đồ sự kiện");
+                }
+                String status = seat.path("status").asText("AVAILABLE");
+                if ("BROKEN".equalsIgnoreCase(status) || "BLOCKED".equalsIgnoreCase(status)) {
+                    throw new OrderApiException("SEAT_UNAVAILABLE", HttpStatus.CONFLICT,
+                            "Ghế " + seat.path("label").asText(key) + " hiện không mở bán");
+                }
+                if (seat.hasNonNull("ticketTypeId")) {
+                    String assignedTier = seat.path("ticketTypeId").asText("").trim();
+                    if (!assignedTier.isEmpty() && line.getTicketTypeId() != null
+                            && !assignedTier.equalsIgnoreCase(line.getTicketTypeId().toString())) {
+                        throw new OrderApiException("SEAT_TIER_MISMATCH", HttpStatus.BAD_REQUEST,
+                                "Ghế " + seat.path("label").asText(key) + " không thuộc hạng vé đã chọn");
+                    }
+                }
+                labels.put(key, seat.path("label").asText(key));
+            }
+            line.setSeatLabels(labels);
+        }
     }
 
     private static JsonNode errorBody(String body) {
@@ -1007,7 +1079,9 @@ public class OrderApplicationService {
                 (String) m.get("qrImageUrl"),
                 instant(m.get("checkedInAt")),
                 (String) m.get("holderName"),
-                (String) m.get("holderEmail"));
+                (String) m.get("holderEmail"),
+                (String) m.get("seatKey"),
+                (String) m.get("seatLabel"));
     }
 
     private static String requestHash(UUID attendeeId, UUID eventId, RegisterEventRequest request) {

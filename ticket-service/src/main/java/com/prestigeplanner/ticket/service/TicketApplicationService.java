@@ -199,7 +199,8 @@ public class TicketApplicationService {
         }
         var row = store.findRowById(ticket.getId()).orElseThrow();
         return new CheckInResultResponse(row.getId(), row.getEventId(), row.getTicketCode(),
-                row.getHolderName(), row.getTicketTypeName(), row.getStatus(), row.getCheckedInAt());
+                row.getHolderName(), row.getTicketTypeName(), row.getStatus(), row.getCheckedInAt(),
+                row.getSeatKey(), row.getSeatLabel());
     }
 
     private TicketConflictException alreadyCheckedIn(Instant checkedInAt) {

@@ -77,6 +77,8 @@ public class EventInternalController {
                 || onlineConfigs.findByEventId(eventId).isPresent()
                 || (e.getTags() != null && (e.getTags().contains("ONLINE") || e.getTags().contains("VIRTUAL")));
         x.setIsOnline(isOnline);
+        x.setVenueId(e.getVenueId());
+        x.setSeatMap(isOnline ? null : e.getSeatMapJson());
         x.setRegistrationDeadline(e.getRegistrationDeadline());
         x.setPublishedAt(e.getPublishedAt());
         x.setMaxAttendees(e.getMaxAttendees());

@@ -149,6 +149,10 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
     private List<TicketItemResponse> issueInternal(UUID registrationId, UUID eventId,
             List<TicketLineRequest> raw, String holderName, String holderEmail, String holderPhone, UUID ownerId, boolean repair) {
         List<TicketLineRequest> wanted = norm(raw);
+        boolean hasSeats = wanted.stream().anyMatch(l -> l.getSeatKeys() != null && !l.getSeatKeys().isEmpty());
+        if (hasSeats) {
+            lockEvent(eventId);
+        }
         String hash = CanonicalTicketLines.issuanceHash(registrationId, eventId, wanted);
         TicketIssuance stored = issuances.findByRegistrationId(registrationId).orElse(null);
         List<Ticket> actual = tickets.findByRegistrationIdOrderByTicketTypeIdAscCreatedAtAsc(registrationId);
@@ -159,14 +163,39 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
         }
         if (!actual.isEmpty() || stored != null) throw review();
         if (repair) validateRepair(eventId, wanted); else validateIssuance(eventId, wanted);
+        if (hasSeats) {
+            List<String> requestedSeats = wanted.stream()
+                    .filter(l -> l.getSeatKeys() != null)
+                    .flatMap(l -> l.getSeatKeys().stream())
+                    .toList();
+            List<Ticket> conflicts = tickets.findConflictingSeats(eventId, requestedSeats);
+            if (!conflicts.isEmpty()) {
+                List<String> conflictKeys = conflicts.stream().map(Ticket::getSeatKey).filter(Objects::nonNull).distinct().toList();
+                List<String> conflictLabels = conflicts.stream()
+                        .map(t -> t.getSeatLabel() != null && !t.getSeatLabel().isBlank() ? t.getSeatLabel() : t.getSeatKey())
+                        .filter(Objects::nonNull).distinct().toList();
+                Map<String, Object> fields = new LinkedHashMap<>();
+                fields.put("seatKeys", conflictKeys);
+                fields.put("seatLabels", conflictLabels);
+                throw new TicketConflictException("SEAT_ALREADY_TAKEN",
+                        "Ghế bạn chọn đã có người đặt trước: " + String.join(", ", conflictLabels), fields);
+            }
+        }
         if (issuances.insertIfAbsent(registrationId, eventId, hash) != 1) throw review();
         Instant now = Instant.now();
         for (TicketLineRequest line : wanted) {
+            List<String> seats = line.getSeatKeys();
+            Map<String, String> labels = line.getSeatLabels();
             for (int i = 0; i < line.getQuantity(); i++) {
+                String seatKey = (seats != null && i < seats.size()) ? seats.get(i) : null;
+                String seatLabel = seatKey != null
+                        ? (labels != null && labels.get(seatKey) != null ? labels.get(seatKey) : seatKey)
+                        : null;
                 tickets.save(Ticket.builder().id(UUID.randomUUID()).registrationId(registrationId).eventId(eventId)
                         .ticketTypeId(line.getTicketTypeId())
                         .ticketCode("TKT-" + UUID.randomUUID().toString().replace("-", "")
                                 .substring(0, 8).toUpperCase(Locale.ROOT))
+                        .seatKey(seatKey).seatLabel(seatLabel)
                         .ownerId(ownerId).status("PENDING").holderName(holderName).holderEmail(holderEmail).holderPhone(holderPhone)
                         .createdAt(now).updatedAt(now).build());
             }
@@ -304,7 +333,8 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
         return tickets.findRowsByEventId(eventId).stream().map(row -> new TicketReportRowResponse(
                 row.getId(), row.getTicketCode(), row.getTicketTypeName(), row.getTicketPrice(),
                 row.getStatus(), row.getQrToken(), row.getQrImageUrl(), row.getCheckedInAt(),
-                row.getHolderName(), row.getHolderEmail(), row.getRegistrationId())).toList();
+                row.getHolderName(), row.getHolderEmail(), row.getRegistrationId(),
+                row.getSeatKey(), row.getSeatLabel())).toList();
     }
 
     private void lockEvent(UUID eventId) {
@@ -357,7 +387,21 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
         Map<UUID, Integer> counts = new HashMap<>();
         actual.forEach(ticket -> counts.merge(ticket.getTicketTypeId(), 1, Integer::sum));
         Map<UUID, Integer> expected = wanted.stream().collect(Collectors.toMap(TicketLineRequest::getTicketTypeId, TicketLineRequest::getQuantity));
-        return counts.equals(expected);
+        if (!counts.equals(expected)) return false;
+        boolean hasSeats = wanted.stream().anyMatch(l -> l.getSeatKeys() != null && !l.getSeatKeys().isEmpty());
+        if (!hasSeats) return true;
+        Map<UUID, List<String>> actualSeats = new HashMap<>();
+        for (Ticket t : actual) {
+            if (t.getSeatKey() != null) {
+                actualSeats.computeIfAbsent(t.getTicketTypeId(), k -> new ArrayList<>()).add(t.getSeatKey());
+            }
+        }
+        for (TicketLineRequest line : wanted) {
+            List<String> want = line.getSeatKeys() == null ? List.of() : line.getSeatKeys().stream().sorted().toList();
+            List<String> got = actualSeats.getOrDefault(line.getTicketTypeId(), List.of()).stream().sorted().toList();
+            if (!want.equals(got)) return false;
+        }
+        return true;
     }
     private Map<String, Object> typeMap(TicketType type) {
         Map<String, Object> map = new LinkedHashMap<>();
@@ -371,7 +415,7 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
     private TicketItemResponse item(TicketRowProjection row) {
         return new TicketItemResponse(row.getId(), row.getTicketCode(), row.getTicketTypeName(), row.getTicketPrice(),
                 row.getStatus(), row.getQrToken(), row.getQrImageUrl(), row.getCheckedInAt(),
-                row.getHolderName(), row.getHolderEmail());
+                row.getHolderName(), row.getHolderEmail(), row.getSeatKey(), row.getSeatLabel());
     }
     private static String value(String value, String fallback) { return value == null ? fallback : value; }
     private static BigDecimal nz(BigDecimal value) { return value == null ? BigDecimal.ZERO : value; }

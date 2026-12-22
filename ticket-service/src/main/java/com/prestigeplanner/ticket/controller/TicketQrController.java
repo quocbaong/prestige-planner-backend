@@ -33,7 +33,8 @@ public class TicketQrController {
     }
     public record GuestResponse(UUID ticketId, String ticketCode, UUID eventId, String ticketTypeName,
             String holderName, String holderEmail, String status, @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) Instant checkedInAt,
-            String payload, Long ttlSeconds, @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) Instant expiresAt) {
+            String payload, Long ttlSeconds, @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING) Instant expiresAt,
+            String seatKey, String seatLabel) {
         @Override public String toString() { return "GuestResponse[ticketId=" + ticketId + "]"; }
     }
     @GetMapping("/{ticketId}/dynamic-qr")
@@ -67,7 +68,8 @@ public class TicketQrController {
         String name = tickets.findRowById(ticket.getId()).map(row -> row.getTicketTypeName()).orElse(null);
         return new GuestResponse(ticket.getId(), ticket.getTicketCode(), ticket.getEventId(), name,
                 ticket.getHolderName(), ticket.getHolderEmail(), ticket.getStatus(), ticket.getCheckedInAt(),
-                issued == null ? null : issued.payload(), issued == null ? null : issued.ttlSeconds(), issued == null ? null : issued.expiresAt());
+                issued == null ? null : issued.payload(), issued == null ? null : issued.ttlSeconds(), issued == null ? null : issued.expiresAt(),
+                ticket.getSeatKey(), ticket.getSeatLabel());
     }
     private static TicketWireException invalid() { return new TicketWireException(HttpStatus.BAD_REQUEST, "TICKET_LINK_INVALID", "Invalid ticket link"); }
     private static TicketWireException revoked() { return new TicketWireException(HttpStatus.GONE, "TICKET_LINK_REVOKED", "Ticket link revoked"); }

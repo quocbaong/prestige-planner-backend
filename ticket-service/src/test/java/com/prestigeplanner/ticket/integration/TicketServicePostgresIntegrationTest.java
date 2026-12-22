@@ -70,7 +70,7 @@ where table_schema = 'public'
                      'ticket_issuance')
 """,
                         Integer.class);
-        assertThat(history).isEqualTo(6);
+        assertThat(history).isEqualTo(7);
         assertThat(tables).isEqualTo(4);
         assertThat(
                         jdbc.queryForObject(

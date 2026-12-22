@@ -66,7 +66,8 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
             select t.id as "id", t.event_id as "eventId", t.ticket_code as "ticketCode",
                    tt.name as "ticketTypeName", tt.price as "ticketPrice", t.status as "status",
                    q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt",
-                   t.holder_name as "holderName", t.holder_email as "holderEmail"
+                   t.holder_name as "holderName", t.holder_email as "holderEmail",
+                   t.seat_key as "seatKey", t.seat_label as "seatLabel"
               from tickets t
               join ticket_types tt on tt.id = t.ticket_type_id
               left join qr_codes q on q.ticket_id = t.id
@@ -79,7 +80,8 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
             select t.id as "id", t.event_id as "eventId", t.registration_id as "registrationId", t.ticket_code as "ticketCode",
                    tt.name as "ticketTypeName", tt.price as "ticketPrice", t.status as "status",
                    q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt",
-                   t.holder_name as "holderName", t.holder_email as "holderEmail"
+                   t.holder_name as "holderName", t.holder_email as "holderEmail",
+                   t.seat_key as "seatKey", t.seat_label as "seatLabel"
               from tickets t
               join ticket_types tt on tt.id = t.ticket_type_id
               left join qr_codes q on q.ticket_id = t.id
@@ -92,13 +94,34 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, TicketRep
             select t.id as "id", t.event_id as "eventId", t.ticket_code as "ticketCode",
                    tt.name as "ticketTypeName", tt.price as "ticketPrice", t.status as "status",
                    q.token as "qrToken", q.image_url as "qrImageUrl", t.checked_in_at as "checkedInAt",
-                   t.holder_name as "holderName", t.holder_email as "holderEmail"
+                   t.holder_name as "holderName", t.holder_email as "holderEmail",
+                   t.seat_key as "seatKey", t.seat_label as "seatLabel"
               from tickets t
               join ticket_types tt on tt.id = t.ticket_type_id
               left join qr_codes q on q.ticket_id = t.id
              where t.id = :ticketId
             """, nativeQuery = true)
     Optional<TicketRowProjection> findRowById(@Param("ticketId") UUID ticketId);
+
+    @Query(value = """
+            select t.*
+              from tickets t
+             where t.event_id = :eventId
+               and t.seat_key in (:seatKeys)
+               and t.status in ('PENDING', 'ACTIVE', 'USED')
+            """, nativeQuery = true)
+    List<Ticket> findConflictingSeats(
+            @Param("eventId") UUID eventId,
+            @Param("seatKeys") java.util.Collection<String> seatKeys);
+
+    @Query(value = """
+            select t.seat_key as "seatKey", t.status as "status"
+              from tickets t
+             where t.event_id = :eventId
+               and t.seat_key is not null
+               and t.status in ('PENDING', 'ACTIVE', 'USED')
+            """, nativeQuery = true)
+    List<Object[]> findTakenSeatStatuses(@Param("eventId") UUID eventId);
 
     @Modifying
     @Transactional

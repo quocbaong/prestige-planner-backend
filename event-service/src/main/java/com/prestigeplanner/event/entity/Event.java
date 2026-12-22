@@ -1,5 +1,6 @@
 package com.prestigeplanner.event.entity;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -83,6 +84,13 @@ public class Event {
 
     @Column(name = "event_format")
     private String eventFormat;
+
+    @Column(name = "venue_id")
+    private UUID venueId;
+
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "seat_map_json", columnDefinition = "jsonb")
+    private JsonNode seatMapJson;
 
     @Column(name = "latitude")
     private Double latitude;

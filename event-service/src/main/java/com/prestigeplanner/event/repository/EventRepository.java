@@ -172,7 +172,7 @@ public interface EventRepository extends JpaRepository<Event, UUID>, EventReposi
             @Param("thumbnailUrl") String thumbnailUrl,
             @Param("expectedVersion") Long expectedVersion);
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Transactional
     @Query(value = "delete from events where id = :id", nativeQuery = true)
     void deleteEvent(@Param("id") UUID id);

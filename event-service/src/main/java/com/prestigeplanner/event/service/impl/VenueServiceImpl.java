@@ -64,6 +64,8 @@ public class VenueServiceImpl implements VenueService {
                 .city(r.getCity())
                 .capacity(r.getCapacity())
                 .imageUrl(r.getImageUrl())
+                .blueprintUrl(r.getBlueprintUrl())
+                .seatMapJson(r.getSeatMap())
                 .createdAt(now)
                 .updatedAt(now)
                 .build());
@@ -87,6 +89,8 @@ public class VenueServiceImpl implements VenueService {
         if (r.getCity() != null) venue.setCity(r.getCity());
         if (r.getCapacity() != null) venue.setCapacity(r.getCapacity());
         if (r.getImageUrl() != null) venue.setImageUrl(r.getImageUrl());
+        if (r.getBlueprintUrl() != null) venue.setBlueprintUrl(r.getBlueprintUrl());
+        if (r.getSeatMap() != null) venue.setSeatMapJson(r.getSeatMap());
         venue.setUpdatedAt(Instant.now());
         venues.save(venue);
 
@@ -112,6 +116,8 @@ public class VenueServiceImpl implements VenueService {
         x.setCity(v.getCity());
         x.setCapacity(v.getCapacity());
         x.setImageUrl(v.getImageUrl());
+        x.setBlueprintUrl(v.getBlueprintUrl());
+        x.setSeatMap(v.getSeatMapJson());
         x.setCreatedAt(v.getCreatedAt());
         x.setUpdatedAt(v.getUpdatedAt());
         return x;

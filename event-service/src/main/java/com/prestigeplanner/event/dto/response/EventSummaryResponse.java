@@ -24,4 +24,5 @@ public class EventSummaryResponse {
     private Boolean isOnline;
     private String eventFormat;
     private String onlinePlatform;
+    private Boolean hasSeatMap;
 }

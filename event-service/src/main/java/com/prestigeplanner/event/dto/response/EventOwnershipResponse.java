@@ -1,5 +1,6 @@
 package com.prestigeplanner.event.dto.response;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -30,5 +31,7 @@ public class EventOwnershipResponse {
     private Integer maxAttendees, currentAttendees;
     private Boolean isApproved, isPendingApproval, isSalesActive, isFeatured;
     private Boolean isOnline;
+    private UUID venueId;
+    private JsonNode seatMap;
     private List<String> tags;
 }

@@ -112,6 +112,7 @@ public class SecurityConfig {
                                         .requestMatchers("/api/v1/tickets/*/guest-status", "/api/v1/tickets/guest-status")
                                         .permitAll()
                                         .requestMatchers("/api/v1/tickets/guest-qr").permitAll()
+                                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/tickets/events/*/taken-seats").permitAll()
                                         .requestMatchers("/api/v1/tickets/*/dynamic-qr").hasRole("ATTENDEE")
                                         .requestMatchers("/api/v1/tickets/check-in", "/api/v1/tickets/check-in-policy")
                                         .hasRole("ORGANIZER")

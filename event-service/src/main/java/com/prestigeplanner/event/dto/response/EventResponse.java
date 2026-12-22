@@ -1,6 +1,7 @@
 package com.prestigeplanner.event.dto.response;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.JsonNode;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -22,6 +23,8 @@ public class EventResponse extends EventSummaryResponse {
     private Boolean isFeatured;
     private List<String> tags;
     private OnlineConfigResponse onlineConfig;
+    private UUID venueId;
+    private JsonNode seatMap;
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private Long version;
 }

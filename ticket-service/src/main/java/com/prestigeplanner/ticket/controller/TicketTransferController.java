@@ -67,7 +67,9 @@ public class TicketTransferController {
         String baseFront = (frontendUrl == null ? "http://localhost:5173" : frontendUrl).replaceAll("/+$", "");
         String eventTitle = eventTitle(event.getTitle(), request.eventTitle());
         String venue = request.venue() != null ? request.venue() : "";
-        String seatNumber = request.seatNumber() != null ? request.seatNumber() : "";
+        String seatNumber = saved.getSeatLabel() != null && !saved.getSeatLabel().isBlank()
+                ? saved.getSeatLabel()
+                : (request.seatNumber() != null ? request.seatNumber() : "");
 
         String effectiveEventId = request.eventId() != null && !request.eventId().isBlank()
                 ? request.eventId()
@@ -213,7 +215,9 @@ public class TicketTransferController {
                 row.getQrImageUrl(),
                 row.getCheckedInAt(),
                 row.getHolderName(),
-                row.getHolderEmail()
+                row.getHolderEmail(),
+                row.getSeatKey(),
+                row.getSeatLabel()
         );
     }
 
@@ -225,6 +229,8 @@ public class TicketTransferController {
                 .checkedInAt(ticket.getCheckedInAt())
                 .holderName(ticket.getHolderName())
                 .holderEmail(ticket.getHolderEmail())
+                .seatKey(ticket.getSeatKey())
+                .seatLabel(ticket.getSeatLabel())
                 .build();
     }
 

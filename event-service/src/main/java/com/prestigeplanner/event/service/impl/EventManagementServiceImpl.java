@@ -115,10 +115,20 @@ public class EventManagementServiceImpl implements EventManagementService {
         // rejected request writes nothing.
         validateRequired(r);
         validatePayload(r);
+        if (com.prestigeplanner.event.support.EventExceptions.isOnlinePayload(r)
+                && r.getSeatMap() != null && !r.getSeatMap().isNull()) {
+            throw bad("Online events cannot have a seat map");
+        }
         validateDates(r.getStartDate(), r.getEndDate());
         validateRegistrationDeadline(r.getStartDate(), r.getRegistrationDeadline());
         String slug = slug(r.getTitle());
         UUID id = events.insertEvent(owner, r, slug);
+        if (r.getVenueId() != null || (r.getSeatMap() != null && !r.getSeatMap().isNull())) {
+            Event created = events.byId(id).orElseThrow();
+            if (r.getVenueId() != null) created.setVenueId(r.getVenueId());
+            if (r.getSeatMap() != null && !r.getSeatMap().isNull()) created.setSeatMapJson(r.getSeatMap());
+            events.save(created);
+        }
         if (r.getOnlineConfig() != null && r.getOnlineConfig().getMeetingUrl() != null && !r.getOnlineConfig().getMeetingUrl().isBlank()) {
             saveOnlineConfig(id, r.getOnlineConfig());
         }
@@ -158,6 +168,16 @@ public class EventManagementServiceImpl implements EventManagementService {
         int updated = events.updateEvent(id, r, slug);
         if (updated == 0 && expectedVersion != null) {
             throw new EventVersionConflictAdvice.Conflict();
+        }
+        if (r.getVenueId() != null || r.getSeatMap() != null) {
+            Event entity = owned(id, owner);
+            boolean isOnline = "ONLINE".equalsIgnoreCase(entity.getEventFormat());
+            if (isOnline && r.getSeatMap() != null && !r.getSeatMap().isNull()) {
+                throw bad("Online events cannot have a seat map");
+            }
+            if (r.getVenueId() != null) entity.setVenueId(r.getVenueId());
+            if (r.getSeatMap() != null) entity.setSeatMapJson(r.getSeatMap().isNull() ? null : r.getSeatMap());
+            events.save(entity);
         }
         if (r.getOnlineConfig() != null) {
             saveOnlineConfig(id, r.getOnlineConfig());
