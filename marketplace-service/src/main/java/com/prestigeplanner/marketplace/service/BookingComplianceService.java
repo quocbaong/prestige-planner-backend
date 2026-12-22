@@ -8,9 +8,11 @@ import com.lowagie.text.pdf.PdfWriter;
 import com.prestigeplanner.marketplace.entity.BookingContract;
 import com.prestigeplanner.marketplace.entity.BookingSiteSurvey;
 import com.prestigeplanner.marketplace.entity.ServiceBooking;
+import com.prestigeplanner.marketplace.entity.ServicePackage;
 import com.prestigeplanner.marketplace.repository.BookingContractRepository;
 import com.prestigeplanner.marketplace.repository.BookingSiteSurveyRepository;
 import com.prestigeplanner.marketplace.repository.ServiceBookingRepository;
+import com.prestigeplanner.marketplace.repository.ServicePackageRepository;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -41,15 +43,18 @@ public class BookingComplianceService {
     private final ServiceBookingRepository bookings;
     private final BookingSiteSurveyRepository surveys;
     private final BookingContractRepository contracts;
+    private final ServicePackageRepository servicePackages;
 
     public BookingComplianceService(
             ServiceBookingRepository bookings,
             BookingSiteSurveyRepository surveys,
-            BookingContractRepository contracts
+            BookingContractRepository contracts,
+            ServicePackageRepository servicePackages
     ) {
         this.bookings = bookings;
         this.surveys = surveys;
         this.contracts = contracts;
+        this.servicePackages = servicePackages;
     }
 
     @Transactional(readOnly = true)
@@ -297,9 +302,35 @@ public class BookingComplianceService {
         long quoted = booking.getQuotedPrice() != null ? booking.getQuotedPrice() : 0L;
         long deposit = booking.getDepositAmount() != null ? booking.getDepositAmount() : 0L;
         long remainder = Math.max(0L, quoted - deposit);
-        String scope = (booking.getNotes() != null && !booking.getNotes().isBlank())
-                ? booking.getNotes()
-                : "Cung ứng gói dịch vụ \"" + nvl(booking.getServiceName()) + "\" cho sự kiện \"" + nvl(booking.getEventName()) + "\".";
+
+        StringBuilder scopeBuilder = new StringBuilder();
+        scopeBuilder.append("Gói dịch vụ: ").append(nvl(booking.getServiceName()))
+                .append(" (Sự kiện: ").append(nvl(booking.getEventName())).append(")");
+
+        ServicePackage pkg = booking.getServiceId() != null
+                ? servicePackages.findById(booking.getServiceId()).orElse(null)
+                : null;
+        if (pkg != null) {
+            if (pkg.getCapacity() != null && !pkg.getCapacity().isBlank()) {
+                scopeBuilder.append("\nQuy mô phục vụ: ").append(pkg.getCapacity().trim());
+            }
+            if (pkg.getDescription() != null && !pkg.getDescription().isBlank()) {
+                scopeBuilder.append("\nMô tả dịch vụ: ").append(pkg.getDescription().trim());
+            }
+            if (pkg.getIncludedItems() != null && !pkg.getIncludedItems().isEmpty()) {
+                scopeBuilder.append("\nThiết bị & hạng mục bàn giao:");
+                for (String item : pkg.getIncludedItems()) {
+                    if (item != null && !item.isBlank()) {
+                        scopeBuilder.append("\n  • ").append(item.trim());
+                    }
+                }
+            }
+        }
+        if (booking.getNotes() != null && !booking.getNotes().isBlank()) {
+            scopeBuilder.append("\nGhi chú bàn giao & yêu cầu bổ sung: ").append(booking.getNotes().trim());
+        }
+        String scope = scopeBuilder.toString();
+
         String terms = "1. Tiền cọc được giữ ký quỹ an toàn tại sàn Prestige Planner (Escrow) cho tới khi hoàn thành dịch vụ.\n"
                 + "2. Bên B cam kết thực hiện đúng phạm vi công việc và thông số kỹ thuật đã xác nhận trong Phiếu khảo sát mặt bằng, không tự ý phát sinh chi phí nếu điều kiện mặt bằng đúng cam kết.\n"
                 + "3. Sau khi Bên B hoàn tất bàn giao, Bên A kiểm tra và xác nhận nghiệm thu trên hệ thống để giải ngân phần còn lại.\n"
