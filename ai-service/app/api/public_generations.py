@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.internal_runs import Key, LimitedBodyRoute
 from app.api.schemas_copilot import GENERATION_PATH, GenerationVersion, generation_response
+from app.copilot.banner_composer import MAX_BYTES
 from app.copilot.schemas import EventDraftRequest, GenerationRequest
 from app.copilot.service import GenerationService, QuotaExceeded, missing
 from app.copilot.validation import preview_brief
@@ -92,6 +93,24 @@ def normalized(body: GenerationRequest) -> dict:
             {"field": "body.formRevision", "reason": "Out of range"},
         ])
     return payload
+
+
+@router.put("/backgrounds")
+async def upload_background(request: Request, principal: Organizer, domain: Service):
+    enabled(request)
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > MAX_BYTES:
+            raise AiError("AI_INPUT_INVALID", 413, "Background exceeds 10 MB")
+    result = await run_in_threadpool(domain.upload_background, principal.userId, bytes(data))
+    return JSONResponse(result, headers=dict(_PRIVATE), status_code=201)
+
+
+@router.get("/backgrounds/{background_id}")
+async def background(background_id: UUID, principal: Organizer, domain: Service):
+    data = await run_in_threadpool(domain.background, principal.userId, background_id)
+    return Response(content=data, media_type="image/jpeg", headers=_PRIVATE)
 
 
 @router.post("/preview")

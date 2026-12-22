@@ -6,7 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8080
 
 COPY requirements.txt ./requirements.txt
-RUN python -m pip install --no-cache-dir --disable-pip-version-check -r requirements.txt \
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip install --no-cache-dir --disable-pip-version-check -r requirements.txt \
     && addgroup --system ai \
     && adduser --system --ingroup ai ai
 

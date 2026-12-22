@@ -36,10 +36,19 @@ def purge(pool, cipher):
     serializable(pool, release_expired)
 
 
+def purge_backgrounds(conn):
+    conn.execute(
+        "DELETE FROM banner_backgrounds WHERE id IN (SELECT id FROM banner_backgrounds "
+        "WHERE expires_at<=now() ORDER BY expires_at LIMIT %s FOR UPDATE SKIP LOCKED)",
+        (PURGE_BATCH_SIZE,),
+    )
+
+
 async def run_purge(pool, cipher):
     while True:
         try:
             await asyncio.to_thread(purge, pool, cipher)
+            await asyncio.to_thread(serializable, pool, purge_backgrounds)
         except Exception:
             log.error("Copilot generation purge failed")
         await asyncio.sleep(PURGE_INTERVAL_SECONDS)

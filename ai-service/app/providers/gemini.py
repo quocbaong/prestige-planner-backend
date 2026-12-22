@@ -132,6 +132,7 @@ class GeminiProvider:
         deadline: datetime,
         budget: GenerationBudget,
         model_config: ModelConfig,
+        *, images: tuple[bytes, ...] = (),
     ) -> GenerationResult:
         remaining = (deadline - datetime.now(UTC)).total_seconds()
         if remaining <= 0:
@@ -184,6 +185,14 @@ class GeminiProvider:
                     )
                 else:
                     raise ValueError
+            if images:
+                from base64 import b64encode
+                if not contents or contents[-1]["role"] != "user" or len(images) > 5:
+                    raise ValueError
+                contents[-1]["parts"].extend(
+                    {"inlineData": {"mimeType": "image/jpeg", "data": b64encode(img).decode()}}
+                    for img in images
+                )
             generation: dict[str, Any] = {
                 "maxOutputTokens": budget.max_output_tokens,
                 "thinkingConfig": {"thinkingLevel": "HIGH" if model_config.thinking else "LOW"},

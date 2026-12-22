@@ -51,6 +51,10 @@ class Settings:
     ai_copilot_generation_output_tokens: int = 3000
     ai_image_openai_enabled: bool = False
     ai_image_openai_model: str = "gpt-image-2"
+    ai_banner_vision_provider: str = "openai"
+    ai_banner_vision_model: str = "gpt-5.4-mini"
+    ai_banner_vision_fallback_provider: str = "gemini"
+    ai_banner_vision_fallback_model: str = "gemini-3.8-flash"
     ai_image_cf_account_id: str = ""
     ai_image_cf_api_token: Secret = field(default_factory=Secret)
     ai_image_cf_model: str = "@cf/black-forest-labs/flux-2-klein-4b"
@@ -171,6 +175,8 @@ class Settings:
         for name, allowed in (
             ("ai_provider", {"deepseek", "gemini"}),
             ("embedding_provider", {"gemini"}),
+            ("ai_banner_vision_provider", {"openai", "gemini", "disabled"}),
+            ("ai_banner_vision_fallback_provider", {"gemini", "disabled"}),
         ):
             value = values.get(name, getattr(defaults, name))
             if value and value not in allowed:

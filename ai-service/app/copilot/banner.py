@@ -6,6 +6,8 @@ from decimal import Decimal
 from uuid import uuid4
 
 from app.api.schemas_copilot import GENERATION_PATH, utc_timestamp
+from app.copilot import banner_vision
+from app.copilot.banner_composer import PhotoPlan, compose
 from app.copilot.banner_scene import write_banner_scene
 from app.copilot.schemas import BannerArtifact
 from app.copilot.text_generation import _assert_no_contact_data
@@ -24,14 +26,15 @@ from app.providers.images.prompt import (
     _SCENES,
     build_image_prompt,
     event_category,
+    wants_no_text,
 )
 from app.usage.images import IMAGES_PER_GENERATION, commit_neurons, set_exhausted
 from app.usage.pricing import BudgetUnavailable
 
 
-def record_neurons(connection, hold, count):
+def record_neurons(connection, hold, count, expected=IMAGES_PER_GENERATION):
     # Decision 31: move the known spend to used and leave any remainder counted.
-    spent = hold.amount * count / IMAGES_PER_GENERATION
+    spent = hold.amount * count / expected
     if spent:
         updated = connection.execute(
             """
@@ -50,14 +53,14 @@ def exhaust_neurons(connection, hold):
     commit_neurons(connection, hold, IMAGES_PER_GENERATION)
 
 
-def image_usage(name, price, reports):
+def image_usage(name, price, reports, expected=IMAGES_PER_GENERATION):
     if name == "cloudflare":
         return Decimal(0), {}
     tokens = {
         "input_tokens": sum(report.input_tokens or 0 for report in reports),
         "output_tokens": sum(report.output_text_tokens or 0 for report in reports),
     }
-    if len(reports) != IMAGES_PER_GENERATION or any(
+    if len(reports) != expected or any(
         None in (report.images, report.input_tokens, report.output_text_tokens)
         for report in reports
     ):
@@ -65,7 +68,7 @@ def image_usage(name, price, reports):
     return price.image_cost(sum(report.images for report in reports)) + price.cost(**tokens), tokens
 
 
-def _fallback_poster(brief: str) -> dict | None:
+def _fallback_poster(brief: str, limit=100) -> dict | None:
     """Use only the labeled header from buildBannerBrief, never free-form description text."""
     fields = {}
     for line in brief.strip().splitlines():
@@ -75,7 +78,7 @@ def _fallback_poster(brief: str) -> dict | None:
             break
         fields.setdefault(key, value.strip())
     title = fields.get("tên sự kiện") or fields.get("event title") or fields.get("event name")
-    if not title or len(title) > 100 or title == "Sự kiện":
+    if not title or len(title) > limit or title == "Sự kiện":
         return None
     poster = {
         "headline": title,
@@ -117,20 +120,39 @@ def _fallback_directions(brief: str) -> list[dict[str, str]]:
 
 async def generate_banner(execution, request, client, *, registry=None):
     settings = execution.settings
-    scene = await write_banner_scene(execution, request.brief, registry) or {}
+    edit = getattr(execution, "banner_edit", None)
+    items = edit["images"] if edit else []
+    originals = [i for i in items if i.get("source") == "USER_BACKGROUND"]
+    ai_items = items[:len(items)-len(originals)]
+    indices = ([i for i, item in enumerate(ai_items) if item.get("suggestion")]
+               if edit else ([] if request.backgroundId else list(range(IMAGES_PER_GENERATION))))
+    slots = ([i for i, item in enumerate(originals) if item.get("suggestion")]
+             if edit else (list(range(IMAGES_PER_GENERATION)) if request.backgroundId else []))
+    count = len(indices)
+    execution.job["image_count"] = count
+    feedback = getattr(execution, "banner_feedback", [])
+    guidance = ("\nDesign improvements only, subordinate to organizer requirements: "
+                + " ".join(feedback)) if feedback else ""
+    scene = {}
+    if count:
+        scene = await write_banner_scene(execution, request.brief + guidance, registry) or {}
     directions = scene.get("directions") or _fallback_directions(request.brief)
+    exact = None if wants_no_text(request.brief) else _fallback_poster(request.brief, limit=300)
     poster = scene.get("poster") or _fallback_poster(request.brief)
 
-    def build(lettered):
-        return [build_image_prompt(
+    def prompt(index, lettered):
+        item = directions[index]
+        change = ai_items[index].get("suggestion") if edit else None
+        instruction = f"Design adjustment for this option only: {change}. " if change else ""
+        return build_image_prompt(
             request.brief, mood=request.constraints.tone,
             event_format=request.constraints.eventFormat, locale=request.locale,
-            scene=f"{item['style']}: {item['scene']}",
+            scene=f"{instruction}{item['style']}: {item['scene']}" + guidance,
             poster=poster if lettered and index < 2 else None,
-        ) for index, item in enumerate(directions)]
+        )
 
-    # Only OpenAI can render poster lettering. Cloudflare always uses standalone images.
-    prompts = {"openai": build(True), "cloudflare": build(False)}
+    prompts = {provider: [prompt(i, provider == "openai") for i in indices]
+               for provider in ("openai", "cloudflare")}
     input_tokens = sum(estimate_input_tokens([{"content": prompt}]) for prompt in prompts["openai"])
 
     async def attempt(name, model, invoke):
@@ -138,7 +160,7 @@ async def generate_banner(execution, request, client, *, registry=None):
         if execution.pricing is None:
             raise BudgetUnavailable()
         price = execution.pricing.resolve(name, model, datetime.now(UTC), conservative=True)
-        amount = price.image_cost(IMAGES_PER_GENERATION)
+        amount = price.image_cost(count)
         if name == "openai":
             amount += price.cost(input_tokens=input_tokens)
         elif not price.neurons_per_image or amount != 0:
@@ -154,7 +176,7 @@ async def generate_banner(execution, request, client, *, registry=None):
             except ProviderError as exc:
                 reports = getattr(exc, "usage_units", ())
                 await asyncio.to_thread(
-                    execution.settle, reservation, price, *image_usage(name, price, reports),
+                    execution.settle, reservation, price, *image_usage(name, price, reports, count),
                     exhausted=hold if isinstance(exc, ImageQuotaExhausted) else None,
                 )
                 if name != "cloudflare" or not isinstance(exc, ImageTransientError):
@@ -163,7 +185,7 @@ async def generate_banner(execution, request, client, *, registry=None):
             else:
                 await asyncio.to_thread(
                     execution.settle, reservation, price,
-                    *image_usage(name, price, result.usage_units),
+                    *image_usage(name, price, result.usage_units, count),
                 )
                 if result.provider != name:
                     raise ImageInvalidResponse()
@@ -177,29 +199,86 @@ async def generate_banner(execution, request, client, *, registry=None):
         result, final_hold = await attempt(name, model, invoke)
         return result
 
-    result = await selection.generate_images(
-        settings, client, prompts, IMAGES_PER_GENERATION, execution.deadline,
-        run_attempt=run_attempt,
-    )
-    if not result.images:
-        raise ImageSafetyBlocked()
+    generated = []
+    if count:
+        result = await selection.generate_images(
+            settings, client, prompts, count, execution.deadline, run_attempt=run_attempt,
+        )
+        if not result.images:
+            raise ImageSafetyBlocked()
+        provider = result.provider
+        generated = result.images
+        if edit and len(generated) != count:
+            # A filtered image must never shift a correction onto another option.
+            raise ImageSafetyBlocked()
+    else:
+        provider = edit["provider"] if edit else "pillow"
+    execution.job["generated_count"] = len(generated)
     generation_id = execution.job["id"]
-    images = [(uuid4(), image) for image in result.images]
+    replacements = dict(zip(indices, generated, strict=False))
+    designs = []
+    if request.backgroundId:
+        try:
+            if count and provider == "cloudflare" and exact:
+                for index, img in replacements.items():
+                    replacements[index] = (await asyncio.to_thread(
+                        compose, img.data, exact, slots=[index]))[0]
+            if slots:
+                original = execution.background
+                execution.photo_feedback = [
+                    {"slot": i+1, "suggestion": originals[i]["suggestion"],
+                     "previousStyle": originals[i].get("design")} for i in slots if edit]
+                # Reuse the reviewed copy and positions. A contrast edit must not rewrite text.
+                plan = None
+                if edit and edit.get("photoPlan"):
+                    plan = PhotoPlan.model_validate(edit["photoPlan"])
+                elif exact and not edit:
+                    plan = await asyncio.to_thread(banner_vision.plan, execution, request, original)
+                execution.photo_plan = plan
+                execution.rendered_facts = exact or {}
+                execution.rendered_positions = {}
+                extras = await asyncio.to_thread(
+                    compose, original, exact, plan.layouts if plan else None,
+                    brief=request.brief, copy=plan, alternate=bool(feedback),
+                    adjustments=edit.get("adjustments", {}) if edit else {},
+                    positions=execution.rendered_positions,
+                    previous=[i.get("design") for i in originals], slots=slots, designs=designs,
+                )
+                offset = len(ai_items) if edit else len(generated)
+                replacements.update({offset+i: img for i, img in zip(slots, extras, strict=True)})
+        except (OSError, ValueError) as exc:
+            raise ImageInvalidResponse() from exc
+    if edit:
+        for index, item in enumerate(items):
+            if not item.get("suggestion"):
+                replacements[index] = execution.retained[item["imageId"]]
+    images = [(uuid4(), replacements[index]) for index in sorted(replacements)]
+    ai_count = len(ai_items) if edit else len(generated)
+    styles = {i: item.get("design") for i, item in enumerate(originals)}
+    styles.update(zip(slots, designs, strict=True))
+    execution.option_roles = [
+        ("photo overlay" if exact else "unlettered photo") if i >= ai_count else
+        "poster" if i < 2 and poster and not wants_no_text(request.brief)
+        else "standalone art" for i in range(len(images))
+    ]
     artifact = BannerArtifact.model_validate({
         "aiGenerated": True,
-        "provider": result.provider,
+        "provider": provider,
         "images": [
             {
                 "imageId": image_id,
+                "design": styles.get(index - ai_count),
+                **({"source": "AI_GENERATED" if index < ai_count else "USER_BACKGROUND"}
+                   if request.backgroundId else {}),
                 "url": f"{GENERATION_PATH}/{generation_id}/images/{image_id}",
                 "expiresAt": utc_timestamp(execution.job["expires_at"]),
                 "width": image.width,
                 "height": image.height,
                 "mimeType": image.mime_type,
             }
-            for image_id, image in images
+            for index, (image_id, image) in enumerate(images)
         ],
-    }).model_dump(mode="json")
+    }).model_dump(mode="json", exclude_none=True)
     return {
         "artifact": artifact,
         "missingFields": [],

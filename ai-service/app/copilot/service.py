@@ -1,5 +1,6 @@
 """Admission and lifecycle for Organizer Copilot. Provider calls belong to the worker."""
 
+from base64 import b64encode
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -7,6 +8,7 @@ from uuid import UUID, uuid4
 
 from psycopg.errors import UniqueViolation
 
+from app.copilot.banner_composer import normalize
 from app.copilot.quota import DAILY_BILLABLE, charge_text, next_quota_day, quota_day, quota_denial
 from app.copilot.repository import GenerationRepository
 from app.copilot.settings import get_banner_daily_limit
@@ -177,6 +179,39 @@ class GenerationService:
                     "resetAt": next_quota_day(now).isoformat().replace("+00:00", "Z"), **usage}
         return self._run(read)
 
+    def upload_background(self, actor, data):
+        from PIL.Image import DecompressionBombError
+        try:
+            normalized = normalize(data)
+        except (OSError, ValueError, SyntaxError, DecompressionBombError):
+            raise AiError("AI_INPUT_INVALID", 422, "Invalid banner background") from None
+        image_id = uuid4()
+
+        def save(repo):
+            conn = repo.connection
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("background:" + actor,))
+            count = conn.execute(
+                "SELECT count(*) FROM banner_backgrounds "
+                "WHERE requester_ref=%s AND expires_at>now()",
+                (actor,),
+            ).fetchone()[0]
+            if count >= 24:
+                raise AiError("AI_QUOTA_EXCEEDED", 429, "Background upload limit reached")
+            encrypted = repo.cipher.encrypt(image_id, {"image": b64encode(normalized).decode()})
+            expiry = conn.execute(
+                "INSERT INTO banner_backgrounds(id,requester_ref,encrypted_content) "
+                "VALUES (%s,%s,%s) RETURNING expires_at", (image_id, actor, encrypted),
+            ).fetchone()[0]
+            return {"id": str(image_id), "expiresAt": expiry.isoformat()}
+
+        return self._run(save, write=True)
+
+    def background(self, actor, image_id):
+        image = self._run(lambda repo: repo.background(actor, image_id))
+        if image is None:
+            missing()
+        return image
+
     def metadata(self, actor, generation_id):
         return self._run(lambda repo: self._owned(repo.get(generation_id), actor))
 
@@ -227,11 +262,59 @@ class GenerationService:
         now = conn.execute("SELECT now()").fetchone()[0].astimezone(UTC)
         banner = payload["type"] == "BANNER"
         if banner:
+            if payload.get("improveFrom"):
+                parent_id = UUID(payload["improveFrom"])
+                parent = self._owned(repo.lock(parent_id), actor)
+                self._unexpired(parent)
+                if (parent["type"] != "BANNER" or parent["status"] != "SUCCEEDED"
+                        or str(parent["event_id"] or "") != (payload.get("eventId") or "")):
+                    missing()
+                previous = repo.read_result(parent_id)
+                if not previous or not previous.get("suggestions"):
+                    raise AiError("AI_INPUT_INVALID", 422, "No banner suggestions available")
+                original = repo.read_input(parent_id)
+                if not original:
+                    expired()
+                if original.get("improveFrom"):
+                    raise AiError("AI_INPUT_INVALID", 422, "Already improved")
+                pending = original.pop("_improvement", None)
+                if pending:
+                    child = repo.get(UUID(pending))
+                    if child and child["status"] in {"QUEUED", "RUNNING", "SUCCEEDED"}:
+                        version_conflict(parent)
+                # Serialize competing requests before charging. Failed jobs can be retried.
+                conn.execute(
+                    "UPDATE generation_artifacts SET encrypted_input=%s WHERE id=%s",
+                    (repo.cipher.encrypt(parent_id, {**original,
+                                                     "_improvement": str(generation_id)}),
+                     parent_id),
+                )
+                items = previous["artifact"]["images"]
+                if any(item.get("suggestion") for item in items):
+                    # Restore the selected version, even if another photo is now in the editor.
+                    original, _ = split_job_input(original)
+                    payload = {**original, "improveFrom": str(parent_id),
+                               "_edit": {"images": items,
+                                         "photoPlan": previous.get("_photoPlan"),
+                                         "adjustments": previous.get("_adjustments", {}),
+                                         "provider": previous["artifact"]["provider"]}}
+                else:
+                    # Previously saved whole-set reviews have no per-image mapping.
+                    payload = {**payload, "_feedback": previous["suggestions"]}
+            if payload.get("backgroundId"):
+                found = conn.execute(
+                    "SELECT 1 FROM banner_backgrounds WHERE id=%s AND requester_ref=%s "
+                    "AND expires_at > now() + (%s * interval '1 second')",
+                    (payload["backgroundId"], actor, self.settings.ai_banner_run_deadline_seconds),
+                ).fetchone()
+                if not found:
+                    expired()
             limit = get_banner_daily_limit(conn)
             used = _banner_used(conn, actor, quota_day(now))
             if used >= limit:
                 raise QuotaExceeded(quota_denial("BANNER_DAILY_LIMIT", next_quota_day(now), now))
-            if selection.choose(self.settings)[0] == "cloudflare":
+            if (not payload.get("backgroundId")
+                    and selection.choose(self.settings)[0] == "cloudflare"):
                 payload = self._hold_neurons(conn, payload, now)
         else:
             decision = charge_text(conn, generation_id, actor, self.settings, now=now)
@@ -251,6 +334,12 @@ class GenerationService:
         return row
 
     def _hold_neurons(self, conn, payload, now):
+        count = IMAGES_PER_GENERATION
+        if payload.get("_edit"):
+            count = sum(bool(i.get("suggestion")) for i in payload["_edit"]["images"]
+                        if i.get("source") != "USER_BACKGROUND")
+            if not count:
+                return payload
         try:
             pricing = Pricing.load(self.settings.ai_pricing_config or _DEFAULT_PRICING)
             price = pricing.resolve("cloudflare", self.settings.ai_image_cf_model, now)
@@ -259,7 +348,8 @@ class GenerationService:
         except BudgetUnavailable:
             raise AiError("AI_PROVIDER_UNAVAILABLE", 503, "Image admission unavailable") from None
         decision = reserve_neurons(
-            conn, day=now.date(), amount=price.neurons_per_image * IMAGES_PER_GENERATION,
+            conn, day=now.date(),
+            amount=price.neurons_per_image * count,
             cap=self.settings.ai_image_neuron_daily_cap,
         )
         if not decision.allowed:

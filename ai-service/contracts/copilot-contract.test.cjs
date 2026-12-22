@@ -189,6 +189,8 @@ test('public Copilot operations declare bearer auth, replay, error and header co
   assert.equal(copilot.components.securitySchemes.bearerAuth.scheme, 'bearer');
   const expected = [
     [generationPath, 'post', [200, 202, 403, 409, 422, 429, 503]],
+    [generationPath + '/backgrounds', 'put', [201, 403, 413, 422, 429]],
+    [generationPath + '/backgrounds/{backgroundId}', 'get', [200, 403, 404]],
     [generationPath + '/quota', 'get', [200, 403, 503]],
     [generationPath + '/preview', 'post', [200, 403, 422, 503]],
     [generationPath + '/{id}', 'get', [200, 404, 410]],
@@ -269,7 +271,7 @@ test('Postman Copilot folder covers the contract using a bearer variable', () =>
   const collection = read('../../postman/Prestige-Planner.postman_collection.json');
   const folders = collection.item.filter(({name}) => name === 'Copilot');
   assert.equal(folders.length, 1);
-  const pathVars = {id: '{{copilot_generation_id}}', imageId: '{{copilot_image_id}}'};
+  const pathVars = {backgroundId: '{{copilot_background_id}}', id: '{{copilot_generation_id}}', imageId: '{{copilot_image_id}}'};
   const expected = Object.entries(copilot.paths).flatMap(([route, methods]) =>
     Object.keys(methods).map((method) => method.toUpperCase() + ' {{gateway_service_url}}' +
       route.replace(/\{(\w+)\}/g, (_, name) => pathVars[name])));

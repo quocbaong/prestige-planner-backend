@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-16",
+  "version": "2026-12-22",
   "currency": "USD",
   "rates": [
     {
@@ -122,6 +122,17 @@
       "output": "0",
       "reasoning": "0",
       "embedding": "0.15"
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-5.4-mini",
+      "validFrom": "2026-03-17",
+      "validTo": null,
+      "input": "0.75",
+      "cachedInput": "0.075",
+      "output": "4.50",
+      "reasoning": "4.50",
+      "embedding": "0"
     },
     {
       "provider": "openai",

@@ -9,11 +9,12 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from random import uniform
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 from pydantic import ValidationError
 
+from app.copilot import banner_vision
 from app.copilot.banner import exhaust_neurons, generate_banner, record_neurons
 from app.copilot.purge import run_purge
 from app.copilot.repository import GenerationRepository
@@ -24,7 +25,7 @@ from app.core.errors import AiError
 from app.orchestration.executor import choose_provider, usage_for_settlement
 from app.persistence.db import serializable, transaction
 from app.providers.errors import OutputInvalidError, ProviderError, TransientProviderError
-from app.providers.images.base import ImageSafetyBlocked
+from app.providers.images.base import Image, ImageSafetyBlocked
 from app.usage.budget import _lock, release
 from app.usage.images import (
     IMAGES_PER_GENERATION,
@@ -76,6 +77,35 @@ class JobStore:
         with transaction(self.pool) as conn:
             return GenerationRepository(conn, self.cipher).read_input(job["id"])
 
+    def unchanged_images(self, job, parent_id, items):
+        with transaction(self.pool) as conn:
+            rows = conn.execute(
+                "SELECT i.id, i.data, i.mime_type, i.width, i.height "
+                "FROM generation_images i JOIN generation_artifacts g ON g.id=i.generation_id "
+                "WHERE g.id=%s AND g.requester_ref=%s AND g.status='SUCCEEDED' "
+                "AND g.expires_at>now() AND i.id=ANY(%s::uuid[])",
+                (parent_id, job["requester_ref"],
+                 [i["imageId"] for i in items if not i.get("suggestion")]),
+            ).fetchall()
+        retained = {str(row[0]): Image(*row[1:]) for row in rows}
+        if len(retained) != sum(not i.get("suggestion") for i in items):
+            raise ProviderError("AI_INPUT_INVALID", retryable=False)
+        return retained
+
+    def background(self, job, image_id):
+        with transaction(self.pool) as conn:
+            repo = GenerationRepository(conn, self.cipher)
+            return repo.background(job["requester_ref"], image_id)
+
+    def save_review(self, job, result):
+        with transaction(self.pool) as conn:
+            conn.execute(
+                "UPDATE generation_artifacts SET encrypted_result=%s, updated_at=now(), "
+                "version=version+1 WHERE id=%s AND fencing_token=%s AND status='SUCCEEDED' "
+                "AND expires_at>now() AND encrypted_result IS NOT NULL",
+                (self.cipher.encrypt(job["id"], result), job["id"], job["fencing_token"]),
+            )
+
     def release_repair(self, reservation):
         serializable(self.pool, lambda conn: release(conn, reservation))
 
@@ -122,11 +152,20 @@ class JobStore:
         )
         return reservation
 
-    def begin_scene(self, job, deadline, amount):
+    def begin_scene(self, job, deadline, amount, *, review=False):
         """Reserve only dollars; the image call still owns its marker and neuron admission."""
         def begin(conn):
             _lock(conn)
-            self._lock_job(conn, job)
+            if review:
+                row = conn.execute(
+                    "SELECT id FROM generation_artifacts WHERE id=%s AND fencing_token=%s "
+                    "AND status='SUCCEEDED' AND expires_at>now() FOR UPDATE",
+                    (job["id"], job["fencing_token"]),
+                ).fetchone()
+                if not row:
+                    raise LeaseLost()
+            else:
+                self._lock_job(conn, job)
             check_deadline(deadline)
             return self._reserve(
                 conn, job, amount, now=datetime.now(UTC),
@@ -147,7 +186,7 @@ class JobStore:
                 # Provider configuration may change between admission and execution.
                 release_neurons(conn, admission_hold)
             if neurons is not None:
-                required = neurons * IMAGES_PER_GENERATION
+                required = neurons * job.get("image_count", IMAGES_PER_GENERATION)
                 if (admission_hold is not None and admission_hold.day == now.date()
                         and admission_hold.amount == required
                         and admission_hold.cap == self.neuron_cap):
@@ -243,8 +282,28 @@ class JobStore:
                         data=image.data,
                     ):
                         raise LeaseLost()
+                if images and result.get("artifact", {}).get("improvedFrom"):
+                    parent_id = UUID(result["artifact"]["improvedFrom"])
+                    previous = repo.read_result(parent_id)
+                    if previous:
+                        previous["suggestions"] = []
+                        previous.pop("_adjustments", None)
+                        previous.pop("_photoPlan", None)
+                        previous["artifact"].pop("reviewSummary", None)
+                        for item in previous["artifact"]["images"]:
+                            item.pop("suggestion", None)
+                        conn.execute(
+                            "UPDATE generation_artifacts SET encrypted_result=%s, "
+                            "version=version+1, updated_at=now() "
+                            "WHERE id=%s AND requester_ref=%s AND status='SUCCEEDED'",
+                            (self.cipher.encrypt(parent_id, previous), parent_id,
+                             job["requester_ref"]),
+                        )
                 if hold is not None:
-                    record_neurons(conn, hold, len(images))
+                    count = job.get("image_count", IMAGES_PER_GENERATION)
+                    returned = sum(i.get("source") != "USER_BACKGROUND"
+                                   for i in result["artifact"].get("images", []))
+                    record_neurons(conn, hold, job.get("generated_count", returned), count)
                 check_deadline(deadline)
             elif job["type"] == "BANNER":
                 refund_banner(conn, job["id"])
@@ -355,13 +414,16 @@ class Execution:
         tokens = usage_for_settlement(usage)
         self.settle(reservation, price, price.cost(**tokens) if tokens else None, tokens or {})
 
-    def call_scene_text(self, price, amount, invoke, *, deadline):
+    def call_scene_text(self, price, amount, invoke, *, deadline, review=False):
         """Reserve and settle each scene attempt separately without changing image or text quota."""
-        self.check_time()
-        check_deadline(deadline)
-        reservation = self.store.begin_scene(self.job, deadline, amount)
-        try:
+        if not review:
             self.check_time()
+        check_deadline(deadline)
+        reservation = (self.store.begin_scene(self.job, deadline, amount, review=True)
+                       if review else self.store.begin_scene(self.job, deadline, amount))
+        try:
+            if not review:
+                self.check_time()
             check_deadline(deadline)
         except Exception:
             self.store.release_repair(reservation)
@@ -413,10 +475,29 @@ class Execution:
                 raise ProviderError("AI_PROVIDER_UNAVAILABLE", retryable=True) from None
             self.available_hold = self.admission_hold
             self.check_time()
+            self.banner_feedback = payload.pop("_feedback", [])
+            self.banner_edit = payload.pop("_edit", None)
             request = GENERATION_REQUEST.validate_python(payload)
             images, hold = (), None
             if isinstance(request, BannerRequest):
-                result, images, hold = await generate_banner(self, request, client, registry=registry)
+                if self.banner_edit:
+                    self.retained = await asyncio.to_thread(
+                        self.store.unchanged_images, self.job, request.improveFrom,
+                        self.banner_edit["images"],
+                    )
+                if request.backgroundId:
+                    self.background = await asyncio.to_thread(
+                        self.store.background, self.job, request.backgroundId,
+                    )
+                    if not self.background:
+                        raise ProviderError("AI_INPUT_INVALID", retryable=False)
+                result, images, hold = await generate_banner(
+                    self, request, client, registry=registry,
+                )
+                if request.improveFrom:
+                    result["artifact"]["improvedFrom"] = str(request.improveFrom)
+                elif banner_vision.enabled(self.settings):
+                    result["artifact"]["reviewStatus"] = "PENDING"
                 provider = result["artifact"]["provider"]
             else:
                 # BE-06 reserves and settles every call through this callback, including repairs.
@@ -439,6 +520,11 @@ class Execution:
                 finish, self.job, self.deadline, result=result, provider=provider,
                 images=images, hold=hold,
             )
+            if images and result["artifact"].get("reviewStatus") == "PENDING":
+                try:
+                    await asyncio.to_thread(banner_vision.review_set, self, request, images, result)
+                except Exception:
+                    log.warning("Unable to persist optional banner review")
             return
         except BudgetUnavailable:
             error, retryable = "AI_BUDGET_UNAVAILABLE", True
